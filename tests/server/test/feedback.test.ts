@@ -159,7 +159,7 @@ test("what no entry can be made of is refused, and nothing is stored", async () 
 test("an entry made from a change takes the change's workspace and repositories", async () => {
   const path = await repository(corvi.root(), "from-change");
   const spec = { path, location: "new", branch: { kind: "change" } };
-  const change = { id: "FB-1", title: "One", state: "Ideation", workspace: "beta", checkouts: [spec] };
+  const change = { id: "FB-1", title: "One", workspace: "beta", checkouts: [spec] };
   expect((await api.post("/api/changes", change)).status).toBe(201);
   const entry = await add({ description: "Seen here", change: "FB-1", source: "agent" });
   expect(entry.metadata).toMatchObject({ workspace: "beta", changeId: "FB-1", repositories: [spec] });
@@ -183,7 +183,7 @@ test("a new entry is for the project it names, else its change's, else the only 
   expect((await api.patch(`/api/projects/put-away${at}`, { archived: true })).status).toBe(200);
   const specs = (...paths: string[]): object[] =>
     paths.map((path) => ({ path, location: "new", branch: { kind: "change" } }));
-  const change = { title: "One", state: "Ideation", workspace: "gamma", checkouts: specs(tools) };
+  const change = { title: "One", workspace: "gamma", checkouts: specs(tools) };
   for (const more of [{ id: "G-IN", project: "shop" }, { id: "G-OUT" }])
     expect((await api.post("/api/changes", { ...change, ...more })).status).toBe(201);
 
@@ -410,7 +410,7 @@ test("an entry becomes a change whose plan says all that the entry said", async 
   expect((await stored(entry.id)).convertedTo).toBe(changeId);
 
   const change = (await api.get(`/api/changes/${changeId}`)).body;
-  expect(change).toMatchObject({ title: "Darker colours", state: "Ideation", project: "main" });
+  expect(change).toMatchObject({ title: "Darker colours", project: "main" });
   const plan = await corvi.file("changes", changeId, "PLAN.md");
   expect(plan).toStartWith("# Darker colours\n");
   for (const part of [
@@ -493,6 +493,33 @@ test("an entry marked for pickup needs a workflow and a repository, and its chan
     current: "plan",
   });
 });
+
+test("a script that is the first step of its workflow waits for what sets the change up", async () => {
+  const script = (name: string, more: string, text: string): Promise<string> =>
+    corvi.write(
+      `workspaces/alpha/${name}.script.md`,
+      `---\nlabel: ${name}\ntarget: new\n${more}---\n${text}\n`,
+    );
+  await script("prepare", "onCreate: true\n", "sleep 1; touch ready");
+  await script("look", "", "test -e ready");
+  await corvi.write(
+    "workspaces/alpha/looked.workflow.yaml",
+    "label: Looked\nsteps:\n  - { id: look, label: Look, script: look }\n  - { id: after, label: After }\nedges:\n  - { from: look, to: after }\n",
+  );
+  const path = await repository(corvi.root(), "prepared");
+  const metadata = { repositories: [{ path, location: "new", branch: { kind: "change" } }] };
+  const { id } = await add({ description: "Prepare me" });
+  const marked = await api.patch(`/api/feedback/${id}`, { metadata, pickup: { workflow: "looked" } });
+  expect(marked.status).toBe(200);
+  const { changeId } = (await api.post(`/api/feedback/${id}/convert`)).body;
+  const at = async (): Promise<string> => {
+    const { current, status } = (await api.get(`/api/changes/${changeId}/workflow`)).body.workflow;
+    return `${current} ${status}`;
+  };
+  await waitFor("the script", async () => (await at()) !== "look running");
+  expect(await at()).toBe("after running");
+  await rm(join(corvi.root(), "workspaces/alpha/prepare.script.md"));
+}, 60_000);
 
 test("an agent asked for on a change without a workflow is not started, and the answer says why", async () => {
   const { id } = await add({ description: "No steps" });

@@ -8,8 +8,6 @@ pub enum Chosen {
     Way(u64)
     /// The frame around steps that came in together.
     Block(str)
-    /// Something that can be added, by its key.
-    Tool(str)
 }
 
 /// What the pointer holds.
@@ -38,12 +36,23 @@ pub enum BenchAsk {
     Outcome { from: str, to: str, outcomes: Vec<str>, any: bool, existing: bool }
     /// Save the whole as a template, or the one step as a workflow step, or some steps as a template of their own.
     Save { step: str, steps: Vec<str> }
+    /// What this step does, out of all that a step can do.
+    Action { step: str }
+    /// Which step to add, out of all that there are.
+    Add
     /// Finish the step the workflow is at, with a note for the next one; `what` is what that is called.
     Finish { what: str, outcome: str }
+    /// Go to a step that every step can go to, with a note of why.
+    Aside { what: str, step: str }
 }
 
-/// Something that can be added: a workflow step, or a whole workflow as a block.
-pub struct BenchTool { pub key: str, pub step: corvi_flow.FlowStep, pub inner: Option<corvi_flow.Flow> }
+/// Which kind of thing it is that can be added.
+@derive(Copy, Eq, Show)
+pub enum Rack { Steps, Actions, Prompts, Scripts, Blocks }
+
+/// Something that can be added: a workflow step, one that does a single thing, or a whole workflow as a block. `place` is
+/// where its file is from, as people call that.
+pub struct BenchTool { pub key: str, pub step: corvi_flow.FlowStep, pub inner: Option<corvi_flow.Flow>, pub rack: Rack = .Steps, pub place: str = "" }
 
 /// What follows once a file that a template points to was made.
 @derive(Eq, Show)
@@ -62,10 +71,10 @@ pub struct Bench {
     pub problems: Vec<str> = []
     pub warnings: Vec<str> = []
     pub tools: Vec<BenchTool> = []
+    /// Whether those are all there are: what a step names and is not among them is not there.
+    pub has_tools: bool = false
     priv laid: str = ""
     pub chosen: Chosen = Chosen.Nothing
-    /// What happened to the workflow is unfolded.
-    pub has_history: bool = false
     /// How large it is drawn at most: a wide one is made to fit.
     pub zoom: f32 = 1.0
     pub room: ui.Size = ui.Size { w: 0.0, h: 0.0 }
@@ -73,12 +82,10 @@ pub struct Bench {
     pub width: f32 = 1000.0
     /// The height of what is beside it; nothing until it was measured.
     pub side_h: f32 = 0.0
-    /// Where the drawing is in the window, for what is dragged onto it, and the part of it that is in sight.
+    /// Where the drawing is in the window, and the part of the window that it is seen through.
     pub corner: Spot = Spot { x: 0.0, y: 0.0 }
     pub sight: Area = Area { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
     priv grip: Grip = Grip.Nothing
-    /// A step to add that is dragged, and where it is in the window.
-    priv carried: Option<(str, Spot)> = Option.None
     /// Why the last edit was not made.
     pub refusal: str = ""
     /// The field that is typed in, and what is in it.
@@ -87,6 +94,11 @@ pub struct Bench {
     pub ask: BenchAsk = BenchAsk.Nothing
     pub outcome: str = ""
     pub other: str = ""
+    /// The source and the repository of an open template, which what it names is looked up from.
+    pub source: str = ""
+    pub origin: str = ""
+    /// The tile that is chosen in the dialog, by the key of what it is.
+    pub picked: str = ""
     pub problem: str = ""
     pub is_busy: bool = false
 }
@@ -98,7 +110,7 @@ pub fn Bench.empty() -> Bench { Bench {} }
 
 /// Draw what is of another now: only how large, and what is beside it, stays as it was.
 pub fn Bench.turn_to(mut b: Bench, of: str) {
-    if b.of != of { b = Bench { of: of.clone(), has_history: b.has_history, zoom: b.zoom, room: b.room, width: b.width, side_h: b.side_h } }
+    if b.of != of { b = Bench { of: of.clone(), zoom: b.zoom, room: b.room, width: b.width, side_h: b.side_h } }
 }
 
 /// Whether the template is drawn as it is now, by all that it says; from now on it is.
@@ -130,10 +142,10 @@ pub fn Bench.lay(mut b: Bench, files: Vec<corvi_flow.FlowFile>, at: u64) {
     b.insides = corvi_flow.Insides { all: filled.insides.all.clone() }
     b.flow = .Some(filled.flow.clone())
     b.tools = tools_of(files, at)
+    b.source = files[at].source.clone()
+    b.origin = files[at].origin.clone()
+    b.has_tools = true
 }
-
-/// Whether a step to add is on its way to the drawing.
-pub fn Bench.is_carrying(b: Bench) -> bool { b.carried is .Some(_) }
 
 /// Nothing is drawn.
 pub fn Bench.clear(mut b: Bench) {
@@ -142,33 +154,152 @@ pub fn Bench.clear(mut b: Bench) {
     b.of = ""
 }
 
-/// A step with nothing in it yet, to start from.
-pub fn empty_tool() -> BenchTool {
-    BenchTool { key: "new", inner: .None, step: corvi_flow.FlowStep { id: "new", label: "New", kind: "agent", halt: false, phase: "", outcomes: [], instructions: "", position: corvi_flow.Position { x: 0.0, y: 0.0 } } }
+/// The key of what can be added of a file, which can have the name of another kind of file.
+pub fn tool_key(rack: Rack, key: str) -> str { match rack { .Actions => "action $key", .Prompts => "prompt $key", .Scripts => "script $key", _ => key.clone() } }
+
+/// Where a file is from, as people call it.
+pub fn place_called(source: str, origin: str) -> str { if source == "builtin" { "Corvi" } else if source == "repository" && !origin.is_empty() { origin.clone() } else { source.clone() } }
+
+fn bare_step(id: str, label: str, kind: str) -> corvi_flow.FlowStep {
+    corvi_flow.FlowStep { id: id.clone(), label: label.clone(), kind: kind.clone() }
 }
 
-/// An empty step, and what a template can point to, by the shortest name each has there.
+// --- What a step does
+
+pub const WRITTEN: str = "written"
+pub const YOURS: str = "user"
+
+/// All that a step can do, each as a step that does only that.
+pub fn Bench.actions(b: Bench) -> Vec<BenchTool> {
+    let out: Vec<BenchTool> = [
+        BenchTool { key: WRITTEN, inner: .None, step: bare_step("", "Written instructions", "agent"), place: "for the agent, or you" }
+        BenchTool { key: YOURS, inner: .None, step: bare_step("", "Your turn", "user"), place: "only you finish it" }
+    ]
+    for one in b.tools {
+        if one.rack is .Steps | .Blocks { continue }
+        out.push(one.clone())
+    }
+    out
+}
+
+/// The one of those that a step does now; none when it names something that is not here. A file can be named by its name, its
+/// path or its key.
+pub fn Bench.action_of(b: Bench, step: corvi_flow.FlowStep) -> Option<BenchTool> {
+    let all = b.actions()
+    if step.prompt.is_empty() && step.script.is_empty() {
+        let at = all.find_index({ it => it.step.kind == step.kind && it.step.prompt.is_empty() && it.step.script.is_empty() && it.step.action == step.action }) ?? return .None
+        return .Some(all.remove(at) ?? return .None)
+    }
+    let found = b.files_of(all, step)
+    if found.len() == 1 { .Some(all.remove(found[0]) ?? return .None) } else { .None }
+}
+
+/// Which of all that a step can do its prompt or its script can be.
+priv fn Bench.files_of(b: Bench, all: [BenchTool], step: corvi_flow.FlowStep) -> Vec<u64> {
+    let rack = if step.prompt.is_empty() { Rack.Scripts } else { Rack.Prompts }
+    let before = tool_key(rack, "").len()
+    let keys = all.map { it => if it.rack == rack { it.key[before..it.key.len()].clone() } else { "" } }
+    corvi_flow.found_by(if step.prompt.is_empty() { step.script } else { step.prompt }, keys, (b.source.clone(), b.origin.clone()))
+}
+
+/// Whether several scripts are called as the one of a step is. It does not run then.
+pub fn Bench.has_several(b: Bench, step: corvi_flow.FlowStep) -> bool { !step.script.is_empty() && b.files_of(b.actions(), step).len() > 1 }
+
+/// Whether the instructions of a step are those of a prompt, and are written there.
+pub fn Bench.reads_prompt(b: Bench, step: corvi_flow.FlowStep) -> bool { b.is_template && !step.prompt.is_empty() }
+
+/// The workflow with this step doing something else, and what goes with what it did; empty when nothing does.
+pub fn Bench.with_action(b: Bench, given: corvi_flow.Flow, id: str, key: str) -> (corvi_flow.Flow, str) {
+    let flow = given.clone()
+    let .Some(at) = flow.place(id) else { return (flow, "") }
+    let chosen: Option<corvi_flow.FlowStep> = .None
+    for one in b.actions() { if one.key == key { chosen = .Some(one.step.clone()) } }
+    let .Some(to) = chosen else { return (flow, "") }
+    let was = flow.steps[at].clone()
+    let now = b.action_of(was)
+    // The same again keeps the name that it has. Of a prompt it brings back the text.
+    if now is .Some(it) && it.key == key { if to.prompt.is_empty() || b.reads_prompt(was) { return (flow, "") } } else {
+        flow.steps[at].kind = to.kind.clone()
+        flow.steps[at].prompt = to.prompt.clone()
+        flow.steps[at].script = to.script.clone()
+        flow.steps[at].action = to.action.clone()
+    }
+    let lost: Vec<str> = []
+    // The text of a prompt is no loss: that is still there.
+    let is_prompts = b.reads_prompt(was) || (!was.prompt.is_empty() && now is .Some(it) && it.step.instructions.trim() == was.instructions.trim())
+    if !to.prompt.is_empty() { flow.steps[at].instructions = to.instructions.clone() } else if is_prompts && to.is_run() { flow.steps[at].instructions = "" }
+    if !was.instructions.trim().is_empty() && !is_prompts && flow.steps[at].instructions.trim() != was.instructions.trim() { lost.push("The instructions that are written in this step are replaced.") }
+    if to.is_run() {
+        // Those have outcomes of their own, and what led out of it by another name does not fit them.
+        let ways = flow.edges.len()
+        let gone = was.outcomes.filter { it => !to.listed().contains(it) }
+        flow.steps[at].outcomes = []
+        flow.edges.retain({ it => it.from != id || it.outcome.is_empty() || to.listed().contains(it.outcome) })
+        let cut = ways - flow.edges.len()
+        if !gone.is_empty() || cut > 0 {
+            lost.push("It ends with ${corvi_flow.OK} or ${corvi_flow.FAILED} then${if gone.is_empty() { "" } else { ", and no longer with ${std.text.join(gone, " or ")}" }}${if cut == 0 { "" } else if cut == 1 { ": the line for that goes" } else { ": $cut lines go" }}.")
+        }
+    }
+    (flow, std.text.join(lost, " "))
+}
+
+/// What the tiles of the dialog are: all that can be added, or all that a step can do.
+pub fn Bench.choices(b: Bench) -> Vec<BenchTool> { if b.ask is .Add { b.tools.clone() } else { b.actions() } }
+
+/// Whether the dialog is one of tiles.
+pub fn Bench.has_tiles(b: Bench) -> bool { b.ask is .Add | .Action { .. } }
+
+/// The one of those that is chosen; none when that is not among them.
+pub fn Bench.choice(b: Bench) -> Option<BenchTool> {
+    for one in b.choices() { if one.key == b.picked { return .Some(one.clone()) } }
+    .None
+}
+
+pub const EMPTY: str = "new"
+/// Where a step is from that no file has.
+pub const CORVIS: str = "Corvi does it"
+
+/// A step with nothing in it yet, to start from.
+pub fn empty_tool() -> BenchTool {
+    BenchTool { key: EMPTY, inner: .None, step: bare_step("new", "New", "agent"), place: "with nothing in it yet" }
+}
+
+/// What Corvi can do itself, as steps.
+fn action_tools() -> Vec<BenchTool> { corvi_flow.action_steps().map { it => BenchTool { key: tool_key(.Actions, it.id), inner: .None, rack: .Actions, step: it.clone(), place: CORVIS } } }
+
+/// An empty step, what Corvi does itself, and what a template can point to, by the shortest name each has there.
 priv fn tools_of(files: Vec<corvi_flow.FlowFile>, at: u64) -> Vec<BenchTool> {
     let out: Vec<BenchTool> = [empty_tool()]
+    out.append_move(action_tools())
     for i in 0..files.len() {
         if !files[i].is_on || i == at { continue }
         let kind = files[i].kind.clone()
         let reference = corvi_flow.flow_reference(files, at, i)
         // Hidden by another of the same name, or another repository's.
         if corvi_flow.flow_named(files, at, kind, reference) != .Some(i) { continue }
+        let place = place_called(files[i].source, files[i].origin)
         if kind == "step" {
-            let (step, wrong) = corvi_flow.step_in(files[i].text)
+            let (step, wrong) = corvi_flow.flow_step(files, i)
             if wrong.len() > 0 { continue }
             step.id = reference.clone()
             step.step = reference
-            out.push(BenchTool { key: files[i].key.clone(), step, inner: .None })
+            out.push(BenchTool { key: files[i].key.clone(), step, inner: .None, place })
+            continue
+        }
+        if kind != "workflow" {
+            if !corvi_flow.suits_step(kind, files[i].id, files[i].text) { continue }
+            let step = bare_step(reference, if files[i].label.is_empty() { files[i].id.clone() } else { files[i].label.clone() }, "agent")
+            let rack = if kind == "prompt" { Rack.Prompts } else { Rack.Scripts }
+            if kind == "prompt" {
+                step.prompt = reference
+                step.instructions = corvi_flow.prompt_in(files[i].text) ?? continue
+            } else { step.script = reference }
+            out.push(BenchTool { key: tool_key(rack, files[i].key), step, inner: .None, rack, place })
             continue
         }
         let (inner, wrong) = corvi_flow.flow_inside(files, at, reference, [at])
         if wrong.len() > 0 { continue }
-        out.push(BenchTool { key: files[i].key.clone(), inner: .Some(inner.clone()), step: corvi_flow.FlowStep {
-            id: reference.clone(), workflow: reference, label: inner.label.clone(), kind: "agent", halt: false, phase: "", outcomes: [], instructions: "", position: corvi_flow.Position { x: 0.0, y: 0.0 }
-        } })
+        out.push(BenchTool { key: files[i].key.clone(), inner: .Some(inner.clone()), step: corvi_flow.FlowStep { workflow: reference, ..bare_step(reference, inner.label, "agent") }, rack: .Blocks, place })
     }
     out
 }
@@ -205,11 +336,6 @@ fn Bench.is_chosen(b: Bench, id: str) -> bool { b.chosen is .Steps(ids) && ids.c
 /// The one step that is chosen.
 pub fn Bench.step(b: Bench) -> Option<corvi_flow.FlowStep> {
     if b.chosen is .Steps(ids) && ids.len() == 1 && b.flow is .Some(flow) && flow.place(ids[0]) is .Some(at) { .Some(flow.steps[at].clone()) } else { .None }
-}
-
-pub fn Bench.tool(b: Bench, key: str) -> Option<u64> {
-    for i in 0..b.tools.len() { if b.tools[i].key == key { return .Some(i) } }
-    .None
 }
 
 /// Whether what a step does is said by a file it points to.

@@ -15,8 +15,8 @@ pub struct Habits {
     @std.Json(omit_empty) list: Option<u64>
     /// How much of the page a terminal has beside a view, in percent.
     @std.Json(omit_empty) terminal_share: Option<u64>
-    /// How much of the height beside a workflow the catalogue of steps has, in percent.
-    @std.Json(omit_empty) catalogue: Option<u64>
+    /// How much of the height beside a workflow what happened to it has, in percent.
+    @std.Json(omit_empty) history: Option<u64>
     @std.Json(omit_empty) list_hidden: Option<bool>
     @std.Json(omit_empty) docs_hidden: Option<bool>
     /// A file and its built-in side by side.
@@ -62,7 +62,7 @@ pub struct KeptPage {
 
 pub fn Habits.nothing() -> Habits {
     Habits {
-        theme: "", terminal_text: .None, interface_size: .None, mono_font: "", column: .None, list: .None, terminal_share: .None, catalogue: .None, list_hidden: .None
+        theme: "", terminal_text: .None, interface_size: .None, mono_font: "", column: .None, list: .None, terminal_share: .None, history: .None, list_hidden: .None
         docs_hidden: .None, compare_beside: .None, as_page: .None, opening_ms: .None, update_seen: "", last_project: "", last_projects: .None, folded: .None, start_agent: .None, convert_agent: .None, pickup_workflow: .None, terminal_kind: ""
         terminal_profile: "", terminal_place: "", page: .None
     }

@@ -163,7 +163,7 @@ fn Model.changes_in(m: Model, project: u64) -> Vec<u64> {
 /// How many of a project's changes are open, in words.
 fn Model.open_in(m: Model, project: u64) -> u64 {
     let n: u64 = 0
-    for i in m.changes_in(project) { if !m.changes[i].phase.is_over() { n += 1 } }
+    for i in m.changes_in(project) { if !m.changes[i].state.is_over() { n += 1 } }
     n
 }
 
@@ -183,7 +183,7 @@ fn Model.closed_in(m: Model, workspace: str) -> Vec<u64> {
 /// The terminals that end when a project is closed: its own and those of its changes, by their places.
 fn Model.ends_with(m: Model, project: u64) -> Vec<u64> {
     let out = m.terminals_of(.Project(project))
-    for change in m.changes_in(project) { if !m.changes[change].phase.is_over() { out.append_move(m.terminals_of(.Change(change))) } }
+    for change in m.changes_in(project) { if !m.changes[change].state.is_over() { out.append_move(m.terminals_of(.Change(change))) } }
     out.retain({ at => !m.terminals[at].window.is_empty() })
     out
 }

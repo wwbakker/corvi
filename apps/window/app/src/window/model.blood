@@ -36,7 +36,6 @@ const LAYERS: [Layer; 2] = [.Page, .Dialog]
 pub enum Choice {
     AzureWorkspace
     Step
-    Phase
     Actions
     EventSource
     EventChange
@@ -299,6 +298,8 @@ pub struct Model {
     blink: Blink = Blink {}
     /// The scrollbar of what the pointer is over, and where it was dragged to.
     bar: Option<Bar> = Option.None
+    /// Those that are shown wherever the pointer is, of what does not look as if it scrolls.
+    standing: Vec<Bar> = []
     /// The control of which the pointer is on a part that is not pressed: a text's own scrollbar, or the ground of a drawing.
     plain_part: ui.Id = ui.Id.none()
     /// What has to be scrolled, and how far down.
@@ -546,7 +547,7 @@ fn Model.go(mut m: Model, to: Screen) {
 fn Model.open_page(m: Model, to: Screen) -> Screen {
     if to is .Project { at, .. } && at < m.projects.len() && m.projects[at].is_closed { return m.projects_page(m.projects[at].workspace) }
     // A change that ended is asked nothing more, and has no such view.
-    if to is .Change { at, view: .Questions } && at < m.changes.len() && m.changes[at].phase.is_over() { return .Change { at, view: m.habits.views.get(m.changes[at].id) ?? .Plan } }
+    if to is .Change { at, view: .Questions } && at < m.changes.len() && m.changes[at].state.is_over() { return .Change { at, view: m.habits.views.get(m.changes[at].id) ?? .Plan } }
     to
 }
 
@@ -610,10 +611,9 @@ fn Model.pick(mut m: Model, choice: Choice, option: u64) {
         .Step => if at is .Some(i) {
             if m.flow_of(i) is .Some(flow) {
                 let moves = flow.moves()
-                if option < moves.len() { if moves[option].1.op == "done" { m.ask_finish(moves[option].0, moves[option].1.outcome) } else { m.operate(moves[option].1) } }
+                if option < moves.len() { m.ask_move(flow, moves[option].0, moves[option].1) }
             }
         }
-        .Phase => if at is .Some(i) { m.set_phase(i, PHASES[option]) }
         // Its items say themselves what they do.
         .Actions => {}
         .AzureWorkspace => m.pick_azure(option)

@@ -218,8 +218,8 @@ the one that this Corvi ships. A later version's text never reaches your copy, a
 
 An agent that is started on a workflow is sent the prompt named `workflow`, and one that
 [picks up feedback](interface.md#automated-pickup-and-the-orchestrator) the prompt named `orchestrator`. In a workspace without
-that prompt it does not start; the window says so and offers to **Copy it in**. Both are sent whatever `enabled`, `usableIn` and
-`phases` say: those are about the menu and schedules.
+that prompt it does not start; the window says so and offers to **Copy it in**. Both are sent whatever `enabled` and
+`usableIn` say: those are about the menu and schedules.
 
 **Compare with the built-in** (also a link above the file's editor) has two layouts, and Corvi remembers
 which you chose: **Unified** shows your file with the built-in's lines above the ones you
@@ -241,8 +241,7 @@ the command or the text. The extension says which it is. The change's **Actions*
 `corvi prompt list|run` (and the agent tools `script` and `prompt`) do the same, in a project's terminal for the project.
 
 A project has the scripts and prompts of its own folder and of its workspace. `usableIn` lists where a file can be used: in
-changes, in projects themselves, or in both. With `usableIn: [change, project]`, one with `phases` is offered in those phases of a
-change, and in a project. The `workflow` prompt is never offered in a project, which has no workflow. A script of a project runs in
+changes, in projects themselves, or in both. The `workflow` prompt is never offered in a project, which has no workflow. A script of a project runs in
 the project's folder.
 
 A script's fields:
@@ -251,8 +250,7 @@ A script's fields:
 | --- | --- |
 | `label` | how the menu names it (required) |
 | `target` | `active` (the shell you are on; the default) or `new` (a window of its own) |
-| `phases` | the change phases it is offered in; every phase when absent |
-| `usableIn` | a list of where it can be used: `[change]`, `[project]` or `[change, project]`. When absent both, or only changes for a file with `phases` |
+| `usableIn` | a list of where it can be used: `[change]`, `[project]` or `[change, project]`. Both when absent |
 | `notify` | `true`, `false` (the default) or `on-failure` |
 | `keepOpen` | keep its window when the command ends |
 | `onCreate` | also run it when a change gets a fresh worktree (`target: new` only) |
@@ -266,8 +264,7 @@ A prompt's fields:
 | `target` | `active` (the agent you are on; the default), `agent` (the window an agent runs in) or `new` |
 | `start` | what a started window runs. For `new` without it, your default agent opens and begins with the text; for `agent` it is the fallback when none is running |
 | `submit` | press Enter after pasting; without it the text waits in the agent's editor. An agent that begins with the text does not wait |
-| `phases` | the change phases it is offered in; every phase when absent |
-| `usableIn` | a list of where it can be used: `[change]`, `[project]` or `[change, project]`. When absent both, or only changes for a file with `phases` |
+| `usableIn` | a list of where it can be used: `[change]`, `[project]` or `[change, project]`. Both when absent |
 | `enabled` | `false` turns it off |
 
 To run a prompt, a script or a workflow at set times, make a [schedule](interface.md#schedules) for it. The fields `cron`,
@@ -276,7 +273,7 @@ To run a prompt, a script or a workflow at set times, make a [schedule](interfac
 A script for the window you are on runs only in a plain shell, and a prompt for it only into an
 agent: elsewhere it is faint in the menu, where it says why when you pick it, and the CLI's run is refused.
 
-Corvi ships four prompts. `brief` (**Send PLAN.md instructions**) is offered in Ideation. `workflow`
+Corvi ships four prompts. `brief` (**Send PLAN.md instructions**) asks an agent to work the plan out with you before it builds anything. `workflow`
 (**Follow the workflow**) is the prompt the workflow step button's first entry pastes, and the
 first prompt of an agent a change starts on its workflow: it tells the agent to read the workflow
 and its current step through Corvi's tools and go on. Sent from the menu (or `corvi prompt run`) on
@@ -313,6 +310,9 @@ A script into a new window closes its window when it ends, unless a field says o
 | `notify: true`, `keepOpen: false` | closes on success, stays on failure | when it ends |
 | `notify: on-failure` | closes on success, stays on failure | only when it fails |
 
+A script that a [workflow step](changes.md#steps-that-corvi-does) runs closes its window on success and keeps it on failure, when none of
+these fields say otherwise.
+
 With `onCreate: true` (and `target: new`) Corvi also runs the script by itself to set up new worktrees:
 when a change is created, gets a repository, is reopened, or a checkout's **Create worktree** retry makes
 one. It runs once for the worktrees made then, from the change's directory, in a window of its own, so
@@ -324,7 +324,7 @@ repository, and reaches it with `{checkout}` (`cd {checkout} && …`).
   menu.
 - A checkout that fails does not hold back the others.
 - A project's own script runs here only once you [approved](interface.md#approval) it.
-- A script that is turned off, or not offered in the new change's phase, does not run. One that cannot
+- A script that is turned off does not run. One that cannot
   start is reported with the change's other setup problems.
 
 The same path in a more specific place hides the others: a checkout's `.corvi/scripts/test.script.md` replaces the
@@ -348,8 +348,8 @@ not offered:
 | --- | --- |
 | Script or prompt | not in the change's menu or `corvi script list` / `corvi prompt list`; running it is refused |
 | Query script | not on the Insights tab |
-| Workflow step | not in the catalogue or `corvi workflow library`; `workflow add` is refused, and workflows that already copied it are unaffected |
-| Workflow template | not offered to attach, or as a block in the catalogue; attaching it by name is refused |
+| Workflow step | not in **+ Add step** or `corvi workflow library`; `workflow add` is refused, and workflows that already copied it are unaffected |
+| Workflow template | not offered to attach, or as a block; attaching it by name is refused |
 | Harness profile | not in the selectors, unless it is the one already selected; it still works as another profile's base |
 | Subagent profile | not offered to create or in `corvi subagent profile list`; `subagent create` is refused |
 
@@ -427,21 +427,34 @@ no more than once a minute.
 ## Workflow templates and workflow steps
 
 A change's [workflow](changes.md#workflows) is copied from a **workflow template**, a YAML file of
-steps and the edges between them, and its catalogue offers **workflow steps**, Markdown files with
-YAML frontmatter (`label`, `kind: agent|user`, `halt`, `phase`, `outcomes`, `enabled`) and the step's instructions as the
-body. `phase` (Ideation, Implementation, Verification or Blocked; optional) is the phase the
-change moves to when the workflow arrives at the step. `outcomes` (`[approved, changes-requested]`;
+steps and the edges between them. **Workflow steps** to add to one are Markdown files with
+YAML frontmatter (`label`, `kind: agent|user`, `prompt`, `script`, `action`, `halt`, `color`, `fromAny`, `outcomes`, `enabled`) and the step's instructions as the
+body. With `kind: user` only the user finishes it. Instead of instructions a step can name one thing that it does:
+
+| Field | What the step does |
+| --- | --- |
+| `prompt: <name>` | Has the text of that [prompt](#scripts-and-prompts) as its instructions |
+| `script: <name>` | Corvi runs that [script](#scripts-and-prompts), as `corvi script run` does |
+| `action: start-ticket` | Corvi moves the change's ticket to its start status, once |
+
+Corvi does the last two [itself](changes.md#steps-that-corvi-does). Such a step lists no outcomes: they are `ok` and `failed`, and an edge without an
+`outcome` takes only `ok`. For any other, `outcomes` (`[approved, changes-requested]`;
 optional) are the results the step can finish with: the instructions say when to pick which, and
 each workflow says where they lead.
+
+`color` is `teal`, `blue`, `purple`, `red`, `yellow` or `green`: the colour of a change's label while it is at the step, and of the step in the
+drawing. Without it the step is grey. With `fromAny: true` the workflow can go to the step
+[from every other](changes.md#a-step-that-every-step-can-go-to), without an edge to it; without an edge out of it, it goes back.
+
 Placeholders such as `{plan}` and `{id}` in instructions are filled when the agent reads them.
 
 A template's step usually points to a workflow step file rather than copying it:
 `{ id: review, step: agent-review, position: { x: 0, y: 320 } }` is the step file `agent-review`,
 under the template's own id `review`. Such a step takes nothing else from the template — its
-label, kind, halt, phase, outcomes and instructions are the file's, as the most specific scope has it — so
+label, action, color, halt, outcomes and instructions are the file's, as the most specific scope has it — so
 editing the step file changes every template that points to it. A step written out in full
-(`label`, `kind`, `instructions`, … with no `step`) is the template's own. A template whose step
-file is missing is not offered to changes; attaching it by name, and its editor, say which file.
+(`label`, `instructions` or a `prompt`, … with no `step`) is the template's own. A template whose step
+file or prompt is missing is not offered to changes; attaching it by name, and its editor, say which file.
 
 An edge says where one of its step's outcomes leads: `{ from: review, to: implement, outcome:
 changes-requested }`. Without `to` it ends the workflow. Several outcomes can lead to the same step or
@@ -476,9 +489,9 @@ missing or cannot be used is not offered either.
 On the graph editor:
 
 - A step that points to a file is read-only, with **Edit step file** and **Make a copy**, which writes it
-  out in this template. A step written out is tagged **copy**; **Save to the catalogue…** writes the step file
+  out in this template. A step written out is tagged **copy**; **Save to the workflow steps…** writes the step file
   and points to it.
-- Drag one of the catalogue's **Whole workflows** onto the canvas to add it as a block. **Open template** opens
+- Under **Whole workflows** in **+ Add step** are the other templates, to add as a block. **Open template** opens
   the inner one, and **Write out here** replaces the block with its steps.
 - To turn steps into a block, select them in a workspace template (Ctrl-, ⌘- or Shift-click, or a box
   drawn with Shift held) and choose **Make a template of these steps…**. The connections into them must
@@ -729,8 +742,7 @@ means the change's subagent selector, then the project's default, then the setti
 asks for `harness: opencode` while the default runs `pi` gets `harness:opencode` instead of an
 error. `model` and `effort` are passed to the resolved profile and are checked loosely, because a
 model catalog changes with the harness. The rest of a profile's harness fields overlay the profile
-it is based on. `phases` limits when the profile is offered: a profile that names its phases is
-only offered in them, and `enabled: false`
+it is based on. `enabled: false`
 [turns it off](#turning-a-file-off). The body is the initial prompt; `create` sends it rendered, with the same
 facts as a prompt (`{id}`, `{title}`, `{branch}`, `{plan}`, `{state}`, `{dir}`, `{repos}` and those of the project) plus
 `{prompt}`, which the delegating task text fills in — or, without it, the task is appended as a
@@ -860,7 +872,7 @@ with **Retry now** (check this workspace immediately) and **Local settings** (wh
 
 Nothing is sent to the remote meanwhile, and nothing is queued or replayed when it returns:
 
-- Editors hold their text without saving it, and the phase selector and action menus are disabled.
+- Editors hold their text without saving it, and the step and action menus are disabled.
 - A terminal disconnects instead of taking input for a shell it cannot reach.
 - A save that was never sent is reported as unsent. A write that may have reached the remote is
   reported as an unknown outcome: check before repeating it.

@@ -12,18 +12,27 @@ fn Written.place(one: Written) -> str {
     out
 }
 
+/// What a step says that it is made of, with the way to the step in the file.
+fn references_of(step: corvi_flow.FlowStep, way: [str]) -> Vec<Written> {
+    let all: Vec<Written> = []
+    for (kind, name, value) in [(Kind.Step, "step", step.step.clone()), (.Workflow, "workflow", step.workflow.clone()), (.Prompt, "prompt", step.prompt.clone()), (.Script, "script", step.script.clone())] {
+        if value.is_empty() { continue }
+        let own = way.to_vec()
+        own.push(name.clone())
+        all.push(Written { kinds: [kind], value: value.clone(), way: own })
+    }
+    all
+}
+
 fn references_in(file: ConfigFile) -> Vec<Written> {
     let all: Vec<Written> = []
     match file.kind {
         .Workflow => {
             let read = corvi_flow.flow_in(file.text, file.id)
             if !read.reasons.is_empty() { return all }
-            for i in 0..read.flow.steps.len() {
-                let step = read.flow.steps[i]
-                if !step.step.is_empty() { all.push(Written { kinds: [.Step], value: step.step.clone(), way: ["steps", "$i", "step"] }) }
-                if !step.workflow.is_empty() { all.push(Written { kinds: [.Workflow], value: step.workflow.clone(), way: ["steps", "$i", "workflow"] }) }
-            }
+            for i in 0..read.flow.steps.len() { all.append_cloned(references_of(read.flow.steps[i], ["steps", "$i"])) }
         }
+        .Step => all = references_of(corvi_flow.step_in(file.text).0, [])
         .Harness | .Subagent => {
             let based_on = (corvi_base.text_field(fields_of(file.text) ?? .Null, "basedOnHarnessProfile") ?? "").trim()
             if !based_on.is_empty() { all.push(Written { kinds: [.Harness], value: based_on, way: ["basedOnHarnessProfile"] }) }
@@ -35,7 +44,7 @@ fn references_in(file: ConfigFile) -> Vec<Written> {
                 if !id.is_empty() { all.push(Written { kinds: [.Principle, .Decision], value: id, way: ["from", "$i", "id"] }) }
             }
         }
-        .Script | .Prompt | .Query | .Step => {}
+        .Script | .Prompt | .Query => {}
     }
     all
 }
@@ -55,6 +64,8 @@ fn Known.weigh_references(mut known: Known) {
         if is_of_docs(file.kind) { continue }
         for one in references_in(file) {
             let found = known.named(one.kinds, one.value, .Some(file.viewer()))
+            // A script is looked for when it runs, which can be in a change whose repositories have it.
+            if one.kinds[0] == .Script && found is .None { continue }
             let problem = match_problem(known.files, one.kinds[0].label(), one.value, found)
             if !problem.is_empty() {
                 // This says it better than what was found on the way. In a workflow that can be about its other steps too.

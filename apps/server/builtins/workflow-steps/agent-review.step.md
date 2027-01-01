@@ -1,8 +1,8 @@
 ---
 label: Agent review
 kind: agent
-phase: Verification
 outcomes: [approved, changes-requested]
+color: purple
 ---
 Have a subagent review the work done in this change, so the review comes from fresh eyes rather
 than from the agent that wrote it. Do not review it yourself.

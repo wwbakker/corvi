@@ -186,7 +186,9 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     let is_on_disk = msg is .Disk(.Into | .Press(_) | .Twice(_) | .Take(_) | .Go(_) | .Up)
     // A button of the bar gives the keyboard back to its field.
     let finds = msg is .Press(.OpenFind) | .Pointed(.Find) | .Find(.Go { .. } | .Case)
+    let is_over_tiles = msg is .Bench(.TileKey { .. })
     m.update(move msg)
+    if is_over_tiles { cmds.focus(choice_place(m.bench, m.bench.picked)) }
     if is_starting && m.dialog() == .Some(.NewTerminal) { cmds.focus(new_choices()) }
     if is_starting && m.dialog() is .None && m.runs() {
         // The first one is not there yet, and what is typed meanwhile is not for the text you came from.
@@ -210,8 +212,9 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     if is_carried && !had_dialog && m.dialog() is .Some(_) { cmds.focus(dialog_field("name")) }
     if !had_dialog && m.dialog() == .Some(.Issues) { cmds.focus(dialog_field("filters")) }
     if !had_dialog && m.dialog() == .Some(.Bench) {
-        if m.bench.ask is .Finish { .. } { cmds.focus(paper_area(["dialog", "middle", "panel", "message"]).child("pad")) }
+        if m.bench.ask is .Finish { .. } | .Aside { .. } { cmds.focus(paper_area(["dialog", "middle", "panel", "message"]).child("pad")) }
         if m.bench.ask is .Save { .. } { cmds.focus(dialog_field("id")) }
+        if m.bench.has_tiles() { cmds.focus(choice_place(m.bench, m.bench.picked)) }
         if m.bench.ask is .Outcome { outcomes, .. } && outcomes.is_empty() { cmds.focus(dialog_field("this")) }
     }
     // What a dialog did to the drawing of a workflow goes on there. After any other you type where you typed before it (`Model.find_typed`).

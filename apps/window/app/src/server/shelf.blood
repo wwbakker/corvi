@@ -7,7 +7,7 @@ namespace corvi_desktop
 struct Asked { number: u64, path: str, topic: corvi_core.Topic, then: Then, is_answered: bool = false, has_failed: bool = false }
 
 /// What a change can start its workflow from and add to it, and the names a block of it can have.
-struct Library { change: str, has: corvi_api.FlowLibrary }
+struct Library { change: str, has: corvi_flow.FlowLibrary }
 
 pub struct Shelf {
     /// The questions that stand. One that is old or that nobody has to know any more is not among them, and its answer is left out.
@@ -249,7 +249,7 @@ fn Model.follow(mut m: Model) {
     if m.dialog() == .Some(.Deploy) { m.follow_deploy() }
     if m.dialog() == .Some(.Bench) { m.follow_places() }
     // The column says of each change how its builds do; the overview says the rest of it too.
-    for c in m.changes.clone() { if !c.phase.is_over() { m.want("${change_path(c.id)}/summary", .Summaries, .Summary { change: c.id.clone() }) } }
+    for c in m.changes.clone() { if !c.state.is_over() { m.want("${change_path(c.id)}/summary", .Summaries, .Summary { change: c.id.clone() }) } }
     m.follow_repositories()
     m.follow_branches()
     if m.dialog() == .Some(.EndChange) && m.asking.ending is .Cancel { m.want_entries_of(corvi_core.source_of(m.asking.change)) }
@@ -337,7 +337,7 @@ fn Model.shelve(mut m: Model, then: Then, body: str) {
             for (id, one) in it.entries() { all.insert(m.known_as(id), one.clone()) }
             m.shelf.pointers = move all
         }
-        .Templates { change } => if (try std.json.decode<corvi_api.FlowLibrary>(body)) is .Ok(it) { m.shelf.library = .Some(Library { change: change.clone(), has: move it }) }
+        .Templates { change } => if (try std.json.decode<corvi_flow.FlowLibrary>(body)) is .Ok(it) { m.shelf.library = .Some(Library { change: change.clone(), has: move it }) }
         .Scripts { whose } => if whose == m.shelf.runnables_of && (try std.json.decode<Vec<corvi_api.Runnable>>(body)) is .Ok(it) { m.shelf.scripts = move it }
         .Prompts { whose } => if whose == m.shelf.runnables_of && (try std.json.decode<Vec<corvi_api.Runnable>>(body)) is .Ok(it) { m.shelf.prompts = move it }
         .Cards { .. } => if (try std.json.decode<Vec<corvi_api.CardInfo>>(body)) is .Ok(it) { m.shelf.cards = move it }
@@ -358,7 +358,7 @@ fn Model.shelve(mut m: Model, then: Then, body: str) {
         .Branches { path } => if (try std.json.decode<corvi_api.BranchList>(body)) is .Ok(it) { m.shelf.branches.insert(path.clone(), move it) }
         .Flow { change } => if (try std.json.decode<corvi_flow.FlowAnswer>(body)) is .Ok(it) {
             m.shelf.flows.retain({ one => one.0 != change })
-            m.shelf.flow_notes.insert(change.clone(), FlowNote { revision: it.revision.clone(), problems: it.problems.clone(), warnings: it.warnings.clone(), waits: it.waits == .Some(true) })
+            m.shelf.flow_notes.insert(change.clone(), FlowNote { revision: it.revision.clone(), problems: it.problems.clone(), warnings: it.warnings.clone(), waits: it.waits == .Some(true), run_window: it.run_window.clone() })
             m.shelf.flows.push((change.clone(), move it.workflow))
         }
         _ => {}
@@ -373,7 +373,7 @@ fn Model.unshelve(mut m: Model) {
         for asking in m.shelf.questions.changes {
             let .Some(change) = m.place_of(asking.id) else { continue }
             // Nobody waits for an answer in one that is finished. The server leaves it out too, once it is asked again.
-            if m.changes[change].phase.is_over() || !m.shows_change(change) { continue }
+            if m.changes[change].state.is_over() || !m.shows_change(change) { continue }
             for q in asking.questions {
                 if (q.state == "open") != is_open { continue }
                 m.questions.push(question_from(q, change, asking.id, old.view_of()))
@@ -390,13 +390,17 @@ fn Model.unshelve(mut m: Model) {
     }
     for c in mut m.changes {
         c.step_name = ""
+        c.step_color = ""
         c.notes = m.shelf.notes.get(c.id) ?? ""
         c.pipelines = match m.shelf.builds.get(c.id) ?? "" { "ok" => .Good, "pending" => .Busy, "error" => .Bad, _ => .None }
         c.is_halted = false
         c.is_yours = false
+        c.is_through = false
         if m.shelf.pointers.get_view(c.id) is .Some(pointer) {
             c.step_name = if pointer.status == "finished" { "done" } else { pointer.label.clone() }
+            c.step_color = pointer.color.clone()
             c.is_halted = pointer.status == "waiting"
+            c.is_through = pointer.status == "finished"
             c.is_yours = c.is_halted || pointer.is_yours == .Some(true)
         }
     }
@@ -454,7 +458,7 @@ fn Model.operate_on(mut m: Model, id: str, operation: corvi_api.FlowOperation) {
 }
 
 /// The library of a change; none until it was read.
-fn Model.library_of(m: Model, change: str) -> Option<corvi_api.FlowLibrary> {
+fn Model.library_of(m: Model, change: str) -> Option<corvi_flow.FlowLibrary> {
     if m.shelf.library is .Some(it) && it.change == change { .Some(it.has.clone()) } else { .None }
 }
 

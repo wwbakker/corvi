@@ -111,7 +111,7 @@ const corvi = suite("suite-opencode", {
 const { api } = corvi;
 
 const change = async (id: string, more: object = {}): Promise<string> => {
-  const made = await api.post("/api/changes", { id, title: `About ${id}`, state: "Ideation", ...more });
+  const made = await api.post("/api/changes", { id, title: `About ${id}`, ...more });
   expect(made.status).toBe(201);
   return `/api/changes/${id}`;
 };

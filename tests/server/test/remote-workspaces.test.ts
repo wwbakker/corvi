@@ -168,7 +168,7 @@ test("a remote workspace becomes available, and every client hears it", async ()
 });
 
 test("a client asks everything of it through this server", async () => {
-  const made = await api.post("/remote/far/api/changes", { id: "FAR-1", title: "Far", state: "Ideation" });
+  const made = await api.post("/remote/far/api/changes", { id: "FAR-1", title: "Far" });
   expect(made.status).toBe(201);
   expect((await there.api.get("/api/changes/FAR-1")).body.title).toBe("Far");
   expect((await api.get("/api/changes/FAR-1")).status).toBe(404);
@@ -206,7 +206,7 @@ test("what happens there is heard here, under the name of its workspace", async 
   const stream = await corvi.events();
   await stream.next(({ event }) => event === "open");
   const before = stream.received.length;
-  await there.api.post("/api/changes", { id: "FAR-2", state: "Ideation" });
+  await there.api.post("/api/changes", { id: "FAR-2" });
   const { data } = await fromFar(stream, "changes", before);
   expect(JSON.parse(data)).toEqual({ source: "far", event: "changes", data: "" });
   // Its own stream can be followed too, as it comes.
@@ -430,7 +430,7 @@ test("it is said when it goes away, and it is there again when it comes back", a
   // What was asked while it was away is not done afterwards.
   expect((await there.api.get("/api/changes/FAR-LOST")).status).toBe(404);
   before = stream.received.length;
-  await there.api.post("/api/changes", { id: "FAR-3", state: "Ideation" });
+  await there.api.post("/api/changes", { id: "FAR-3" });
   await fromFar(stream, "changes", before);
   for (const source of ["home", "nobody"])
     expect((await api.post(`/api/remotes/${source}/availability/retry`)).status).toBe(404);

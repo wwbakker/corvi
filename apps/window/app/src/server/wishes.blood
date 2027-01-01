@@ -200,11 +200,6 @@ fn Model.rename_window(mut m: Model) {
     }
 }
 
-fn Model.set_phase(mut m: Model, at: u64, phase: Phase) {
-    let body = std.json.encode(corvi_api.ChangePatch { state: .Some(phase.name()) })
-    m.wishes.push(Wish { request: corvi_core.Request { method: "PATCH", path: "/changes/${corvi_core.escaped(m.changes[at].id)}", body }, then: .Told })
-}
-
 /// The answer to a wish came; `status` is 0 when there was none. It counts only while its question stands: not when that was asked again
 /// since, when there was news of it, or when something else was asked for in its place. False when it is left out.
 fn Model.answered(mut m: Model, then: Then, number: Option<u64>, status: u64, body: str) -> bool {

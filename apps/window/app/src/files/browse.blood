@@ -97,7 +97,7 @@ fn Model.have_change_tree(mut m: Model, at: u64) -> u64 {
         mounts.push(Mount { root: corvi_api.FileRoot { tag: "checkout", change: id.clone(), repo: spec.path.clone() }, name: last_part(spec.path) })
     }
     mounts.push(Mount { root: corvi_api.FileRoot { tag: "change", change: id.clone() } })
-    let is_over = m.changes[at].phase.is_over()
+    let is_over = m.changes[at].state.is_over()
     for i in 0..m.cabinet.browses.len() {
         if m.cabinet.browses[i].key == key {
             m.cabinet.browses[i].mounts = move mounts

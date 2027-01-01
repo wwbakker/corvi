@@ -12,6 +12,8 @@ struct Approval {
     @std.Json(omit_empty) at: str = ""
     /// The text that the user was asked about last, so that they are asked once.
     @std.Json(omit_empty) asked: str = ""
+    /// A step of a workflow wanted to run it.
+    @std.Json(rename: "byStep", omit_empty) by_step: Option<bool> = .None
 }
 
 /// The approvals of the workspace itself. No project's name begins with a dot.
@@ -62,8 +64,23 @@ pub fn approve(project: corvi_changes.ProjectFacts, file: str, text: str) needs 
     corvi_changes.wait_for(path)
     defer corvi_changes.Changes.done_with(path)
     let revision = corvi_changes.revision_of(text)
-    keep_approval(project, file, Approval { asked: revision.clone(), revision, text: text.clone(), at: corvi_base.now_text() })?
+    keep_approval(project, file, Approval { asked: revision.clone(), revision, text: text.clone(), at: corvi_base.now_text(), by_step: approval_of(project, file).by_step })?
 }
+
+/// A step of a workflow wanted to run a script that waits for this. The workflow says so, and it is listed with what runs by
+/// itself from now on.
+fn note_step(project: corvi_changes.ProjectFacts, file: str) needs { corvi_changes.Changes, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
+    let path = approval_path(project, file)
+    corvi_changes.wait_for(path)
+    defer corvi_changes.Changes.done_with(path)
+    let approval = approval_of(project, file)
+    if approval.by_step == .Some(true) { return }
+    approval.by_step = .Some(true)
+    keep_approval(project, file, approval)?
+}
+
+/// Whether a step of a workflow wanted to run this script before.
+pub fn is_for_step(project: corvi_changes.ProjectFacts, file: str) -> bool needs { corvi_settings.Settings, std.sys.Fs } { approval_of(project, file).by_step == .Some(true) }
 
 /// Whether the user still has to be asked about this text. After this they were.
 pub fn asks_first(project: corvi_changes.ProjectFacts, file: str, text: str) -> bool needs { corvi_changes.Changes, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {

@@ -154,7 +154,7 @@ test("a merge that is refused stops the ones after it, and trying again goes on 
     ["transcripts", "waiting"],
     ["archive", "waiting"],
   ]);
-  expect((await api.get("/api/changes/CP-2")).body.state).toBe("Implementation");
+  expect((await api.get("/api/changes/CP-2")).body.state).toBeUndefined();
 
   await rm(join(corvi.root(), "gh", "site.refused"));
   const done = await complete("CP-2");
@@ -177,7 +177,7 @@ test("a worktree that cannot be removed leaves the change open, with what is lef
   expect(stopped.error).toBe(failed.body.error);
   expect(stateOf(stopped, "worktrees")).toBe("failed");
   expect(stateOf(stopped, "archive")).toBe("waiting");
-  expect((await api.get("/api/changes/CP-3")).body.state).toBe("Implementation");
+  expect((await api.get("/api/changes/CP-3")).body.state).toBeUndefined();
   const [event, ...others] = await notRemoved("CP-3");
   expect(others).toEqual([]);
   expect(event).toMatchObject({ title: "The checkout of site could not be removed" });

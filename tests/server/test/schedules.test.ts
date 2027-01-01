@@ -408,7 +408,7 @@ test("a run asked for starts an agent on the text, and the next waits until all 
   expect(await again()).toBe(409);
   await agent.report("waiting", { name: "claude", reason: "input" });
   expect(await again()).toBe(409);
-  const change = { id: "SC-1", title: "Bump deps", state: "Ideation", workspace: "alpha", project: id };
+  const change = { id: "SC-1", title: "Bump deps", workspace: "alpha", project: id };
   expect((await api.post("/api/changes", { ...change, session: window })).status).toBe(201);
   expect((await runsOf(id, deps))[0]?.changes).toEqual(["SC-1"]);
   await agent.report("waiting", { name: "claude", reason: "done" });
@@ -629,7 +629,7 @@ test("a time that comes while the last run is unfinished is skipped, and one tha
   const id = await project("Skipped");
   const deps = await scheduled(id, "Deps");
   const window = (await run(id, deps)).body.runs[0].window;
-  const change = { id: "SC-2", title: "Still open", state: "Ideation", project: id, workspace: "alpha" };
+  const change = { id: "SC-2", title: "Still open", project: id, workspace: "alpha" };
   expect((await api.post("/api/changes", { ...change, session: window })).status).toBe(201);
   const lost = await project("Lost", "beta");
   const never = await scheduled(lost, "Lost", {}, "beta");

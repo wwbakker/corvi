@@ -8,18 +8,16 @@ import { suite } from "../src/suite.ts";
 
 const corvi = suite("suite-changes");
 const { api } = corvi;
-const idea = (id: string, extra: object = {}): Promise<Answer> =>
-  api.post("/api/changes", { id, state: "Ideation", ...extra });
+const idea = (id: string, extra: object = {}): Promise<Answer> => api.post("/api/changes", { id, ...extra });
 
 test("an idea needs only a name, and its record is a file in its folder", async () => {
   const made = await idea("CH-1", { title: "First", plan: "# Plan\n" });
   expect(made.status).toBe(201);
   expect(made.body.changeDir).toBe(join(corvi.root(), "changes", "CH-1"));
-  expect(made.body.change).toMatchObject({ id: "CH-1", branch: "CH-1", title: "First", state: "Ideation" });
+  expect(made.body.change).toMatchObject({ id: "CH-1", branch: "CH-1", title: "First" });
   expect(await corvi.json("changes", "CH-1", "change.json")).toMatchObject({
     id: "CH-1",
     title: "First",
-    state: "Ideation",
     formatVersion: 3,
     checkouts: [],
   });
@@ -28,9 +26,9 @@ test("an idea needs only a name, and its record is a file in its folder", async 
 });
 
 test("a change without an id is named after its title", async () => {
-  const made = await api.post("/api/changes", { title: "Fix the Date Parser!", state: "Ideation" });
+  const made = await api.post("/api/changes", { title: "Fix the Date Parser!" });
   expect(made.body.change.id).toBe("fix-the-date-parser");
-  const again = await api.post("/api/changes", { title: "Fix the date parser", state: "Ideation" });
+  const again = await api.post("/api/changes", { title: "Fix the date parser" });
   expect(again.status).toBe(201);
   expect(again.body.change).toMatchObject({
     id: "fix-the-date-parser-2",
@@ -40,7 +38,7 @@ test("a change without an id is named after its title", async () => {
 });
 
 test("a title can be used again after its change ended, and by several at once", async () => {
-  const named = (): Promise<Answer> => api.post("/api/changes", { title: "Again", state: "Ideation" });
+  const named = (): Promise<Answer> => api.post("/api/changes", { title: "Again" });
   expect((await named()).body.change.id).toBe("again");
   expect((await api.post("/api/changes/again/cancel", {})).status).toBe(200);
   const all = await Promise.all([1, 2, 3, 4, 5].map(named));
@@ -56,8 +54,7 @@ test("a title can be used again after its change ended, and by several at once",
 test("a second change for an issue gets a number behind its id and its branch, but not behind what was typed", async () => {
   const suggested = { id: "P-7", branch: "P-7-faster-search" };
   const named = async (extra: object = {}): Promise<object> =>
-    (await api.post("/api/changes", { title: "Faster search", state: "Ideation", suggested, ...extra })).body
-      .change;
+    (await api.post("/api/changes", { title: "Faster search", suggested, ...extra })).body.change;
   expect(await named()).toMatchObject({ id: "P-7", branch: "P-7-faster-search" });
   expect(await named()).toMatchObject({ id: "P-7-2", branch: "P-7-faster-search-2" });
   expect(await named({ branch: "mine" })).toMatchObject({ id: "P-7-3", branch: "mine" });
@@ -67,7 +64,7 @@ test("a second change for an issue gets a number behind its id and its branch, b
 
 test("a record that does not read keeps its name, and a branch is not given twice at once", async () => {
   await corvi.write("changes/broken/change.json", "{ no");
-  const made = await api.post("/api/changes", { title: "Broken", state: "Ideation" });
+  const made = await api.post("/api/changes", { title: "Broken" });
   expect(made.body.change.id).toBe("broken-2");
   const all = await Promise.all(
     [1, 2, 3, 4, 5, 6].map((at) => idea(`at-once-${at}`, { suggested: { branch: "P-8-at-once" } })),
@@ -110,14 +107,10 @@ test("two changes of one title have a worktree each, on a branch each", async ()
   expect(await git(folder("twin"), "branch", "--show-current")).toBe("twin");
 });
 
-test("a taken id, an id that is no folder name, a wrong phase and no repository are refused", async () => {
+test("a taken id, an id that is no folder name and a project that is not there are refused", async () => {
   expect((await idea("CH-1")).status).toBe(409);
   for (const id of ["../out", "a/b", ".hidden", " "]) expect((await idea(id)).status).toBe(400);
-  expect((await api.post("/api/changes", { id: "CH-X" })).status).toBe(400);
-  expect((await api.post("/api/changes", { id: "CH-X", state: "Completed" })).status).toBe(400);
-  expect((await api.post("/api/changes", { id: "CH-X", state: "Ideation", project: "none" })).status).toBe(
-    400,
-  );
+  expect((await api.post("/api/changes", { id: "CH-X", project: "none" })).status).toBe(400);
   expect((await api.get("/api/changes/CH-X")).status).toBe(404);
   expect(existsSync(join(corvi.root(), "out"))).toBe(false);
 });
@@ -136,20 +129,26 @@ test("a change with a repository gets a worktree on a branch of its own", async 
   expect(repos).toHaveLength(1);
 });
 
-test("a phase, a name and nothing at all: an edit writes what it names", async () => {
+test("a name and nothing at all: an edit writes what it names", async () => {
   const revision = async (): Promise<number> =>
     (await corvi.json("changes", "CH-1", "change.json")).revision ?? 0;
   const before = await revision();
-  expect((await api.patch("/api/changes/CH-1", { state: "Ideation" })).status).toBe(200);
   expect((await api.patch("/api/changes/CH-1", {})).status).toBe(200);
   expect(await revision()).toBe(before);
-  const moved = await api.patch("/api/changes/CH-1", { state: "Implementation", title: "Renamed" });
-  expect(moved.body).toMatchObject({ state: "Implementation", title: "Renamed" });
-  expect(typeof moved.body.startedAt).toBe("string");
-  const back = await api.patch("/api/changes/CH-1", { state: "Ideation" });
-  expect(back.body.startedAt).toBe(moved.body.startedAt);
-  for (const state of ["", "Somewhere", "Completed", "Cancelled"])
-    expect((await api.patch("/api/changes/CH-1", { state })).status).toBeOneOf([400, 409]);
+  const edited = await api.patch("/api/changes/CH-1", { title: "Renamed" });
+  expect(edited.body).toMatchObject({ title: "Renamed" });
+  expect(edited.body).not.toHaveProperty("state");
+});
+
+test("the work on a change begins once, and not when it is over", async () => {
+  await idea("CH-START");
+  const start = (): Promise<Answer> => api.post("/api/changes/CH-START/start");
+  const begun = await start();
+  expect([begun.status, typeof begun.body.startedAt]).toEqual([200, "string"]);
+  expect((await start()).body).toEqual(begun.body);
+  expect((await api.post("/api/changes/CH-START/cancel", {})).status).toBe(200);
+  expect((await start()).status).toBe(409);
+  expect((await api.post("/api/changes/NO-CHANGE/start")).status).toBe(404);
 });
 
 test("a plan is saved against the version that was read", async () => {
@@ -172,7 +171,6 @@ test("a record someone else wrote keeps the fields Corvi does not know", async (
     id: "CH-OWN",
     branch: "CH-OWN",
     title: "Own",
-    state: "Ideation",
     createdAt: "2026-01-01T00:00:00.000Z",
     formatVersion: 2,
     checkouts: [],
@@ -187,13 +185,13 @@ test("a record someone else wrote keeps the fields Corvi does not know", async (
 
 test("what an extension knows of a new change is kept in any shape, and null is no value", async () => {
   const extensions = { jira: "A-1", "github-issues": { repo: "/a", number: "7" }, mine: [1] };
-  const made = await api.post("/api/changes", { id: "CH-ANY", state: "Ideation", extensions });
+  const made = await api.post("/api/changes", { id: "CH-ANY", extensions });
   expect(made.status).toBe(201);
   expect((await corvi.json("changes", "CH-ANY", "change.json")).extensions).toEqual(extensions);
   const plan = "/api/changes/CH-ANY/plan";
   const before = (await api.get(plan)).body;
   for (const [send, sent] of [
-    [() => api.post("/api/changes", { id: "", title: "Some title", state: "Ideation" }), "no id"],
+    [() => api.post("/api/changes", { id: "", title: "Some title" }), "no id"],
     [() => api.put(plan, { text: "Over it", baseRevision: null }), "no revision"],
     [() => api.patch("/api/changes/CH-ANY", { title: null }), "no title"],
   ] as const)

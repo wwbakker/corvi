@@ -34,7 +34,7 @@ fn Model.follow_reviews(mut m: Model, at: u64) {
         m.reviews = Reviews { change: id.clone() }
         m.clear(.Reviews)
     }
-    if m.changes[at].phase.is_over() || !m.shelf.cards.any({ it => it.name == "github" }) { return }
+    if m.changes[at].state.is_over() || !m.shelf.cards.any({ it => it.name == "github" }) { return }
     m.want("${change_path(id)}/review-threads", .Slow, .Reviews(.Read { change: id.clone() }))
 }
 
@@ -92,7 +92,7 @@ fn seen(one: corvi_api.ReviewThread) -> corvi_api.ThreadSeen { corvi_api.ThreadS
 fn reviews_card(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
     let id = m.changes[at].id.clone()
     let has = m.reviews.has.clone()
-    if m.reviews.change != id || m.changes[at].phase.is_over() || (has.threads.is_empty() && has.problems.is_empty()) { return }
+    if m.reviews.change != id || m.changes[at].state.is_over() || (has.threads.is_empty() && has.problems.is_empty()) { return }
     let can_send = m.can_send_reviews(at)
     card(mut v, p, "reviews") { mut v =>
         v.row("head", ui.Box { min_h: 30.0, gap: 9.0, align: .Center }) { mut v =>

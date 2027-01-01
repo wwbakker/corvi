@@ -146,7 +146,7 @@ test("a change is made, seen and moved", async () => {
   await said(["change", "create", "OP-1", "--title", "A day", "--repositories", shop]);
   expect((await json(["change", "show"])).title).toBe("A day");
   expect(JSON.stringify(await json(["change", "list"]))).toContain("OP-1");
-  await said(["change", "phase", "Implementation"]);
+  await said(["change", "start"]);
   const other = await repository(corvi.root(), "other");
   await said(["change", "repository", "add", other, "--location", "original", "--branch", "current"]);
   expect(await said(["change", "repository", "list"])).toContain("other");
@@ -172,6 +172,7 @@ test.concurrent("its workflow is attached, changed, followed, and taken off", as
   await said(["workflow", "jump", "a"]);
   await said(["workflow", "done", "It is planned"]);
   expect(await said(["workflow", "proceed"])).toContain("Do it well.");
+  expect(await said(["workflow", "await", "--wait-seconds", "0"])).toContain("Do it well.");
   await said(["workflow", "off"]);
   await said(["workflow", "on"]);
   await said(["workflow", "save-as", "mine", "--scope", "workspace"]);
@@ -326,7 +327,7 @@ test.concurrent("a project has its schedules and its queue", async () => {
 });
 
 test("what happened is all in the events, and then the change ends", async () => {
-  await api.post("/api/changes", { id: "OP-2", state: "Ideation" });
+  await api.post("/api/changes", { id: "OP-2" });
   noted(["change", "complete"]);
   noted(["change", "cancel"]);
   const cancel = ["--change", "OP-2", "change", "cancel", "--force"];
@@ -349,7 +350,7 @@ test("what happened is all in the events, and then the change ends", async () =>
   };
   const expected = [
     ...["subagent.created", "subagent.replied", "terminal.opened", "terminal.ended"],
-    ...["script.ended", "change.created", "change.phase", "change.completed", "change.cancelled"],
+    ...["script.ended", "change.created", "change.started", "change.completed", "change.cancelled"],
     ...["change.reopened", "workflow.step", "workflow.halted", "question.asked", "question.answered"],
     ...["feedback.created", "feedback.converted", "schedule.started", "server.started"],
   ];

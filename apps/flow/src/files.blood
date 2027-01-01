@@ -1,133 +1,13 @@
-/// Workflow templates and workflow steps as files: how their text reads, what their references name, and how an edited
-/// graph is written back. The server and the window both do it with this.
+/// Workflow templates and workflow steps as files: what their references name, and how an edited graph is written back. The server and the window both do it with this.
 namespace corvi_flow
-
-/// A text that was read, and why it does not read.
-pub struct FlowRead { flow: Flow, reasons: Vec<str> }
-
-/// A field as text; a number or a yes or no reads as it is written.
-priv fn word(json: str, name: str) -> str {
-    let raw = corvi_text.json_at(json, [name.clone()]) ?? return ""
-    if raw == "null" || raw.starts_with("{") || raw.starts_with("[") { "" } else { (corvi_text.json_text(raw, []) ?? raw).trim() }
-}
-
-priv fn step_names(json: str, at: str, mut reasons: Vec<str>) -> Vec<str> {
-    let raw = corvi_text.json_at(json, ["outcomes"]) ?? "null"
-    if raw == "null" { return [] }
-    let out: Vec<str> = []
-    let is_list = raw.starts_with("[")
-    for (_, one) in corvi_text.json_members(raw) {
-        let name = (corvi_text.json_text(one, []) ?? "").trim()
-        if name.is_empty() { is_list = false } else if out.contains(name) { reasons.push("${at}outcomes: \"$name\" is listed twice") } else { out.push(name) }
-    }
-    if !is_list { reasons.push("${at}outcomes: a list of names") }
-    out
-}
-
-priv fn is_phase(name: str) -> bool {
-    for one in FLOW_PHASES { if one == name { return true } }
-    false
-}
-
-/// What a step says of itself, in a template or in a file of its own.
-priv fn step_fields(json: str, at: str, mut step: FlowStep, mut reasons: Vec<str>) {
-    step.kind = word(json, "kind")
-    if step.kind.is_empty() { step.kind = "agent" }
-    if step.kind != "agent" && step.kind != "user" { reasons.push("${at}kind: agent or user") }
-    let halt = word(json, "halt")
-    if !halt.is_empty() && halt != "true" && halt != "false" { reasons.push("${at}halt: true or false") }
-    step.halt = halt == "true"
-    step.phase = word(json, "phase")
-    if !step.phase.is_empty() && !is_phase(step.phase) { reasons.push("${at}phase: Ideation, Implementation, Verification, Blocked or none") }
-    step.outcomes = step_names(json, at, mut reasons)
-}
-
-priv const REFERENCED: [str; 6] = ["label", "kind", "halt", "phase", "outcomes", "instructions"]
-
-priv fn read_step(json: str, i: u64, mut reasons: Vec<str>) -> FlowStep {
-    let at = "steps[$i]."
-    let step = FlowStep {
-        id: word(json, "id"), step: word(json, "step"), workflow: word(json, "workflow"), block: word(json, "block"), label: "", kind: "agent", halt: false, phase: ""
-        outcomes: [], instructions: "", position: Position { x: 0.0, y: i.to_f64() * 140.0 }
-    }
-    if step.id.is_empty() { reasons.push("${at}id: required") }
-    else if !is_step_id(step.id) { reasons.push("${at}id: \"${step.id}\" is not a name Corvi can use (letters, digits, . _ -)") }
-    if corvi_text.json_at(json, ["position"]) is .Some(raw) && raw != "null" {
-        if (try std.json.decode<Position>(raw)) is .Ok(it) { step.position = it } else { reasons.push("${at}position: { x: <number>, y: <number> }") }
-    }
-    if !step.step.is_empty() && !step.workflow.is_empty() { reasons.push("steps[$i]: step or workflow, not both (a workflow step, or a whole workflow template)") }
-    if !step.step.is_empty() || !step.workflow.is_empty() {
-        // What it does is said by the file it points to.
-        let of = if step.workflow.is_empty() { "step (it comes from the workflow step \"${step.step}\")" } else { "workflow (it comes from the workflow template \"${step.workflow}\")" }
-        for name in REFERENCED { if (corvi_text.json_at(json, [name.clone()]) ?? "null") != "null" { reasons.push("$at$name: not allowed with $of") } }
-        step.label = if step.workflow.is_empty() { step.step.clone() } else { step.workflow.clone() }
-        return step
-    }
-    step.label = word(json, "label")
-    if step.label.is_empty() { step.label = step.id.clone() }
-    step.instructions = word(json, "instructions")
-    step_fields(json, at, mut step, mut reasons)
-    step
-}
-
-/// Read a workflow template. A step that points to a file comes back with only its id, what it points to and its place.
-pub fn flow_in(text: str, id: str) -> FlowRead {
-    let flow = Flow { label: id.clone(), start: "", steps: [], edges: [], current: "", status: "", active: true, history: [] }
-    let json = corvi_text.yaml_json(text) ?? return FlowRead { flow, reasons: ["this does not read as YAML"] }
-    if !json.starts_with("{") { return FlowRead { flow, reasons: ["a YAML mapping (label, instructions, questions, subagents, start, steps, edges)"] } }
-    let reasons: Vec<str> = []
-    if !word(json, "label").is_empty() { flow.label = word(json, "label") }
-    flow.instructions = word(json, "instructions")
-    flow.questions = word(json, "questions")
-    if flow.questions == "harness" { flow.questions = "" }
-    if !flow.questions.is_empty() && flow.questions != "corvi" { reasons.push("questions: corvi or harness") }
-    flow.subagents = word(json, "subagents")
-    if !flow.subagents.is_empty() && flow.subagents != "corvi" && flow.subagents != "harness" && flow.subagents != "none" { reasons.push("subagents: corvi, harness or none") }
-    for name in ["steps", "edges", "blocks"] {
-        let raw = corvi_text.json_at(json, [name.clone()]) ?? "null"
-        if raw != "null" && !raw.starts_with("[") { reasons.push("$name: a list") }
-    }
-    let steps = corvi_text.json_members(corvi_text.json_at(json, ["steps"]) ?? "[]")
-    for i in 0..steps.len() { flow.steps.push(read_step(steps[i].1, i, mut reasons)) }
-    let edges = corvi_text.json_members(corvi_text.json_at(json, ["edges"]) ?? "[]")
-    for i in 0..edges.len() {
-        let one = FlowEdge { from: word(edges[i].1, "from"), to: word(edges[i].1, "to"), outcome: word(edges[i].1, "outcome") }
-        if one.from.is_empty() { reasons.push("edges[$i].from: required") }
-        flow.edges.push(one)
-    }
-    let blocks = corvi_text.json_members(corvi_text.json_at(json, ["blocks"]) ?? "[]")
-    for i in 0..blocks.len() {
-        let raw = blocks[i].1.clone()
-        let one = FlowBlock { id: word(raw, "id"), workflow: word(raw, "workflow"), label: word(raw, "label"), instructions: word(raw, "instructions"), block: word(raw, "block") }
-        if one.id.is_empty() { reasons.push("blocks[$i].id: required") }
-        if one.workflow.is_empty() { reasons.push("blocks[$i].workflow: required") }
-        if one.label.is_empty() { one.label = one.id.clone() }
-        flow.blocks.push(one)
-    }
-    flow.start = word(json, "start")
-    if flow.start.is_empty() && flow.steps.len() > 0 { flow.start = flow.steps[0].id.clone() }
-    FlowRead { flow, reasons }
-}
-
-/// Read a workflow step file, and why it does not read.
-pub fn step_in(text: str) -> (FlowStep, Vec<str>) {
-    let step = FlowStep { id: "", label: "", kind: "agent", halt: false, phase: "", outcomes: [], instructions: corvi_text.body_of(text), position: Position { x: 0.0, y: 0.0 } }
-    let reasons: Vec<str> = []
-    let fields: Option<str> = if text.starts_with("---") { corvi_text.front_of(text) } else { .None }
-    let .Some(json) = fields else { return (step, ["the fields at the top are missing, or do not read"]) }
-    step.label = word(json, "label")
-    if step.label.is_empty() { reasons.push("label: required, a string") }
-    step_fields(json, "", mut step, mut reasons)
-    (step, reasons)
-}
 
 // --- What references name
 
-/// A workflow template or workflow step that a template can see.
+/// A file that a template can see, and that a step in it can be made of.
 pub struct FlowFile {
     key: str
     path: str
-    /// "step" or "workflow".
+    /// "step", "prompt", "script" or "workflow".
     kind: str
     id: str
     source: str
@@ -137,10 +17,12 @@ pub struct FlowFile {
     is_on: bool
 }
 
+pub const FLOW_KINDS: [str; 4] = ["step", "prompt", "script", "workflow"]
+
 pub fn flow_files(files: [corvi_api.ConfigFile]) -> Vec<FlowFile> {
     let out: Vec<FlowFile> = []
     for one in files {
-        if one.kind != "step" && one.kind != "workflow" { continue }
+        if !FLOW_KINDS.any({ it => it == one.kind }) { continue }
         let (source, origin) = key_parts(one.key)
         out.push(FlowFile {
             key: one.key.clone(), path: one.path.clone(), kind: one.kind.clone(), id: one.id.clone(), source, origin
@@ -158,6 +40,32 @@ pub fn flow_named(files: [FlowFile], from: u64, kind: str, reference: str) -> Op
     for one in files { fits.push((one.source.clone(), if one.kind == kind { p.fits(one.id, one.source, one.origin, of) } else { 0 })) }
     let found = p.choose(fits)
     if found.len() == 1 { .Some(found[0]) } else { .None }
+}
+
+/// Whether a prompt or a script can be what a step does. One that is only for projects is not for a change, and the prompt
+/// that says to follow the workflow would lead back to the step.
+pub fn suits_step(kind: str, id: str, text: str) -> bool {
+    if kind == "prompt" && id == "workflow" { return false }
+    let said = corvi_text.json_at(corvi_text.front_of(text) ?? return false, ["usableIn"]) ?? "null"
+    said == "null" || said.contains("\"change\"")
+}
+
+/// What a prompt file says to an agent; none when the file does not read.
+pub fn prompt_in(text: str) -> Option<str> { if corvi_text.front_of(text).is_some() { .Some(corvi_text.body_of(text)) } else { .None } }
+
+/// The text of the prompt that a step names; none when that names no prompt, or several.
+priv fn prompt_named(files: [FlowFile], from: u64, reference: str) -> Option<str> { prompt_in(files[flow_named(files, from, "prompt", reference) ?? return .None].text) }
+
+/// The workflow step of a file with the text of its prompt in it, and why it cannot be used.
+pub fn flow_step(files: [FlowFile], at: u64) -> (FlowStep, Vec<str>) {
+    let (step, reasons) = step_in(files[at].text)
+    if reasons.is_empty() && !step.prompt.is_empty() {
+        match prompt_named(files, at, step.prompt) {
+            .Some(text) => step.instructions = text
+            .None => reasons.push("prompt: no prompt \"${step.prompt}\"")
+        }
+    }
+    (step, reasons)
 }
 
 /// The shortest reference in a file that names another.
@@ -195,10 +103,20 @@ pub fn flow_filled(files: [FlowFile], at: u64, move flow: Flow, path: [u64]) -> 
             })
             continue
         }
-        if step.step.is_empty() { continue }
+        if step.step.is_empty() {
+            if step.prompt.is_empty() { continue }
+            match prompt_named(files, at, step.prompt) {
+                .Some(text) => flow.steps[i].instructions = text
+                .None => gaps.push(Gap {
+                    step: step.id.clone(), reason: "steps[$i].prompt: no prompt \"${step.prompt}\""
+                    why: "No prompt “${step.prompt}” here, or several: name one by its path, create it, or give this step another action. Until then no change can use this template."
+                })
+            }
+            continue
+        }
         let found: Option<FlowStep> = .None
         if flow_named(files, at, "step", step.step) is .Some(to) {
-            let (one, wrong) = step_in(files[to].text)
+            let (one, wrong) = flow_step(files, to)
             if wrong.is_empty() { found = .Some(one) }
         }
         let .Some(one) = found else {
@@ -208,12 +126,8 @@ pub fn flow_filled(files: [FlowFile], at: u64, move flow: Flow, path: [u64]) -> 
             })
             continue
         }
-        flow.steps[i].label = one.label.clone()
-        flow.steps[i].kind = one.kind.clone()
-        flow.steps[i].halt = one.halt
-        flow.steps[i].phase = one.phase.clone()
-        flow.steps[i].outcomes = one.outcomes.clone()
-        flow.steps[i].instructions = one.instructions.clone()
+        // All but where it is in this template.
+        flow.steps[i] = FlowStep { id: step.id, step: step.step, block: step.block, position: step.position, ..one }
     }
     Filled { flow, insides, gaps }
 }
@@ -257,7 +171,20 @@ priv fn texts_json(all: [str]) -> str {
     corvi_text.json_list(out)
 }
 
-/// The fields of a workflow in the order a person reads them. In a template a step that points to a file says only that.
+/// What a step says of itself, but for its instructions: the same in every file. Who finishes it follows from a script and an action.
+priv fn FlowStep.said_fields(s: FlowStep) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = [("label", std.json.encode(s.label))]
+    if !s.is_run() { put_text(mut out, "kind", s.kind) }
+    for (name, value) in [("prompt", s.prompt.clone()), ("script", s.script.clone()), ("action", s.action.clone())] { put_text(mut out, name, value) }
+    if s.halt { out.push(("halt", "true")) }
+    put_text(mut out, "color", s.color)
+    if s.from_any { out.push(("fromAny", "true")) }
+    if s.outcomes.len() > 0 { out.push(("outcomes", texts_json(s.outcomes))) }
+    out
+}
+
+/// The fields of a workflow in the order a person reads them. In a template a step that points to a file says only that, and
+/// one with a prompt leaves the instructions to it.
 priv fn Flow.fields(f: Flow, is_template: bool) -> Vec<(str, str)> {
     let out: Vec<(str, str)> = []
     if !is_template { put_text(mut out, "template", f.template) }
@@ -272,15 +199,11 @@ priv fn Flow.fields(f: Flow, is_template: bool) -> Vec<(str, str)> {
         let points = is_template && (!one.step.is_empty() || !one.workflow.is_empty())
         if one.workflow.is_empty() { put_text(mut own, "step", one.step) } else { put_text(mut own, "workflow", one.workflow) }
         put_text(mut own, "block", one.block)
-        if !points {
-            own.push(("label", std.json.encode(one.label)))
-            own.push(("kind", std.json.encode(one.kind)))
-            if one.halt { own.push(("halt", "true")) }
-            put_text(mut own, "phase", one.phase)
-            if one.outcomes.len() > 0 { own.push(("outcomes", texts_json(one.outcomes))) }
-        }
+        if !points { own.append_cloned(one.said_fields()) }
         own.push(("position", corvi_text.json_object([("x", round_json(one.position.x)), ("y", round_json(one.position.y))])))
-        if !points { put_text(mut own, "instructions", one.instructions) }
+        // In a change the text of a prompt is there too, also when somebody left nothing of it.
+        if !is_template && !one.prompt.is_empty() { own.push(("instructions", std.json.encode(one.instructions))) }
+        else if !points && one.prompt.is_empty() { put_text(mut own, "instructions", one.instructions) }
         steps.push(corvi_text.json_object(own))
     }
     out.push(("steps", corvi_text.json_list(steps)))
@@ -384,7 +307,7 @@ priv fn as_written(text: str, name: str, was: [str], now: [str]) -> (Vec<str>, V
     }
     let wanted: Vec<str> = []
     for i in 0..now.len() {
-        let usual = corvi_text.json_object([("x", round_json(0.0)), ("y", round_json(i.to_f64() * 140.0))])
+        let usual = corvi_text.json_object([("x", round_json(0.0)), ("y", round_json(i.to_f64() * ROW))])
         let is_usual = corvi_text.json_at(now[i], ["position"]) == .Some(usual) && !placed.contains(corvi_text.json_at(now[i], ["id"]))
         wanted.push(if is_usual { corvi_text.json_put(now[i], ["position"], .None) } else { now[i].clone() })
     }
@@ -412,10 +335,6 @@ pub fn Flow.put_in(f: Flow, text: str, id: str) -> str {
 
 /// A workflow step file's text.
 pub fn FlowStep.file_text(s: FlowStep) -> str {
-    let out = "---\nlabel:${corvi_text.yaml_block(std.json.encode(s.label), 0)}\nkind: ${s.kind}\n"
-    if s.halt { out.push("halt: true\n") }
-    if !s.phase.is_empty() { out.push("phase: ${s.phase}\n") }
-    if s.outcomes.len() > 0 { out.push("outcomes:${corvi_text.yaml_block(texts_json(s.outcomes), 0)}\n") }
-    let body = s.instructions.trim()
-    "$out---\n${if body.is_empty() { "" } else { "$body\n" }}"
+    let body = if s.prompt.is_empty() { s.instructions.trim() } else { "" }
+    "---\n${lines_of(s.said_fields())}---\n${if body.is_empty() { "" } else { "$body\n" }}"
 }

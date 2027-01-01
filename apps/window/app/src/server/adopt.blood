@@ -2,10 +2,8 @@
 /// The screens name a change and a terminal by their place, so what is open is found again by its id.
 namespace corvi_desktop
 
-priv fn phase_named(name: str) -> Option<Phase> {
-    for phase in [Phase.Ideation, .Implementation, .Verification, .Blocked, .Completed, .Cancelled] { if phase.name() == name { return .Some(phase) } }
-    .None
-}
+/// A Corvi of another version can have more words for a change that goes on.
+priv fn state_named(name: str) -> State { match name { "Completed" => .Completed, "Cancelled" => .Cancelled, _ => .Open } }
 
 /// What the agents of a change do, together: one that waits for you comes before one that works.
 priv fn agent_of(windows: [corvi_api.Window]) -> Agent {
@@ -171,16 +169,9 @@ fn Model.adopt(mut m: Model, server: corvi_core.Server) {
     let held = m.hold()
     let windows = server.all_windows()
     let changes: Vec<Change> = []
-    // The workspaces with a change that this window has no word for.
-    let unsure: Vec<u64> = []
     for c in server.all_changes() {
         let workspace: u64 = 0
         for i in 0..server.workspaces.len() { if corvi_core.workspace_key(server.workspaces[i]) == c.workspace { workspace = i } }
-        // One without a phase is at work, as from before there were phases.
-        let .Some(phase) = phase_named(if c.state.is_empty() { "Implementation" } else { c.state.clone() }) else {
-            unsure.push(workspace)
-            continue
-        }
         let agent: Agent = if windows.get_view(c.id) is .Some(found) { agent_of(found.view_of()) } else { .None }
         let checkouts: Vec<str> = []
         for one in c.checkouts { checkouts.push(one.path.clone()) }
@@ -189,7 +180,7 @@ fn Model.adopt(mut m: Model, server: corvi_core.Server) {
         changes.push(Change {
             checkouts: move checkouts, specs: c.checkouts.clone(), finished: m.shelf.zone.minute(c.completed_at), plan: move plan
             id: c.id.clone(), title: if c.title.is_empty() { c.id.clone() } else { c.title.clone() }, branch: c.branch.clone()
-            phase, agent, repositories: c.checkouts.len(), created: m.shelf.zone.minute(c.created_at), workspace, project: c.project.clone()
+            state: state_named(c.state), agent, repositories: c.checkouts.len(), created: m.shelf.zone.minute(c.created_at), workspace, project: c.project.clone()
             shell_profile: c.shell_profile.clone(), subagent_profile: c.subagent_profile.clone(), links: c.extensions.clone() ?? corvi_api.ChangeLinks {}
         })
     }
@@ -205,7 +196,7 @@ fn Model.adopt(mut m: Model, server: corvi_core.Server) {
     for w in server.workspaces {
         m.workspaces.push(if server.is_lost(w) { "${w.name} (Unavailable)" } else { w.name.clone() })
         m.workspace_ids.push(corvi_core.workspace_key(w))
-        if server.knows_changes(corvi_core.workspace_source(w)) && !unsure.contains(m.workspace_ids.len() - 1) { m.knows_changes.push(corvi_core.workspace_key(w)) }
+        if server.knows_changes(corvi_core.workspace_source(w)) { m.knows_changes.push(corvi_core.workspace_key(w)) }
     }
     // Those of a workspace that was removed went with it.
     let kept = m.workspace_ids.clone()

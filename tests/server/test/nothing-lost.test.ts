@@ -37,7 +37,7 @@ const corvi = suite("suite-nothing-lost", {
 const { api } = corvi;
 /** A change without repositories, and its folder. */
 const idea = async (id: string, more: object = {}): Promise<string> => {
-  const made = await api.post("/api/changes", { id, state: "Ideation", ...more });
+  const made = await api.post("/api/changes", { id, ...more });
   expect(made.status).toBe(201);
   return made.body.changeDir;
 };

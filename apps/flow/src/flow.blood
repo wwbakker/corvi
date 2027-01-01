@@ -13,14 +13,63 @@ pub struct FlowStep {
     @std.Json(omit_empty) workflow: str = ""
     @std.Json(omit_empty) block: str = ""
     label: str
-    /// "agent", or "user" when only you finish it.
-    kind: str
-    halt: bool
-    @std.Json(omit_empty) phase: str
-    @std.Json(omit_empty) outcomes: Vec<str>
-    instructions: str
-    position: Position
+    /// Who finishes it: "agent", or "user" when only you do.
+    kind: str = "agent"
+    /// What it does, when that is not only what its instructions say: the prompt that those are from, or the script or the
+    /// action that Corvi does it with. One of them at most.
+    @std.Json(omit_empty) prompt: str = ""
+    @std.Json(omit_empty) script: str = ""
+    @std.Json(omit_empty) action: str = ""
+    halt: bool = false
+    /// The colour of its label, one of `COLORS`. Empty: none of its own.
+    @std.Json(omit_empty) color: str = ""
+    /// The workflow can go here from every step, without a way that leads here. Without a way out of its own it goes back
+    /// to the step that it was at.
+    @std.Json(rename: "fromAny") from_any: bool = false
+    @std.Json(omit_empty) outcomes: Vec<str> = []
+    instructions: str = ""
+    position: Position = Position { x: 0.0, y: 0.0 }
 }
+
+/// The colours a step can have. What each looks like is up to the theme.
+pub const COLORS: [str; 6] = ["teal", "blue", "purple", "red", "yellow", "green"]
+
+/// What Corvi can do for a step without a script, and what that is called.
+pub const ACTIONS: [(str, str); 1] = [("start-ticket", "Start the ticket")]
+
+/// A step for each of them.
+pub fn action_steps() -> Vec<FlowStep> {
+    ACTIONS.map { it => FlowStep { id: it.0.clone(), label: it.1.clone(), action: it.0.clone(), color: "blue" } }
+}
+
+/// How a step ends that Corvi does.
+pub const OK: str = "ok"
+pub const FAILED: str = "failed"
+
+/// Whether Corvi does this step itself.
+pub fn FlowStep.is_run(s: FlowStep) -> bool { !s.script.is_empty() || !s.action.is_empty() }
+
+/// Who or what does it, in a word: "agent", "user", "script" or "action".
+pub fn FlowStep.doer(s: FlowStep) -> str { if !s.script.is_empty() { "script" } else if !s.action.is_empty() { "action" } else { s.kind.clone() } }
+
+/// The outcomes that a step has without a way out for each: the ones it lists, or how everything ends that Corvi runs.
+pub fn FlowStep.listed(s: FlowStep) -> Vec<str> { if s.is_run() { [OK, FAILED] } else { s.outcomes.clone() } }
+
+/// What is wrong with what a step says that it does; nothing when all is well.
+pub fn FlowStep.misfits(s: FlowStep, at: str) -> Vec<str> {
+    let reasons: Vec<str> = []
+    let named: Vec<str> = []
+    for (name, value) in [("prompt", s.prompt.clone()), ("script", s.script.clone()), ("action", s.action.clone())] { if !value.is_empty() { named.push(name.clone()) } }
+    if named.len() > 1 { reasons.push("$at${named[1]}: not together with ${named[0]}, as a step does one thing") }
+    if named.len() > 0 && s.kind == "user" { reasons.push("${at}kind: user does not go with ${named[0]}") }
+    if !s.action.is_empty() && !ACTIONS.any({ it => it.0 == s.action }) { reasons.push("${at}action: no action \"${s.action}\" (there is ${std.text.join(ACTIONS.map { it => it.0.clone() }, ", ")})") }
+    if !s.color.is_empty() && !COLORS.any({ it => it == s.color }) { reasons.push("${at}color: ${std.text.join(COLORS.map { it => it.clone() }, ", ")}") }
+    if s.is_run() && !s.outcomes.is_empty() { reasons.push("${at}outcomes: Corvi ends this step itself, with $OK or $FAILED") }
+    reasons
+}
+
+pub const KINDS: [str; 2] = ["agent", "user"]
+pub const KINDS_TOLD: str = "agent or user"
 
 /// Steps that were copied in together from another template.
 @derive(std.Json, Eq, Show)
@@ -46,6 +95,9 @@ pub struct FlowEvent {
     event: str
     step: str
     @std.Json(omit_empty) to: str = ""
+    /// Of a jump: the step that was left, and how the workflow stood there when it did not go on: "waiting" or "finished".
+    @std.Json(omit_empty) from: str = ""
+    @std.Json(omit_empty) left: str = ""
     @std.Json(omit_empty) outcome: str = ""
     @std.Json(omit_empty) note: str = ""
     by: str = ""
@@ -72,6 +124,34 @@ pub struct Flow {
     history: Vec<FlowEvent>
 }
 
+/// A step that can be added: one of a workflow step file, or of a prompt, a script or an action alone.
+@derive(std.Json, Eq, Show)
+pub struct FlowTool {
+    key: str
+    /// How a step that is added from it names that file. An older server does not say.
+    name: str = ""
+    @std.Json(flatten) step: FlowStep
+    /// Where its file is. An action has none.
+    @std.Json(omit_empty) source: str = ""
+    @std.Json(rename: "sourceLabel", omit_empty) source_label: str = ""
+}
+
+@derive(std.Json, Eq, Show)
+pub struct FlowLibrary {
+    templates: Vec<corvi_api.FlowTemplate>
+    steps: Vec<FlowTool> = []
+    /// The keys of every template a block can name.
+    @std.Json(omit_empty) nameable: Vec<str> = []
+    /// What a step can do besides: what Corvi does itself, its instructions from a prompt, or a script that Corvi runs.
+    @std.Json(omit_empty) actions: Vec<FlowTool> = []
+    @std.Json(omit_empty) prompts: Vec<FlowTool> = []
+    @std.Json(omit_empty) scripts: Vec<FlowTool> = []
+    workspace: str = ""
+}
+
+@derive(std.Json, Eq, Show)
+pub struct FlowSaved { key: str, library: FlowLibrary }
+
 @derive(std.Json, Eq, Show)
 pub struct FlowAnswer {
     workflow: Option<Flow>
@@ -82,17 +162,75 @@ pub struct FlowAnswer {
     @std.Json(omit_empty) warnings: Vec<str> = []
     /// An agent waits for the scripts that make the change ready.
     @std.Json(rename: "agentWaits", omit_empty) waits: Option<bool> = .None
+    /// The window of the script that the current step runs.
+    @std.Json(rename: "runWindow", omit_empty) run_window: str = ""
 }
 
 /// What an agent reads of its workflow.
 @derive(std.Json, Eq, Show)
 pub struct FlowGuide { text: str, workflow: Option<Flow> }
 
+/// The same once Corvi has nothing to do in it any more: "ready", or "timeout" when it still has.
+@derive(std.Json, Eq, Show)
+pub struct FlowAwaited { status: str, text: str, workflow: Option<Flow> }
+
+/// Where a step that is gone to from any other leads back to, and how the workflow stands there again: "running", "waiting"
+/// before a halt that held it, or "finished" when it was at its end.
+@derive(Eq, Show)
+pub struct WayBack { step: str, status: str }
+
+/// Whether finishing this step goes back to the one that was left for it.
+pub fn Flow.goes_back(f: Flow, step: FlowStep) -> bool { step.from_any && step.outcomes.is_empty() && f.ways(step.id).is_empty() }
+
+/// Where finishing the current step goes back to; none when it does not, or when nothing was left for it. That step can be
+/// gone from the workflow since.
+pub fn Flow.way_back(f: Flow) -> Option<WayBack> {
+    let .Some(at) = f.place(f.current) else { return .None }
+    if !f.goes_back(f.steps[at]) { return .None }
+    // The steps that were left for another, the last one on top. Only one that every step can go to is put on another.
+    let left: Vec<WayBack> = []
+    for one in f.history {
+        let (from, to) = match one.event {
+            "start" => ("", one.step.clone())
+            "jump" => (one.from.clone(), one.step.clone())
+            "done" => (one.step.clone(), one.to.clone())
+            _ => continue
+        }
+        if to.is_empty() { continue }
+        let last = left.len()
+        if one.event == "done" && last > 1 && left[last - 1].step == from && left[last - 2].step == to {
+            left.truncate(last - 1)
+            continue
+        }
+        // What was done by hand, or before something was written down, is not in the history.
+        if !from.is_empty() && (last == 0 || left[last - 1].step != from) { left = [WayBack { step: from.clone(), status: "running" }] }
+        let is_any = f.place(to) is .Some(place) && f.steps[place].from_any
+        if !is_any { left = [] }
+        if left.find_index({ it => it.step == to }) is .Some(again) {
+            left.truncate(again + 1)
+            continue
+        }
+        if left.len() > 0 {
+            // A step that was finished begins anew, and halts as it does for who comes along a way.
+            let halts = one.event == "done" && f.place(from) is .Some(place) && f.steps[place].halt
+            left[left.len() - 1].status = if !one.left.is_empty() { one.left.clone() } else if halts { "waiting" } else { "running" }
+        }
+        left.push(WayBack { step: to, status: "running" })
+    }
+    if left.len() > 1 && left[left.len() - 1].step == f.current { .Some(left[left.len() - 2].clone()) } else { .None }
+}
+
+/// Whether the workflow waits because what Corvi ran for the step did not go well, and not because the step halts.
+pub fn Flow.has_failed(f: Flow) -> bool { f.status == "waiting" && !f.history.is_empty() && f.history[f.history.len() - 1].event == "failed" }
+
+/// Why it does.
+pub fn Flow.why_failed(f: Flow) -> str { if f.has_failed() { f.history[f.history.len() - 1].note.clone() } else { "" } }
+
 /// A quick move, and what it is called: finishing the step by each way out, going on, or another step.
 pub fn Flow.moves(f: Flow) -> Vec<(str, corvi_api.FlowOperation)> {
     let out: Vec<(str, corvi_api.FlowOperation)> = []
     if !f.active { return [("Enable the workflow", corvi_api.FlowOperation { op: "active", on: .Some(true) })] }
-    if f.status == "waiting" { out.push(("Continue", corvi_api.FlowOperation { op: "proceed" })) }
+    if f.status == "waiting" { out.push((if f.has_failed() { "Run it again" } else { "Continue" }, corvi_api.FlowOperation { op: "proceed" })) }
     if f.status == "running" {
         for edge in f.edges {
             if edge.from != f.current { continue }
@@ -101,9 +239,18 @@ pub fn Flow.moves(f: Flow) -> Vec<(str, corvi_api.FlowOperation)> {
             out.push((move name, corvi_api.FlowOperation { op: "done", outcome: edge.outcome.clone() }))
         }
         // Without a way out there is nothing after it; an outcome that leads nowhere yet cannot finish it.
-        if out.is_empty() && f.place(f.current) is .Some(at) && f.steps[at].outcomes.is_empty() { out.push(("Finish the workflow", corvi_api.FlowOperation { op: "done" })) }
+        if out.is_empty() && f.place(f.current) is .Some(at) && f.steps[at].outcomes.is_empty() {
+            let back = f.way_back()
+            let goes_back = f.goes_back(f.steps[at]) && f.current != f.start
+            let what = if back is .Some(it) { "Finish → back to ${f.name_of(it.step)}" } else { "Finish the workflow" }
+            // When it is not known what was left for it, it cannot be finished.
+            if if back is .Some(it) { f.place(it.step) is .Some(_) } else { !goes_back } { out.push((what, corvi_api.FlowOperation { op: "done" })) }
+        }
     }
-    for step in f.steps { if step.id != f.current { out.push(("Go to ${step.label}", corvi_api.FlowOperation { op: "jump", step: step.id.clone() })) } }
+    // The ones that are there for every step come first.
+    for is_first in [true, false] {
+        for step in f.steps { if step.id != f.current && step.from_any == is_first { out.push(("Go to ${step.label}", corvi_api.FlowOperation { op: "jump", step: step.id.clone() })) } }
+    }
     out.push(("Disable the workflow", corvi_api.FlowOperation { op: "active", on: .Some(false) }))
     out
 }

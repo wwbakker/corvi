@@ -1,0 +1,253 @@
+/// How a workflow reads: as a template, as the file of a change, and a step in a file of its own. All three say a step alike.
+namespace corvi_flow
+
+/// A text that was read, and why it does not read.
+pub struct FlowRead { flow: Flow, reasons: Vec<str> }
+
+/// How far apart steps are that say no place, below each other.
+pub const ROW: f64 = 140.0
+
+/// Who does the steps with a script or an action, in the history.
+pub const CORVI: str = "corvi"
+
+/// What can have happened. `run` is that Corvi began what the step runs, and `failed` that it waits for the user after that.
+priv const EVENTS: [str; 6] = ["start", "done", "proceed", "jump", "run", "failed"]
+priv const EVENTS_TOLD: str = "start, done, proceed, jump, run or failed"
+
+/// What a step says of itself, and not where it stands. One that points to a file leaves all of it to that file.
+priv const SAID: [str; 10] = ["label", "kind", "prompt", "script", "action", "halt", "color", "fromAny", "outcomes", "instructions"]
+
+/// Notes everything that is wrong with a text, by the field it is in.
+priv struct Reading {
+    /// Whether it is the file of a change, which holds all that its steps do. A template has that in the files it points to.
+    is_change: bool = false
+    reasons: Vec<str> = []
+}
+
+priv fn raw_field(fields: std.json.Value, key: str) -> std.json.Value { fields.get(key) ?? .Null }
+
+priv fn is_there(fields: std.json.Value, key: str) -> bool { !raw_field(fields, key).is_null() }
+
+/// A text; a number or a yes or no reads as it is written.
+priv fn Reading.text(mut reading: Reading, fields: std.json.Value, key: str, at: str) -> str {
+    let raw = raw_field(fields, key)
+    match raw {
+        .Null => ""
+        .Str { value } => value.trim().clone()
+        .List { .. } | .Object { .. } => {
+            reading.reasons.push("$at$key: a string")
+            ""
+        }
+        .Number { .. } | .Bool { .. } => raw.encode()
+    }
+}
+
+/// A text that has to be one of these when it is there.
+priv fn Reading.choice(mut reading: Reading, fields: std.json.Value, key: str, at: str, choices: [str], problem: str) -> str {
+    let raw = raw_field(fields, key)
+    if raw.is_null() { return "" }
+    if raw is .Str { value } {
+        let said = value.trim().clone()
+        if said.is_empty() || choices.any({ it => it == said }) { return said }
+    }
+    reading.reasons.push("$at$key: $problem")
+    ""
+}
+
+/// Yes or no, also between quotes.
+priv fn Reading.flag(mut reading: Reading, fields: std.json.Value, key: str, at: str, usual: bool) -> bool {
+    match raw_field(fields, key) {
+        .Null => usual
+        .Bool { value } => value
+        .Str { value } if value.trim().is_empty() => usual
+        .Str { value } if value.trim() == "true" || value.trim() == "false" => value.trim() == "true"
+        _ => {
+            reading.reasons.push("$at$key: true or false")
+            usual
+        }
+    }
+}
+
+priv fn Reading.name(mut reading: Reading, fields: std.json.Value, key: str, at: str) -> str {
+    let name = reading.text(fields, key, at)
+    if !name.is_empty() && !is_step_id(name) { reading.reasons.push("$at$key: \"$name\" is not a name Corvi can use (letters, digits, . _ -)") }
+    name
+}
+
+/// Whether a name, a path or a key can be of a file.
+pub fn can_name_file(reference: str) -> bool {
+    let path = Pointing.read(reference).rest
+    !path.contains(":") && path.split("/").all({ it => !it.is_empty() && it.trim() == it && it != "." && it != ".." })
+}
+
+priv fn Reading.reference(mut reading: Reading, fields: std.json.Value, key: str, at: str) -> str {
+    let reference = reading.text(fields, key, at)
+    if !reference.is_empty() && !can_name_file(reference) { reading.reasons.push("$at$key: \"$reference\" does not name a file (a name, a path of names, or a key)") }
+    reference
+}
+
+priv fn Reading.list(mut reading: Reading, fields: std.json.Value, key: str) -> Vec<std.json.Value> {
+    let raw = raw_field(fields, key)
+    let out: Vec<std.json.Value> = []
+    if raw is .List { items } { for i in 0..items.len() { out.push(items[i].clone()) } }
+    else if !raw.is_null() { reading.reasons.push("$key: a list") }
+    out
+}
+
+priv fn Reading.position(mut reading: Reading, step: std.json.Value, i: u64, at: str) -> Position {
+    let raw = raw_field(step, "position")
+    if !raw.is_null() {
+        if (try std.json.decode<Position>(raw.encode())) is .Ok(it) { return it }
+        reading.reasons.push("${at}position: { x: <number>, y: <number> }")
+    }
+    Position { x: 0.0, y: i.to_f64() * ROW }
+}
+
+priv fn Reading.outcomes(mut reading: Reading, step: std.json.Value, at: str) -> Vec<str> {
+    let raw = raw_field(step, "outcomes")
+    if raw.is_null() { return [] }
+    let names: Vec<str> = []
+    let is_list = raw is .List { .. }
+    if raw is .List { items } {
+        for i in 0..items.len() {
+            let name = if items[i] is .Str { value } { value.trim().clone() } else { "" }
+            if name.is_empty() { is_list = false } else if names.contains(name) { reading.reasons.push("${at}outcomes: \"$name\" is listed twice") } else { names.push(name) }
+        }
+    }
+    if is_list { return names }
+    reading.reasons.push("${at}outcomes: a list of names")
+    []
+}
+
+/// What a step says of itself: the same in a template, in a change and in a file of its own.
+priv fn Reading.said(mut reading: Reading, raw: std.json.Value, at: str, instructions: str) -> FlowStep {
+    let kind = reading.choice(raw, "kind", at, KINDS, KINDS_TOLD)
+    let step = FlowStep {
+        id: "", label: reading.text(raw, "label", at), kind: if kind.is_empty() { "agent" } else { kind }
+        prompt: reading.reference(raw, "prompt", at), script: reading.text(raw, "script", at), action: reading.text(raw, "action", at)
+        halt: reading.flag(raw, "halt", at, false), color: reading.text(raw, "color", at), from_any: reading.flag(raw, "fromAny", at, false)
+        outcomes: reading.outcomes(raw, at), instructions: instructions.clone()
+    }
+    reading.reasons.append_cloned(step.misfits(at))
+    if !reading.is_change && !step.prompt.is_empty() && !instructions.is_empty() { reading.reasons.push("${at}prompt: the instructions are those of the prompt, so the step has none of its own") }
+    step
+}
+
+/// What a step of a template leaves to the file that it points to.
+priv fn Reading.pointer(mut reading: Reading, raw: std.json.Value, at: str, step: str, workflow: str) {
+    let of = if workflow.is_empty() { "step (it comes from the workflow step \"$step\")" } else { "workflow (it comes from the workflow template \"$workflow\")" }
+    for name in SAID { if is_there(raw, name) { reading.reasons.push("$at$name: not allowed with $of") } }
+}
+
+/// A step of a change has to be whole, as nothing looks in the files that it was made of.
+priv fn Reading.whole(mut reading: Reading, raw: std.json.Value, i: u64, step: str, workflow: str) {
+    let at = "steps[$i]."
+    if !workflow.is_empty() { reading.reasons.push("${at}workflow: only a workflow template points to another one; a change's workflow holds its steps") }
+    if !step.is_empty() && !is_there(raw, "label") && !is_there(raw, "instructions") {
+        reading.reasons.push("steps[$i]: a change's workflow holds the whole step (label, instructions): \"step: $step\" alone is a template's reference")
+    }
+    if raw_field(raw, "prompt") is .Str { value: prompt } && !prompt.is_empty() && !is_there(raw, "instructions") {
+        reading.reasons.push("${at}prompt: a change's workflow holds the text of its prompt too, in instructions: \"prompt: $prompt\" alone is a template's reference")
+    }
+}
+
+priv fn Reading.step(mut reading: Reading, raw: std.json.Value, i: u64) -> FlowStep {
+    let at = "steps[$i]."
+    let id = reading.name(raw, "id", at)
+    if !raw.is_object() { reading.reasons.push("steps[$i]: a step (id, label, kind, …)") } else if id.is_empty() { reading.reasons.push("${at}id: required") }
+    let step = reading.reference(raw, "step", at)
+    let workflow = reading.text(raw, "workflow", at)
+    let block = reading.name(raw, "block", at)
+    if reading.is_change { reading.whole(raw, i, step, workflow) } else if !step.is_empty() || !workflow.is_empty() {
+        if !step.is_empty() && !workflow.is_empty() { reading.reasons.push("steps[$i]: step or workflow, not both (a workflow step, or a whole workflow template)") }
+        reading.pointer(raw, at, step, workflow)
+        let position = reading.position(raw, i, at)
+        return FlowStep { id, label: if workflow.is_empty() { step.clone() } else { workflow.clone() }, step, workflow, block, position }
+    }
+    let said = reading.said(raw, at, reading.text(raw, "instructions", at))
+    let position = reading.position(raw, i, at)
+    FlowStep { label: if said.label.is_empty() { id.clone() } else { said.label.clone() }, id, step, block, position, ..said }
+}
+
+priv fn Reading.edge(mut reading: Reading, raw: std.json.Value, i: u64) -> FlowEdge {
+    let at = "edges[$i]."
+    let edge = FlowEdge { from: reading.text(raw, "from", at), to: reading.text(raw, "to", at), outcome: reading.text(raw, "outcome", at) }
+    if !raw.is_object() { reading.reasons.push("edges[$i]: an edge (from, to, outcome)") } else if edge.from.is_empty() { reading.reasons.push("${at}from: required") }
+    edge
+}
+
+priv fn Reading.block(mut reading: Reading, raw: std.json.Value, i: u64) -> FlowBlock {
+    let at = "blocks[$i]."
+    let id = reading.name(raw, "id", at)
+    let workflow = reading.reference(raw, "workflow", at)
+    if !raw.is_object() { reading.reasons.push("blocks[$i]: a block (id, workflow, label, instructions)") } else {
+        if id.is_empty() { reading.reasons.push("${at}id: required") }
+        if workflow.is_empty() { reading.reasons.push("${at}workflow: required") }
+    }
+    let label = reading.text(raw, "label", at)
+    FlowBlock { workflow, label: if label.is_empty() { id.clone() } else { label }, instructions: reading.text(raw, "instructions", at), block: reading.name(raw, "block", at), id }
+}
+
+priv fn Reading.event(mut reading: Reading, raw: std.json.Value, i: u64) -> FlowEvent {
+    let at = "history[$i]."
+    let event = FlowEvent {
+        event: reading.choice(raw, "event", at, EVENTS, EVENTS_TOLD), step: reading.text(raw, "step", at), to: reading.text(raw, "to", at), from: reading.text(raw, "from", at)
+        left: reading.choice(raw, "left", at, ["waiting", "finished"], "waiting or finished")
+        outcome: reading.text(raw, "outcome", at), note: reading.text(raw, "note", at), by: reading.choice(raw, "by", at, ["agent", "user", CORVI], "agent, user or corvi"), at: reading.text(raw, "at", at)
+    }
+    if !raw.is_object() { reading.reasons.push("history[$i]: an entry (event, step, by, at)") } else {
+        if !is_there(raw, "event") { reading.reasons.push("${at}event: $EVENTS_TOLD") }
+        if !is_there(raw, "by") { reading.reasons.push("${at}by: agent, user or corvi") }
+    }
+    event
+}
+
+priv fn read_flow(text: str, label: str, is_change: bool) -> FlowRead {
+    let none = Flow { label: label.clone(), start: "", steps: [], edges: [], current: "", status: "", active: true, history: [] }
+    let json = corvi_text.yaml_json(text) ?? return FlowRead { flow: none, reasons: ["not YAML: this does not read"] }
+    let fields = std.json.Value.parse(json) ?? .Null
+    if !fields.is_object() { return FlowRead { flow: none, reasons: ["a YAML mapping (label, instructions, questions, subagents, start, steps, edges)"] } }
+    let reading = Reading { is_change }
+    let said = reading.text(fields, "label", "")
+    let flow = Flow {
+        label: if said.is_empty() { label.clone() } else { said }, instructions: reading.text(fields, "instructions", "")
+        questions: reading.choice(fields, "questions", "", ["corvi", "harness"], "corvi or harness"), subagents: reading.choice(fields, "subagents", "", ["corvi", "harness", "none"], "corvi, harness or none")
+        start: reading.text(fields, "start", ""), steps: [], edges: [], current: "", status: "", active: true, history: []
+    }
+    // That is what happens when nothing is said.
+    if flow.questions == "harness" { flow.questions = "" }
+    if is_change {
+        flow.template = reading.text(fields, "template", "")
+        flow.current = reading.text(fields, "current", "")
+        flow.status = reading.choice(fields, "status", "", ["running", "waiting", "finished"], "running, waiting or finished")
+        flow.active = reading.flag(fields, "active", "", true)
+    }
+    for one in reading.list(fields, "steps") { flow.steps.push(reading.step(one, flow.steps.len())) }
+    for one in reading.list(fields, "edges") { flow.edges.push(reading.edge(one, flow.edges.len())) }
+    for one in reading.list(fields, "blocks") { flow.blocks.push(reading.block(one, flow.blocks.len())) }
+    if flow.start.is_empty() && !flow.steps.is_empty() { flow.start = flow.steps[0].id.clone() }
+    if is_change {
+        for one in reading.list(fields, "history") { flow.history.push(reading.event(one, flow.history.len())) }
+        if flow.current.is_empty() { flow.current = flow.start.clone() }
+        if flow.status.is_empty() { flow.status = "running" }
+    }
+    FlowRead { flow, reasons: reading.reasons.clone() }
+}
+
+/// Read a workflow template. A step that points to a file comes back with only its id, what it points to and its place.
+pub fn flow_in(text: str, id: str) -> FlowRead { read_flow(text, id, false) }
+
+/// Read the workflow of a change, with where it stands and what happened in it.
+pub fn change_flow_in(text: str) -> FlowRead { read_flow(text, "workflow", true) }
+
+/// Read a workflow step file, and why it does not read. `flow_step` also has the text of its prompt.
+pub fn step_in(text: str) -> (FlowStep, Vec<str>) {
+    let front: Option<str> = if text.starts_with("---") { corvi_text.front_of(text) } else { .None }
+    let body = corvi_text.body_of(text)
+    let .Some(json) = front else { return (FlowStep { id: "", label: "", kind: "agent", instructions: body }, ["the fields at the top are missing, or do not read"]) }
+    let reading = Reading {}
+    let step = reading.said(std.json.Value.parse(json) ?? .Null, "", body)
+    let reasons: Vec<str> = if step.label.is_empty() { ["label: required, a string"] } else { [] }
+    reasons.append_cloned(reading.reasons)
+    (step, reasons)
+}

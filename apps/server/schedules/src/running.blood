@@ -108,7 +108,7 @@ fn start_in(change: corvi_changes.Change, plan: str, target: Target) needs { Run
     for failure in corvi_scripts.set_up(corvi_change_workflow.stage_of(change), made.checked_out) { corvi_base.complain("${change.id}: ${failure.error}") }
     match target.does {
         .Workflow { flow } => {
-            let _ = corvi_change_workflow.attach_this(change, flow, target.file.id, "agent")?
+            corvi_change_workflow.attach_this(change, flow, target.file.id, "agent")?
             corvi_change_workflow.start_agent(change, true)?
         }
         .Prompt { it } => corvi_change_workflow.begin(change, .Agent { prompt: corvi_scripts.text_for(corvi_scripts.subject_of_change(change), it) }, true)?

@@ -146,7 +146,7 @@ test("without a token every route is closed to another machine, but for redeemin
 });
 
 test("what is refused has not run", async () => {
-  const body = { id: "DEV-NO", state: "Ideation" };
+  const body = { id: "DEV-NO" };
   expect((await outside.post("/api/changes", body)).status).toBe(401);
   expect((await outside.post("/api/changes", body, { headers: bearer("wrong") })).status).toBe(401);
   expect((await api.get("/api/changes/DEV-NO")).status).toBe(404);
@@ -297,7 +297,7 @@ test("revoking a device ends what it has open and may ask, and nothing of anothe
   expect(await upgradeStatus(externalUrl(), "/api/voice/socket", bearer(lost.token))).toBe(401);
   expect(await statusWith(bearer(kept.token))).toBe(200);
   // The other one's stream is still there when something happens next.
-  expect((await api.post("/api/changes", { id: "STILL-OPEN", state: "Ideation" })).status).toBe(201);
+  expect((await api.post("/api/changes", { id: "STILL-OPEN" })).status).toBe(201);
   await until(() => Promise.resolve(keptStream.text().includes("event: changes")), true);
   // A code given out before is not worth anything any more.
   expect((await outside.post(REDEEM, { code: waiting })).status).toBe(400);

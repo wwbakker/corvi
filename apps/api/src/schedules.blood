@@ -73,7 +73,7 @@ pub struct Schedule {
     runs: Vec<ScheduleRun> = []
 }
 
-/// A script of the project that sets up new checkouts. Nobody clicks on it either, so it needs an approval too.
+/// A script of the project that sets up new checkouts, or that a step of a workflow runs. Nobody clicks on it either, so it needs an approval too.
 @derive(std.Json, Eq, Show)
 pub struct SetupScript {
     /// The path of its file in the folder of the project.

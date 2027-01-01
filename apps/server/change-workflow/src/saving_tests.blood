@@ -64,6 +64,36 @@ test "a step points to its file as long as it says the same, and the template ca
     }
 }
 
+test "a step names its prompt as long as its instructions are those of it" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-saving")?
+        defer folder.close_quiet()
+        let home = workspace_folder(folder.path())
+        let shop = checkout_folder(folder.path(), "shop")
+        put(home, "feature.workflow.yaml", "label: Feature\nsteps:\n  - { id: look, label: Look, prompt: look }\n  - { id: tests, label: Tests, script: tests }\nedges:\n  - { from: look, to: tests }\n")?
+        put(home, "look${corvi_configuration.Kind.Prompt.ending()}", plan_file("Look at it."))?
+        put(shop, "tests${corvi_configuration.Kind.Script.ending()}", plan_file("make test"))?
+        put(shop, "see${corvi_configuration.Kind.Prompt.ending()}", plan_file("See it."))?
+        let known = corvi_configuration.know_workflows([shop.clone(), home.clone()])
+        let flow = begun(known, "feature")?
+        std.test.assert_eq("a change has the text", "${flow.steps[0].prompt}: ${flow.steps[0].instructions}", "look: Look at it.")
+        assert saved(flow, known, home, "mine").template_text().contains("prompt: look") && !saved(flow, known, home, "mine").template_text().contains("Look at it.")
+        let edited = after(flow, [Operation.Instructions { step: "look", text: "Look twice." }])?
+        let template = saved(edited, known, home, "mine")
+        assert template.steps[0].prompt.is_empty() && template.template_text().contains("Look twice.")
+        // By a name alone each of them can be added, and it says where it is from.
+        for (name, told) in [("start-ticket", "start-ticket:  start-ticket"), ("look", "look-2: look"), ("tests", "tests-2: tests"), ("see", "see: see")] {
+            let out = added(flow, step_named(known, name)?, "")?
+            let step = out.steps[out.steps.len() - 1].clone()
+            std.test.assert_eq(name, "${step.id}: ${step.prompt}${step.script} ${step.action}".trim(), told)
+            assert step.step.is_empty()
+        }
+        let seen = added(flow, step_named(known, "see")?, "")?
+        assert saved(seen, known, shop, "mine").steps[2].prompt == "see" && saved(seen, known, home, "mine").steps[2].prompt.is_empty()
+        std.test.assert_eq("offered", library_in(known, "home").scripts.map { it => "${it.name} ${it.step.script} ${it.source_label}" }, ["tests tests shop"])
+    }
+}
+
 test "a block of a repository stays one when a step in it is saved there, whatever another checkout has of that name" {
     provide { std.sys.Host } {
         let folder = std.r#test.TempDir.with_prefix("corvi-saving")?
@@ -92,8 +122,7 @@ test "a block of a repository stays one when a step in it is saved there, whatev
 
 /// The workflow with the step file of this key added at its end, and what the new step remembers.
 fn with_step(flow: corvi_flow.Flow, known: corvi_configuration.Known, key: str) -> (corvi_flow.Flow, str) fails { Stop, corvi_base.Refusal } {
-    let at = find_step(known, key)?
-    let out = added(flow, step_in(known, at), name_of_step(known, at), "")?
+    let out = added(flow, step_named(known, key)?, "")?
     let name = out.steps[out.steps.len() - 1].step.clone()
     (out, name)
 }
@@ -211,7 +240,7 @@ fn Bench.open(root: str, wait: str) -> Bench needs { std.sys.Clock, std.sys.Fs, 
     let places = corvi_places.places_of([("HOME", root.clone()), ("CORVI_CONFIG", "$root/config/config.json"), ("CORVI_SETUP_WAIT_MS", wait.clone())])
     std.sys.Fs.make_dir_all("$root/config")?
     std.sys.Fs.write("$root/config/config.json", std.bytes.of_str("{\"changesRoot\":\"$root/changes\",\"archiveRoot\":\"$root/archive\"}"))?
-    for (id, state) in [("A", "Ideation"), ("B", "Ideation"), ("C", "Cancelled")] {
+    for (id, state) in [("A", ""), ("B", ""), ("C", "Cancelled")] {
         std.sys.Fs.make_dir_all("$root/changes/$id")?
         std.sys.Fs.write("$root/changes/$id/change.json", std.bytes.of_str("{\"id\":\"$id\",\"branch\":\"$id\",\"state\":\"$state\",\"createdAt\":\"2026-01-01T00:00:00.000Z\"}"))?
     }
@@ -260,7 +289,7 @@ test "an agent that is told to go does not wait, and nobody is held once the ser
         let path = "${folder.path()}/notes"
         provide { corvi_settings.Kept(bench.keeper), corvi_base.Telling(bench.room), corvi_changes.OnDisk(bench.books), InLounge(bench.lounge) } {
             Starts.hold("A", .Agent { prompt: "go" }, true)?
-            Starts.hold("B", .Script { it: corvi_configuration.Script { label: "Tidy", target: "new", phases: [], notify: "false", keeps_open: false, on_create: false, is_on: true, body: "ls" }, key: "project:tidy" }, true)?
+            Starts.hold("B", .Script { it: corvi_configuration.Script { label: "Tidy", target: "new", notify: "false", keeps_open: false, on_create: false, is_on: true, body: "ls" }, key: "project:tidy" }, true)?
             Starts.start_now("A")
             assert !Starts.is_waiting("A") && Starts.is_held("A")
             // Too late to be dropped.

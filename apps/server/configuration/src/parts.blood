@@ -45,17 +45,6 @@ fn Reading.choice(mut reading: Reading, name: str, choices: [str], said: str) ->
     choices[0].clone()
 }
 
-/// The names of phases, or none for all of them.
-fn Reading.phases(mut reading: Reading) -> Vec<str> {
-    let sent = corvi_base.field(reading.fields, "phases") ?? return []
-    let names = corvi_base.texts_in(sent)
-    if !(sent is .List { .. }) || names.len() != corvi_base.items_in(sent).len() || names.any({ it => corvi_changes.phase_named(it).is_none() }) {
-        reading.reasons.push("phases: must be a list of the change's phases")
-        return []
-    }
-    names
-}
-
 /// Some of these words in a list, or none when it is left out.
 fn Reading.choices(mut reading: Reading, name: str, choices: [str], said: str) -> Vec<str> {
     let sent = corvi_base.field(reading.fields, name) ?? return []
@@ -65,12 +54,9 @@ fn Reading.choices(mut reading: Reading, name: str, choices: [str], said: str) -
     []
 }
 
-/// Where a file can be used. One with phases is for changes, unless it says otherwise: a project is in no phase.
-fn Reading.usable_in(mut reading: Reading, phases: [str]) -> UsableIn {
+/// Where a file can be used: in both when it does not say.
+fn Reading.usable_in(mut reading: Reading) -> UsableIn {
     let places = reading.choices("usableIn", ["change", "project"], "must be a list of change, project or the two of them")
-    if places.is_empty() { return if phases.is_empty() { .Both } else { .Change } }
-    if !places.contains("project") { return .Change }
-    if places.contains("change") { return .Both }
-    if !phases.is_empty() { reading.reasons.push("phases: a project is in no phase, and usableIn names only project") }
-    .Project
+    if places.contains("change") == places.contains("project") { return .Both }
+    if places.contains("change") { .Change } else { .Project }
 }

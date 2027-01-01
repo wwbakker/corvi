@@ -32,7 +32,7 @@ const phase = async (): Promise<string> => (await api.get("/api/power")).body.ph
 
 test("an armed computer counts down while no agent works, and waits for one that does", async () => {
   expect((await api.get("/api/power")).body).toEqual({ phase: "disarmed", agents: [] });
-  expect((await api.post("/api/changes", { id: "POWER", state: "Ideation" })).status).toBe(201);
+  expect((await api.post("/api/changes", { id: "POWER" })).status).toBe(201);
   const agent = await openAgent(corvi.root(), api, "POWER", "harness:pi");
   expect((await agent.report("working")).status).toBe(200);
 
@@ -205,7 +205,7 @@ const phone = async (last?: string): Promise<readonly Message[]> => {
 const told = (messages: readonly Message[]): string[] =>
   messages.filter(({ event }) => event === "notify").map(({ data }) => JSON.parse(data!).change);
 const change = async (id: string): Promise<void> => {
-  expect((await api.post("/api/changes", { id, state: "Ideation" })).status).toBe(201);
+  expect((await api.post("/api/changes", { id })).status).toBe(201);
 };
 const use = async (using: boolean, page = "page"): Promise<void> => {
   expect((await api.post("/api/desk", { page, using })).body).toEqual({ ok: true });

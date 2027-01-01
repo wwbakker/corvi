@@ -2,7 +2,7 @@
  * them, and the skills copied in from elsewhere. */
 import { beforeAll, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { lstat, readFile, symlink } from "node:fs/promises";
+import { lstat, readFile, rm, symlink } from "node:fs/promises";
 import { join } from "node:path";
 import type { Answer } from "../src/api.ts";
 import { repository } from "../src/repositories.ts";
@@ -224,6 +224,17 @@ test("a move takes along what names the file: another file, a setting, a change"
   );
   expect((await entry("workflow-templates/flow.workflow.yaml"))?.problems).toBeUndefined();
 
+  // So do the prompt and the script of a step.
+  await corvi.write(`${AT}prompts/see.prompt.md`, "---\nlabel: See\n---\nSee.\n");
+  await corvi.write(`${AT}scripts/tests.script.md`, "---\nlabel: Tests\n---\ntrue\n");
+  const uses = `${AT}uses.workflow.yaml`;
+  const steps = "steps:\n  - { id: a, prompt: see } # first\n  - { id: b, script: tests }\nedges: []\n";
+  await corvi.write(uses, steps);
+  expect((await move("prompts/see.prompt.md", "prompts/look.prompt.md", true)).body.rewritten).toBe(1);
+  expect((await move("scripts/tests.script.md", "scripts/checks.script.md", true)).body.rewritten).toBe(1);
+  expect(await corvi.file(uses)).toMatch(/prompt: "?look"? } # first[^]*script: "?checks"? /);
+  await rm(join(corvi.root(), uses));
+
   const [profileFrom, profileTo] = ["harnesses/env.harness.md", "harnesses/renamed.harness.md"];
   const holders = (await references(profileFrom, profileTo)).map(({ holder }) => holder);
   expect(holders.sort()).toEqual(["change", "setting"]);
@@ -398,7 +409,7 @@ test("a project is a place for configuration, between its changes' repositories 
     "title: Shop # ours\nharnessProfileDefaults:\n  user: project:shared\n  subagents: workspace:shared",
   );
   await Bun.write(record, text);
-  const made = { id: "IN-SHOP", project: "shop", workflow: "", state: "Ideation" };
+  const made = { id: "IN-SHOP", project: "shop", workflow: "" };
   expect((await api.post("/api/changes", made)).status).toBe(201);
   const chosen = { userHarnessProfile: "project:shared" };
   expect((await api.patch("/api/changes/IN-SHOP", chosen)).status).toBe(200);
@@ -447,7 +458,6 @@ test("a project's template can name a step by its key, and a change that gets it
     id: "KEYED",
     project: "keys",
     workflow: "project:keyed",
-    state: "Ideation",
   });
   expect(made.status).toBe(201);
   const { workflow } = (await api.get("/api/changes/KEYED/workflow")).body;

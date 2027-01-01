@@ -2,7 +2,7 @@
 /// `corvi_configuration` and the packages of each kind.
 namespace corvi_core
 
-pub const FIELDS: [FieldSpec; 74] = [
+pub const FIELDS: [FieldSpec; 75] = [
     FieldSpec {
         of: "script", name: "label", kind: "text", is_required: true, note: "free text"
         about: "How the menu names it."
@@ -12,12 +12,8 @@ pub const FIELDS: [FieldSpec; 74] = [
         about: "Where it runs: the shell you are on (active), or a new window of its own (new)."
     }
     FieldSpec {
-        of: "script", name: "phases", kind: "choices", fallback: "every phase", choices: "Ideation Implementation Verification Blocked Completed Cancelled"
-        about: "When the script is offered: a list of the change's phases."
-    }
-    FieldSpec {
-        of: "script", name: "usableIn", kind: "choices", fallback: "both; change with phases", choices: "change project"
-        about: "Where the script can be used: a list of change, for changes, and project, for projects themselves. Left out it is both, or only change for one with phases."
+        of: "script", name: "usableIn", kind: "choices", fallback: "both", choices: "change project"
+        about: "Where the script can be used: a list of change, for changes, and project, for projects themselves. Left out it is both."
     }
     FieldSpec {
         of: "script", name: "notify", kind: "choice", fallback: "false", choices: "false true on-failure"
@@ -56,12 +52,8 @@ pub const FIELDS: [FieldSpec; 74] = [
         about: "Press Enter after pasting. Without it the text waits in the agent's editor. A new window without start begins with the text at once."
     }
     FieldSpec {
-        of: "prompt", name: "phases", kind: "choices", fallback: "every phase", choices: "Ideation Implementation Verification Blocked Completed Cancelled"
-        about: "When the prompt is offered: a list of the change's phases."
-    }
-    FieldSpec {
-        of: "prompt", name: "usableIn", kind: "choices", fallback: "both; change with phases", choices: "change project"
-        about: "Where the prompt can be used: a list of change, for changes, and project, for projects themselves. Left out it is both, or only change for one with phases."
+        of: "prompt", name: "usableIn", kind: "choices", fallback: "both", choices: "change project"
+        about: "Where the prompt can be used: a list of change, for changes, and project, for projects themselves. Left out it is both."
     }
     FieldSpec {
         of: "prompt", name: "enabled", kind: "toggle", fallback: "true"
@@ -200,10 +192,6 @@ pub const FIELDS: [FieldSpec; 74] = [
         about: "Which MCP servers to load. `mode: all|none` replaces the harness profile's section; `include`/`exclude` names add to its lists."
     }
     FieldSpec {
-        of: "subagent", name: "phases", kind: "choices", fallback: "every phase", choices: "Ideation Implementation Verification Blocked Completed Cancelled"
-        about: "When the profile is offered: a list of the change's phases."
-    }
-    FieldSpec {
         of: "subagent", name: "enabled", kind: "toggle", fallback: "true"
         about: "Whether the profile is offered. Turned off, it leaves the create menu and the profile lists but still shadows the less specific files of its id."
     }
@@ -217,15 +205,31 @@ pub const FIELDS: [FieldSpec; 74] = [
     }
     FieldSpec {
         of: "step", name: "kind", kind: "choice", fallback: "agent", choices: "agent user"
-        about: "Who may finish the step: the agent or the user, or only the user."
+        about: "Who finishes the step: the agent or the user (`agent`), or only the user (`user`). Corvi finishes a step with a `script` or an `action` itself."
+    }
+    FieldSpec {
+        of: "step", name: "prompt", kind: "text", note: "a prompt's name"
+        about: "The prompt that the instructions are from, by its name, path or key. The step has none of its own then. A step does one thing: `prompt`, `script` or `action`, or what is written below."
+    }
+    FieldSpec {
+        of: "step", name: "script", kind: "text", note: "a script's name"
+        about: "The script that Corvi runs when the workflow comes here, by its name, path or key. The step ends with `ok` or `failed`; without a way out for `failed` the workflow waits for the user then."
+    }
+    FieldSpec {
+        of: "step", name: "action", kind: "choice", fallback: "none", choices: "start-ticket"
+        about: "What Corvi does itself when the workflow comes here. `start-ticket` moves the change's ticket to its start status, once. It ends as a script does."
     }
     FieldSpec {
         of: "step", name: "halt", kind: "toggle", fallback: "false"
         about: "Halt before entering: a workflow arriving here waits until the user says continue. Dropping a step copies it, so editing this file changes workflows made afterwards, not running ones."
     }
     FieldSpec {
-        of: "step", name: "phase", kind: "choice", choices: "Ideation Implementation Verification Blocked"
-        about: "The change's phase while the workflow is at this step: arriving here — a finished step's move, a jump, an attach — moves the change to it. Without it the phase is left alone."
+        of: "step", name: "color", kind: "choice", fallback: "none", choices: "teal blue purple red yellow green"
+        about: "The colour of the step's label in the list of changes, and of the step in the drawing. What it looks like is up to the theme. Without one it is grey."
+    }
+    FieldSpec {
+        of: "step", name: "fromAny", kind: "toggle", fallback: "false"
+        about: "Whether the workflow can go here from every step, without a line that leads here, as to Blocked. Without a way out of its own, finishing it leads back to the step that was left for it."
     }
     FieldSpec {
         of: "step", name: "outcomes", kind: "list", note: "a name, such as approved"

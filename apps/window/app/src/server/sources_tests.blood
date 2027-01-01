@@ -120,6 +120,11 @@ test "when git gives no answer the overview says so, and nothing that git did no
     }
 }
 
+/// Ask something of a change itself.
+priv fn Model.rename_change(mut m: Model, at: u64) {
+    m.wishes.push(Wish { request: corvi_core.Request { method: "PATCH", path: change_path(m.changes[at].id), body: std.json.encode(corvi_api.ChangePatch { title: .Some("Renamed") }) }, then: .Told })
+}
+
 test "a change elsewhere is worked on through its own server" {
     let m = both()
     assert m.changes.len() == 2 && m.changes[1].title == "There" && m.changes[1].workspace == 1 && m.workspaces == ["Home", "Acme"]
@@ -129,10 +134,10 @@ test "a change elsewhere is worked on through its own server" {
     for one in ["GET /remote/acme/api/changes/a/plan ", "GET /remote/acme/api/changes/a/workflow ", "GET /remote/acme/api/workflow-pointers ", "GET /api/workflow-pointers ", "GET /remote/acme/api/projects?workspace=main "] {
         assert asked.contains(one)
     }
-    m.set_phase(1, .Verification)
+    m.rename_change(1)
     m.select_window(0)
     let out = m.goes_out()
-    assert out.contains("PATCH /remote/acme/api/changes/a {\"state\":\"Verification\"}\n") && out.contains("POST /remote/acme/api/changes/a/terminal/windows {\"action\":\"select\",\"window\":\"w1\"}\n")
+    assert out.contains("PATCH /remote/acme/api/changes/a {\"title\":\"Renamed\"}\n") && out.contains("POST /remote/acme/api/changes/a/terminal/windows {\"action\":\"select\",\"window\":\"w1\"}\n")
 }
 
 priv fn Model.event_titles(m: Model) -> str { std.text.join(m.events.map({ one => one.text.clone() }), " ") }
@@ -300,7 +305,7 @@ test "what is held back changes the page, and is not asked for again at each tur
     let out: Vec<corvi_core.Command> = []
     s.heard("", corvi_core.News { name: "availability", data: acme(false, 2) }, mut out)
     m.adopt(s)
-    m.set_phase(1, .Verification)
+    m.rename_change(1)
     let (_, of_held) = m.take_wishes()
     assert of_held == DRAW && m.notice == "Acme is unavailable: nothing was sent."
     // What the page itself wants is held back once, or the window would be drawn without end.
@@ -309,7 +314,7 @@ test "what is held back changes the page, and is not asked for again at each tur
     m.follow()
     let (_, of_held_again) = m.take_wishes()
     assert of_held_again == NOTHING
-    m.set_phase(0, .Verification)
+    m.rename_change(0)
     let (sent, of_own) = m.take_wishes()
     assert sent.len() > 0 && of_own == NOTHING
 }
@@ -355,7 +360,7 @@ test "nothing is sent to a server that does not answer, and the window says so" 
     m.follow()
     assert !m.goes_out().contains("acme") && m.changes.len() == 2 && m.workspaces[1] == "Acme (Unavailable)"
     std.test.assert_eq("where they are", m.workspace_ids.map({ id => m.whereabouts(id) }), [Whereabouts.Here, .Unavailable])
-    m.set_phase(1, .Verification)
+    m.rename_change(1)
     assert m.goes_out() == "" && m.notice == "Acme is unavailable: nothing was sent."
     let d = Desk.opened([])
     d.m = move m

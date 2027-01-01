@@ -13,7 +13,7 @@ pub struct PresentCheckout {
 pub struct CheckoutFacts {
     @std.Json(rename: "repositoryId") repository: str = ""
     @std.Json(rename: "directoryName") name: str
-    /// "Concept" until it is made, "Active", or "Archived".
+    /// "Active", or "Archived" when its change is over.
     state: str
     @std.Json(rename: "checkoutLocation") location: str = ""
     checkout: PresentCheckout
@@ -147,7 +147,6 @@ pub struct Hurdle {
 /// What is edited of a change. What is left out stays.
 @derive(std.Json, Eq, Show)
 pub struct ChangePatch {
-    @std.Json(omit_empty) state: Option<str> = .None
     /// Without a title it is named by its tracker again.
     @std.Json(omit_empty) title: Option<str> = .None
     /// No project takes it out of the one it is in.

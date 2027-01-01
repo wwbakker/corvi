@@ -14,7 +14,7 @@ pub const EVENT_KINDS: [(str, str, str, str); 28] = [
     ("terminal.ended", "Terminals", "Terminal ended", "off")
     ("script.ended", "Terminals", "Script ended", "sound")
     ("change.created", "Changes", "Change created", "off")
-    ("change.phase", "Changes", "Change moved to another phase", "off")
+    ("change.started", "Changes", "Work on a change began", "off")
     ("change.completed", "Changes", "Change completed", "off")
     ("change.cancelled", "Changes", "Change cancelled", "off")
     ("change.reopened", "Changes", "Change reopened", "off")

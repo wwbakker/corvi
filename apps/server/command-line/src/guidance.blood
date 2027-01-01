@@ -11,8 +11,8 @@ fn guidance(tool: str, pane: Pane) -> str {
                 "repositories it needs, and startAgent true for an agent of its own to do it. A queued feedback entry becomes one"
                 "through the orchestrator tool's start instead."
             ]
-            .Change { id } => ["The Corvi change this pane works on ($id): its record, phase and repositories.", OTHERS]
-            .Nobody => ["The Corvi change this pane works on: its record, phase and repositories.", OTHERS]
+            .Change { id } => ["The Corvi change this pane works on ($id): its record and repositories.", OTHERS]
+            .Nobody => ["The Corvi change this pane works on: its record and repositories.", OTHERS]
         }
         "orchestrator" => [
             "Picking up feedback, which any agent of a project can do: do it only when you are asked to. Feedback entries the"
@@ -85,7 +85,7 @@ fn guidance(tool: str, pane: Pane) -> str {
             "and profiles, and the configured workspaces. These files are written in the window, in the Files of a project or a workspace,"
             "or with your own tools. Also the reusable workflow templates (YAML) and workflow steps (Markdown) every change's workflow is"
             "copied from. A template's step usually points to a workflow step (`{ id: review, step: agent-review, position: …"
-            "}`) and then takes its label, kind, halt, phase and instructions from that file; a step without `step` is written"
+            "}`) and then takes its label, color, action, halt, fromAny and instructions from that file; a step without `step` is written"
             "out in full. A change's own workflow is under the workflow tool, not here."
         ]
         "inbox" => [

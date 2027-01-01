@@ -7,7 +7,7 @@ priv fn on_dashboard(cards: str) -> Model {
     let m = Model.empty()
     let s = corvi_core.Server {}
     let out: Vec<corvi_core.Command> = []
-    s.answered(.Changes, "", 200, "[{\"id\":\"a\",\"title\":\"A\",\"state\":\"Verification\",\"createdAt\":\"x\"}]", mut out)
+    s.answered(.Changes, "", 200, "[{\"id\":\"a\",\"title\":\"A\",\"createdAt\":\"x\"}]", mut out)
     m.adopt(s)
     m.update(.Go(.Change { at: 0, view: .Dashboard }))
     m.follow()
@@ -79,7 +79,7 @@ test "threads are sent from the dashboard, one or all, and the card says so" {
     assert d.click("$REVIEWS_PLACE/head/send-all")
     assert d.m.reviews.has.threads[1].sent is .Some(_)
     // Nor does a change that ended, which has nothing left to answer.
-    d.m.changes[3].phase = .Completed
+    d.m.changes[3].state = .Completed
     d.show()
     assert !d.is_there(REVIEWS_PLACE)
     // One without threads has no such card.

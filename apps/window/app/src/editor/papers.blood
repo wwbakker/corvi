@@ -311,7 +311,7 @@ fn Model.pads_on_screen(m: Model) -> Vec<(str, ui.Id)> {
     let part = m.bench_words()
     if !part.is_empty() && m.has_bench() {
         let path = m.bench_path()
-        for one in ["side", "about", "rest", "inside", "text"] { path.push(one.clone()) }
+        for one in ["side", "about", "body", "rest", "inside", "text"] { path.push(one.clone()) }
         out.push((part, paper_area(path.view_of())))
         return out
     }
@@ -334,7 +334,7 @@ fn Model.pads_on_screen(m: Model) -> Vec<(str, ui.Id)> {
 
 priv fn Model.pad_on_screen(m: Model) -> Option<(str, ui.Id)> {
     if m.dialog() == .Some(.Schedule) { return .Some(("schedule", paper_area(["dialog", "middle", "panel", "fields", "inside", "asks"]))) }
-    if m.dialog() == .Some(.Bench) && m.bench.ask is .Finish { .. } { return .Some(("finish", paper_area(["dialog", "middle", "panel", "message"]))) }
+    if m.dialog() == .Some(.Bench) && m.bench.ask is .Finish { .. } | .Aside { .. } { return .Some(("finish", paper_area(["dialog", "middle", "panel", "message"]))) }
     if m.dialog() == .Some(.Commit) { return .Some(("commit", paper_area(["dialog", "middle", "panel", "message"]))) }
     match m.screen {
         .Settings { page: IDEATION } => .Some((TEMPLATE, paper_area(["body", "page", "behind", "sheet", "content", "settings", "inside", "planTemplate", "text"])))

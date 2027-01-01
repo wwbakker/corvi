@@ -189,7 +189,7 @@ test "what a schedule names has to be there, on, and for where it runs" {
             let named = a_record("").target
             for (text, problem) in [
                 ("---\nlabel: Deps\nenabled: false\n---\nx", "\"Deps\" is turned off in its file"), ("---\nlabel: Deps\n---\n", "\"Deps\" has nothing in it to run")
-                ("---\nlabel: Deps\nphases: [Verification]\n---\nx", "\"Deps\" is for a change: have one made for each run"), (prompt("x"), "")
+                (prompt("x"), "")
                 ("---\nlabel: Deps\nusableIn: [change]\n---\nx", "\"Deps\" is for a change: have one made for each run"), ("---\nlabel: Deps\nusableIn: [project]\n---\nx", "")
             ] {
                 bench.save("deps.prompt.md", text)?

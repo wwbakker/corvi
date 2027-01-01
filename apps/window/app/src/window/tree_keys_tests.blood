@@ -150,7 +150,7 @@ test "left and right fold nothing that is empty" {
     let d = Desk.opened([])
     d.m = with_tree()
     d.m.office.read = d.m.workspace_ids.clone()
-    for at in [1u64, 3] { d.m.changes[at].phase = .Completed }
+    for at in [1u64, 3] { d.m.changes[at].state = .Completed }
     d.m.update(.Go(.Project { at: 0, view: .Overview }))
     d.show()
     d.lead_with("q")
@@ -232,7 +232,7 @@ test "a long project has numbers on ten changes at a time, with the selected one
     // The one that is selected ends: the numbers are on what there is.
     d.stroke(.PageDown)
     let .Some(.Change(at)) = on else { assert false; return }
-    d.m.changes[at].phase = .Completed
+    d.m.changes[at].state = .Completed
     std.test.assert_eq("all of it", d.keys_told(), "all: 1 W0 2 W1 then 1 a 2 b 3 closed0 1 none1")
 }
 

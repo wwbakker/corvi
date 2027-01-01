@@ -13,7 +13,6 @@ const corvi = suite("suite-mcp", {
         id: "MCP-1",
         branch: "MCP-1",
         title: "For agents",
-        state: "Ideation",
         createdAt: "2026-01-01T00:00:00.000Z",
         formatVersion: 3,
         checkouts: [],
@@ -100,9 +99,9 @@ test("a call reaches the server, also one that was restarted on another port", a
     await mcp.initialize();
     expect(textOf(await mcp.call("change", { operation: "show" }))).toContain("For agents");
     await corvi.restart();
-    const moved = await mcp.call("change", { operation: "phase", phase: "Implementation" });
+    const moved = await mcp.call("change", { operation: "start" });
     expect(moved.isError ?? false).toBe(false);
-    expect((await corvi.api.get("/api/changes/MCP-1")).body.state).toBe("Implementation");
+    expect((await corvi.api.get("/api/changes/MCP-1")).body.startedAt).toBeString();
   });
 });
 

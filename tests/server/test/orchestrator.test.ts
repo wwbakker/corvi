@@ -341,11 +341,11 @@ test("Start sends the prompt that the project has for it, and without one names 
   // One with a mistake in it is there: it is not passed over, and there is nothing to copy in.
   await corvi.write(
     own,
-    "---\nlabel: Own\nusableIn: [project]\nphases: [Ideation]\n---\nOnly the small ones.\n",
+    "---\nlabel: Own\nusableIn: [project]\ntarget: nowhere\n---\nOnly the small ones.\n",
   );
   const wrong = await pickup();
   expect(wrong.status).toBe(400);
-  expect(wrong.body.error).toContain("phases: ");
+  expect(wrong.body.error).toContain("target: ");
   expect(wrong.body).not.toHaveProperty("lacks");
   expect(await led()).toBe("project:orchestrator");
   await rm(join(corvi.root(), own));

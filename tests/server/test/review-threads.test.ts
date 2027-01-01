@@ -145,9 +145,7 @@ test("what is not on GitHub has no threads, and a workspace without GitHub says 
   const checkouts = [{ path: shop, location: "new", branch: { kind: "change" } }];
   expect((await api.post("/api/changes", { id: "RT-3", workspace: "main", checkouts })).status).toBe(201);
   expect((await api.get("/api/changes/RT-3/review-threads")).body).toEqual({ threads: [], problems: [] });
-  expect((await api.post("/api/changes", { id: "RT-4", workspace: "plain", state: "Ideation" })).status).toBe(
-    201,
-  );
+  expect((await api.post("/api/changes", { id: "RT-4", workspace: "plain" })).status).toBe(201);
   expect((await api.get("/api/changes/RT-4/review-threads")).status).toBe(409);
 });
 

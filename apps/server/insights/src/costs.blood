@@ -184,7 +184,7 @@ fn subject_of(change: corvi_changes.Change) -> Subject needs { corvi_base.Comman
         let (branch, is_own) = match checkout.branch { .Own => (change.branch.clone(), true), .Existing { name } => (name.clone(), false), .Current => continue }
         branches.push(Claim { repository: corvi_changes.identity_of(checkout.path), branch, is_own })
     }
-    Subject { id: change.id.clone(), title: change.name(), completed_at: if change.phase == .Completed { change.completed_at.clone() } else { "" }, branches }
+    Subject { id: change.id.clone(), title: change.name(), completed_at: if change.state == .Completed { change.completed_at.clone() } else { "" }, branches }
 }
 
 /// What the work on a project took in the last days. Of a change that was completed in them it has all, also from before.

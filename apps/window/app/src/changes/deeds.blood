@@ -58,7 +58,7 @@ pub struct Asking {
     agreed: Vec<bool> = []
 }
 
-fn Phase.is_over(p: Phase) -> bool { p is .Completed | .Cancelled }
+fn State.is_over(s: State) -> bool { !(s is .Open) }
 
 /// The entries of the menu of a change or a project, as they are shown: by group, and by name in each.
 fn Model.offers(m: Model, owner: Owner) -> Vec<Offer> {
@@ -83,7 +83,7 @@ fn Model.offered_items(m: Model) -> Vec<HungItem> {
 
 priv fn Model.unsorted_offers(m: Model, owner: Owner) -> Vec<Offer> {
     let out = match owner { .Change(at) => m.change_offers(at), .Project(_) => project_offers() }
-    if owner is .Change(at) && m.changes[at].phase.is_over() { return out }
+    if owner is .Change(at) && m.changes[at].state.is_over() { return out }
     let in_front = m.terminal < m.terminals.len() && m.terminals[m.terminal].owner == owner
     let is_agent = in_front && m.terminals[m.terminal].agent
     // Those of another are not of this one.
@@ -106,7 +106,7 @@ priv fn project_offers() -> Vec<Offer> { [Offer { label: "New change…", deed: 
 priv fn Model.change_offers(m: Model, at: u64) -> Vec<Offer> {
     let id = m.changes[at].id.clone()
     let out: Vec<Offer> = [Offer { label: "Rename change…", deed: .Rename }, Offer { label: "Copy PR description", deed: .CopyDescription }]
-    if m.changes[at].phase.is_over() { return out }
+    if m.changes[at].state.is_over() { return out }
     let is_busy = m.at_work.contains(id)
     let busy = if is_busy { "It is already ending." } else { "" }
     out.push(Offer { label: "Repositories…", deed: .Repositories, why_not: busy.clone() })
@@ -453,9 +453,9 @@ fn Model.post_idea(mut m: Model) {
     let typed = m.text(.IdeaId).trim()
     let workflow = m.picked(.IdeaWorkflow)
     let body = corvi_api.NewChange {
-        id: if typed.is_empty() { .None } else { .Some(typed) }, title, branch: m.text(.IdeaBranch).trim(), suggested: m.issue_names(), checkouts: m.idea_repositories.clone(), workspace: m.idea_workspace()
+        state: corvi_api.BEFORE_WORK, id: if typed.is_empty() { .None } else { .Some(typed) }, title, branch: m.text(.IdeaBranch).trim(), suggested: m.issue_names(), checkouts: m.idea_repositories.clone(), workspace: m.idea_workspace()
         user_harness: m.profile_picked(.IdeaHarness), subagent_harness: m.profile_picked(.IdeaSubagents), plan: m.idea_plan(), project: m.idea_project()
-        workflow: .Some(if workflow > 0 && workflow <= m.shelf.wizard.workflows.len() { m.shelf.wizard.workflows[workflow - 1].key.clone() } else { "" }), state: "Ideation"
+        workflow: .Some(if workflow > 0 && workflow <= m.shelf.wizard.workflows.len() { m.shelf.wizard.workflows[workflow - 1].key.clone() } else { "" })
         start_agent: if m.has(.StartAgent) && workflow > 0 { .Some(true) } else { .None }, extensions: (try std.json.Value.parse(std.json.encode(m.idea_links()))).ok()
     }
     m.is_making = true

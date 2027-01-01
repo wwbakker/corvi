@@ -1,8 +1,8 @@
 /// What the window remembers for its next start, the sizes of its text and its parts, and the notices the server sends.
 namespace corvi_desktop
 
-/// What can be dragged to give the parts of the window another size. The one under the catalogue of steps goes up and down.
-@derive(Copy, Eq, Show) pub enum Edge { Column, List, Terminal, Catalogue }
+/// What can be dragged to give the parts of the window another size. The one over the history of a workflow goes up and down.
+@derive(Copy, Eq, Show) pub enum Edge { Column, List, Terminal, History }
 
 @derive(Eq, Show)
 pub enum HabitDeed {
@@ -26,8 +26,8 @@ struct Habitual {
     column_w: f32 = 224.0
     /// Which part of the page a terminal has beside a view.
     share: f32 = 50.0
-    /// Which part of the height beside a workflow the catalogue of steps has.
-    catalogue: f32 = 45.0
+    /// Which part of the height beside a workflow what happened to it has.
+    history: f32 = 35.0
     /// The size of the part whose edge is dragged, from before.
     grip: f32 = 0.0
     /// How large it was to be when that drag began, which a small window does not show.
@@ -76,10 +76,10 @@ fn Model.habit_deed(mut m: Model, deed: HabitDeed) {
         .Drag { edge, by, is_start } => {
             if is_start {
                 m.habits.chosen = if edge is .Terminal { m.habits.share } else { m.habits.column_w }
-                m.habits.grip = match edge { .Column => m.column_width(), .List => m.side_w, .Terminal => m.terminal_share(), .Catalogue => m.habits.catalogue }
+                m.habits.grip = match edge { .Column => m.column_width(), .List => m.side_w, .Terminal => m.terminal_share(), .History => m.habits.history }
             }
             // These are kept as a part of the whole, which holds when the window gets another size.
-            let whole = match edge { .Terminal => m.room_for_both(), .Catalogue => m.bench.side_h - EDGE_H, .Column | .List => 100.0 }
+            let whole = match edge { .Terminal => m.room_for_both(), .History => m.bench.side_h - EDGE_H, .Column | .List => 100.0 }
             if whole <= 0.0 { return }
             let to = m.habits.grip + by * 100.0 / whole
             // At the most that this window has room for, the column keeps the width that you chose in a larger one.
@@ -87,7 +87,7 @@ fn Model.habit_deed(mut m: Model, deed: HabitDeed) {
             let size = match edge {
                 .Column => if to >= most { m.habits.chosen.max(most) } else { to }
                 .Terminal => m.share_dragged(to)
-                .List | .Catalogue => to
+                .List | .History => to
             }
             m.widen(edge, size)
         }
@@ -110,14 +110,14 @@ fn Model.widen(mut m: Model, edge: Edge, to: f32) {
         .Column => m.habits.column_w = within(to, LEAST_COLUMN, MOST_COLUMN)
         .List => m.side_w = within(to, 170.0, 560.0)
         .Terminal => m.habits.share = within(to, 20.0, 80.0)
-        .Catalogue => m.habits.catalogue = within(to, 20.0, 80.0)
+        .History => m.habits.history = within(to, 20.0, 80.0)
     }
 }
 
 /// An edge between two parts of the window.
 fn edge_to_drag(mut v: ui.View<Msg>, edge: Edge, label: str) {
-    v.cursor(if edge is .Catalogue { .ResizeNS } else { .ResizeEW })
-    v.on_drag { e => if e.kind is .Start || e.kind is .Move { .Some(.Habit(.Drag { edge, by: if edge is .Catalogue { e.dy } else { e.dx }, is_start: e.kind is .Start })) } else { .None } }
+    v.cursor(if edge is .History { .ResizeNS } else { .ResizeEW })
+    v.on_drag { e => if e.kind is .Start || e.kind is .Move { .Some(.Habit(.Drag { edge, by: if edge is .History { -e.dy } else { e.dx }, is_start: e.kind is .Start })) } else { .None } }
     v.describe(0, label)
 }
 
@@ -132,7 +132,7 @@ fn Model.habits_now(m: Model) -> corvi_core.Habits {
         column: if m.habits.column_w == fresh.column_w { .None } else { .Some(m.habits.column_w.round().to_u64()) }
         list: if m.side_w == LIST_W { .None } else { .Some(m.side_w.round().to_u64()) }
         terminal_share: if m.habits.share == fresh.share { .None } else { .Some(m.habits.share.round().to_u64()) }
-        catalogue: if m.habits.catalogue == fresh.catalogue { .None } else { .Some(m.habits.catalogue.round().to_u64()) }
+        history: if m.habits.history == fresh.history { .None } else { .Some(m.habits.history.round().to_u64()) }
         list_hidden: when_so(m.has(.HideList)), docs_hidden: when_so(m.has(.HideDocs)), compare_beside: when_so(m.has(.CompareBeside)), as_page: when_so(m.has(.PlanAsPage)), opening_ms: if m.habits.opening_ms == OPENING_MS { .None } else { .Some(m.habits.opening_ms) }, update_seen: m.machine.update_seen.clone()
         last_project: m.habits.project.clone(), last_projects: if m.habits.last_projects.len() == 0 { .None } else { .Some(m.habits.last_projects.clone()) }
         folded: if m.habits.folded.is_empty() { .None } else { .Some(m.habits.folded.clone()) }
@@ -158,7 +158,7 @@ fn Model.recall(mut m: Model, h: corvi_core.Habits) {
     if h.column is .Some(w) { m.widen(.Column, w.to_f32()) }
     if h.list is .Some(w) { m.widen(.List, w.to_f32()) }
     if h.terminal_share is .Some(part) { m.widen(.Terminal, part.to_f32()) }
-    if h.catalogue is .Some(part) { m.widen(.Catalogue, part.to_f32()) }
+    if h.history is .Some(part) { m.widen(.History, part.to_f32()) }
     for (flag, on) in [(Flag.HideList, h.list_hidden), (.HideDocs, h.docs_hidden), (.CompareBeside, h.compare_beside), (.PlanAsPage, h.as_page)] { m.flags.insert(flag, on ?? false) }
     m.machine.update_seen = h.update_seen.clone()
     m.habits.folded = h.folded.clone() ?? []

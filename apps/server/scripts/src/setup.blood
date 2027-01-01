@@ -7,7 +7,14 @@ fn due(all: [Found], change: corvi_changes.Change, made: [str]) -> Vec<Found> {
     let names: Vec<str> = []
     for checkout in change.checkouts { if checkout.is_new && made.any({ it => it == checkout.path }) { names.push(checkout.name()) } }
     if names.is_empty() { return [] }
-    offered(all, .Some(change.phase)).filter({ it => (if it.does is .Script { it: script } { script.on_create } else { false }) && (it.file.source != .Repository || names.contains(it.file.origin)) })
+    offered(all, true).filter({ it => (if it.does is .Script { it: script } { script.on_create } else { false }) && (it.file.source != .Repository || names.contains(it.file.origin)) })
+}
+
+/// What is missing before a script may run that nobody clicks on; empty when it may. A project can come from somebody else.
+fn lacks_approval(of: Subject, script: Found) -> str needs { corvi_settings.Settings, std.sys.Fs } {
+    if script.file.source != .Project { return "" }
+    let (is_fine, whose) = if of.project is .Some(project) { (is_approved(project, script.file.relative, script.file.text), project.title.clone()) } else { (false, script.file.origin_label.clone()) }
+    if is_fine { "" } else { "${script.label} did not run: it needs your approval, in Schedules on the page of $whose" }
 }
 
 /// Runs them, each in a window of its own, and does not wait for them. Answers those that could not be started, as parts
@@ -19,13 +26,10 @@ pub fn set_up(stage: Stage, made: [str]) -> Vec<corvi_api.Provision> needs { Ter
     let Reading { all, gap, is_large, .. } = look_for(stage.of.folders(), .Script)
     if !gap.is_empty() && !is_large { failures.push(corvi_changes.result_of("scripts", "there can be more to run: $gap")) }
     for script in due(all, change, made) {
-        // Nobody clicks on it, and the project can come from somebody else.
-        if script.file.source == .Project {
-            let (is_fine, whose) = if stage.of.project is .Some(project) { (is_approved(project, script.file.relative, script.file.text), project.title.clone()) } else { (false, script.file.origin_label.clone()) }
-            if !is_fine {
-                failures.push(corvi_changes.result_of("scripts", "${script.label} did not run: it needs your approval, in Schedules on the page of $whose"))
-                continue
-            }
+        let lacks = lacks_approval(stage.of, script)
+        if !lacks.is_empty() {
+            failures.push(corvi_changes.result_of("scripts", lacks))
+            continue
         }
         let .Script { it } = script.does else { continue }
         if (try run_script(stage, it, script.file, "")) is .Err(refusal) { failures.push(corvi_changes.result_of("scripts", "${script.label}: ${refusal.message()}")) }

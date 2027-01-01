@@ -1,7 +1,7 @@
 /// The workflow of a change: reading it, moving it, editing it, and giving a change another one.
 namespace corvi_change_workflow
 
-bundle Desk = { corvi_base.News, corvi_changes.Changes, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock, std.sys.Fs }
+bundle Desk = { Starts, corvi_base.News, corvi_changes.Changes, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Stdio }
 
 /// A workflow for clients, with what they need to change it.
 fn text_view(text: str, is_waiting: bool) -> corvi_flow.FlowAnswer {
@@ -18,14 +18,18 @@ fn text_view(text: str, is_waiting: bool) -> corvi_flow.FlowAnswer {
 }
 
 /// The workflow of a change as clients see it.
-pub fn view(change: corvi_changes.Change) -> corvi_flow.FlowAnswer needs { Starts, std.sys.Fs } { text_view(corvi_changes.read_file(change, FILE), Starts.is_waiting(change.id)) }
+pub fn view(change: corvi_changes.Change) -> corvi_flow.FlowAnswer needs { Starts, corvi_terminals.Terminals, std.sys.Fs } {
+    let view = text_view(corvi_changes.read_file(change, FILE), Starts.is_waiting(change.id))
+    if view.workflow is .Some(flow) { view.run_window = window_of_run(change.id, flow) }
+    view
+}
 
 /// Where a change is in its workflow; none when it has none that somebody follows.
 pub fn pointer(change: corvi_changes.Change) -> Option<corvi_api.FlowPointer> needs { std.sys.Fs } {
     let flow = flow_of(change) ?? return .None
     if !flow.active { return .None }
     let is_yours = flow.status != "finished" && flow.steps.any({ it => it.id == flow.current && it.kind == "user" })
-    .Some(corvi_api.FlowPointer { step: flow.current.clone(), label: flow.name_of(flow.current), status: flow.status.clone(), is_yours: .Some(is_yours) })
+    .Some(corvi_api.FlowPointer { step: flow.current.clone(), label: flow.name_of(flow.current), status: flow.status.clone(), is_yours: .Some(is_yours), color: if step_at(flow, flow.current) is .Some(step) { step.color.clone() } else { "" } })
 }
 
 /// Why a workflow is not written: by its rules, or by something else.
@@ -93,9 +97,6 @@ fn existing(text: str) -> corvi_flow.Flow fails { corvi_base.Refusal } {
     }
 }
 
-/// The phase that a change should be in now that work on the current step begins; empty for no other than it has.
-fn phase_of(flow: corvi_flow.Flow) -> str { if step_at(flow, flow.current) is .Some(step) { if flow.active && flow.status == "running" { return step.phase.clone() } }; "" }
-
 /// Writes down that work on a step began, or that the workflow waits before one.
 fn record_move(change: corvi_changes.Change, before: corvi_flow.Flow, after: corvi_flow.Flow) needs { corvi_event_log.EventLog, corvi_settings.Settings } {
     let is_halt = has_halted(before, after)
@@ -103,38 +104,33 @@ fn record_move(change: corvi_changes.Change, before: corvi_flow.Flow, after: cor
     let name = after.name_of(after.current)
     corvi_event_log.EventLog.record(corvi_event_log.Happening {
         kind: if is_halt { "workflow.halted" } else { "workflow.step" }, change: change.id.clone(), workspace: corvi_settings.Settings.now().workspace(change.workspace).id
-        title: if is_halt { "The workflow halted before \"$name\"" } else { "The workflow is at \"$name\"" }
+        title: if after.has_failed() { "The workflow waits at \"$name\": ${after.why_failed()}" } else if is_halt { "The workflow halted before \"$name\"" } else { "The workflow is at \"$name\"" }
     })
 }
 
-/// Does something to the workflow of a change. Answers the phase that the change goes to with it, `""` for none.
-pub fn operate(change: corvi_changes.Change, operation: Operation, by: str) -> str needs { Desk, corvi_changes.Projects } fails { Stop, corvi_base.Refusal } {
+/// Does something to the workflow of a change.
+pub fn operate(change: corvi_changes.Change, operation: Operation, by: str) needs { Desk, corvi_changes.Projects } fails { Stop, corvi_base.Refusal } {
     must_be_open(change)?
     let before = existing(corvi_changes.read_file(change, FILE))?
-    let file: Option<(corvi_flow.FlowStep, str)> = .None
-    if operation is .Add { template, .. } {
-        let known = library_of(change)
-        let at = find_step(known, template)?
-        file = .Some((step_in(known, at), name_of_step(known, at)))
-    }
+    let new: Option<corvi_flow.FlowStep> = if operation is .Add { template, .. } { .Some(step_named(library_of(change), template)?) } else { .None }
     let actor = Actor { by: by.clone(), at: corvi_base.now_text() }
     let after = rewrite(change, "", { text =>
         match (try existing(text)) {
             .Err(refusal) => no(refusal)
             .Ok(flow) => {
                 before = flow.clone()
-                if operation is .Add { after, .. } { if file is .Some((step, name)) { return of_rules(try added(flow, step, name, after)) } }
+                if operation is .Add { after, .. } { if new is .Some(step) { return of_rules(try added(flow, step, after)) } }
                 of_rules(try moved(flow, operation, actor))
             }
         }
     })?
     record_move(change, before, after)
-    if has_arrived(before, after) { phase_of(after) } else { "" }
+    see_to(change.id, after)
 }
 
 /// Writes a workflow as a whole. With a revision, only when that is the one that was read.
-pub fn replace(change: corvi_changes.Change, text: str, revision: str) needs { corvi_base.News, corvi_changes.Changes } fails { Stop, corvi_base.Refusal } {
-    let _ = rewrite(change, text, { before =>
+pub fn replace(change: corvi_changes.Change, text: str, revision: str) needs { Starts, corvi_base.News, corvi_changes.Changes } fails { Stop, corvi_base.Refusal } {
+    let after = rewrite(change, text, { before =>
         if !revision.is_empty() && revision != corvi_changes.revision_of(before) { return no(corvi_base.conflict("the workflow changed since it was read: reload it and edit again")) }
         match read_fields(text) {
             .AFlow { flow } => of_rules(try replaced(if read_text(before) is .AFlow { flow: it } { .Some(it) } else { .None }, flow))
@@ -142,12 +138,13 @@ pub fn replace(change: corvi_changes.Change, text: str, revision: str) needs { c
             .Unreadable { reasons } => no(corvi_base.wrong(std.text.join(reasons, "; ")))
         }
     })?
+    see_to(change.id, after)
 }
 
 const HAS_ONE: str = "this change already has a workflow: detach it first"
 
-/// Gives a change a copy of a template. Answers the phase that the change goes to with it, `""` for none.
-pub fn attach(change: corvi_changes.Change, template: str, by: str) -> str needs { Desk, corvi_changes.Projects } fails { corvi_base.Refusal } {
+/// Gives a change a copy of a template.
+pub fn attach(change: corvi_changes.Change, template: str, by: str) needs { Desk, corvi_changes.Projects } fails { corvi_base.Refusal } {
     let known = library_of(change)
     let at = find_template(known, template)?
     let flow = known.template(at) ?? fail corvi_base.wrong("no workflow template \"$template\"")
@@ -156,17 +153,18 @@ pub fn attach(change: corvi_changes.Change, template: str, by: str) -> str needs
 
 /// Gives a change this very workflow, which `template` is the id of. Somebody read it, and a name could lead to another one in
 /// the change: a repository can have a step of its own.
-pub fn attach_this(change: corvi_changes.Change, flow: corvi_flow.Flow, template: str, by: str) -> str needs { Desk } fails { corvi_base.Refusal } {
+pub fn attach_this(change: corvi_changes.Change, flow: corvi_flow.Flow, template: str, by: str) needs { Desk } fails { corvi_base.Refusal } {
     must_be_open(change)?
     // What happened in a workflow is not thrown away by accident.
     if !corvi_changes.read_file(change, FILE).trim().is_empty() { fail corvi_base.conflict(HAS_ONE) }
     let first = started(flow, template, Actor { by: by.clone(), at: corvi_base.now_text() })
-    phase_of(rewrite_plainly(change, { before => if before.trim().is_empty() { .Ok(first.clone()) } else { no(corvi_base.conflict(HAS_ONE)) } })?)
+    let flow = rewrite_plainly(change, { before => if before.trim().is_empty() { .Ok(first.clone()) } else { no(corvi_base.conflict(HAS_ONE)) } })?
+    see_to(change.id, flow)
 }
 
 /// The workflow that a new change starts with: the `chosen` one, `""` for none, or else the usual one of its project or its
 /// workspace.
-/// A change is there without it too, so this answers why it has none, and `""` when nothing is wrong.
+/// A change is there without it too, so what is wrong with it refuses nothing: it is answered, and empty when all is well.
 pub fn attach_first(change: corvi_changes.Change, chosen: Option<str>) -> str needs { Desk, corvi_changes.Projects } {
     let template = (chosen ?? corvi_changes.within(workspace_of(change), corvi_changes.project_of(change)).scope.workflow.clone()).trim().clone()
     if template.is_empty() { return "" }
@@ -189,10 +187,16 @@ pub fn guide(change: corvi_changes.Change, part: str) -> corvi_flow.FlowGuide ne
         .AFlow { flow } => {
             let facts = corvi_scripts.facts_of(corvi_scripts.subject_of_change(change), "")
             // The step can be read, whatever is with the terminals.
-            if part == "overview" { overview(flow, facts) } else { step_guide(flow, facts, corvi_scripts.setup_runs(change.id) ?? []) }
+            if part == "overview" { overview(flow, facts) } else { step_guide(flow, facts, corvi_scripts.setup_runs(change.id) ?? [], window_of_run(change.id, flow)) }
         }
     }
     corvi_flow.FlowGuide { text, workflow: if read is .AFlow { flow } { .Some(flow) } else { .None } }
+}
+
+/// What an agent reads that waited for Corvi to do its steps. `is_busy` says that it still has one.
+pub fn guide_awaited(change: corvi_changes.Change, is_busy: bool) -> corvi_flow.FlowAwaited needs { corvi_base.Commands, corvi_changes.Changes, corvi_changes.Projects, corvi_settings.Settings, corvi_terminals.Terminals, std.sys.Fs } {
+    let corvi_flow.FlowGuide { text, workflow } = guide(change, "step")
+    corvi_flow.FlowAwaited { status: if is_busy { "timeout" } else { "ready" }, text, workflow }
 }
 
 /// Where a terminal keeps how questions were asked when it was opened, for when that is another way later.

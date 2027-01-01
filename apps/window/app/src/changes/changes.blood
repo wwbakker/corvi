@@ -5,7 +5,7 @@ namespace corvi_desktop
 fn archive_screen(m: Model, p: Palette, mut v: ui.View<Msg>) {
     let ended: Vec<u64> = []
     for i in 0..m.changes.len() {
-        if !m.changes[i].phase.is_over() || !m.shows_change(i) { continue }
+        if !m.changes[i].state.is_over() || !m.shows_change(i) { continue }
         let at = ended.len()
         while at > 0 && m.changes[ended[at - 1]].finished < m.changes[i].finished { at -= 1 }
         ended.insert(at, i) ?? continue
@@ -33,7 +33,7 @@ priv fn finished_row(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
         say(mut v, "id", corvi_core.plain(m.changes[at].id), 13.0, ui.FACE_SEMIBOLD, p.text)
         clipped(mut v, "title", m.changes[at].title, 13.0, ui.FACE_REGULAR, p.text)
         if m.project_of(at) is .Some(project) { say(mut v, "project", shortened(m.project_name(project), 28), 12.0, ui.FACE_REGULAR, p.muted) }
-        cell(mut v, "ended", 76.0) { mut v => pill(mut v, "phase", m.changes[at].phase.name(), m.changes[at].phase.color(p)) }
+        cell(mut v, "ended", 76.0) { mut v => pill(mut v, "state", m.changes[at].state.name(), m.changes[at].state.color(p)) }
         v.row("when", ui.Box { w: .Fixed(104.0), justify: .End }) { mut v => say(mut v, "text", m.changes[at].finished, 11.5, ui.FACE_REGULAR, p.muted) }
     }
 }

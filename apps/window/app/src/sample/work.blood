@@ -4,15 +4,15 @@ namespace corvi_desktop
 /// The moment at which it is as it is.
 const SAMPLE_NOW: str = "2026-11-20T14:40:00Z"
 
-priv struct Step { name: str, id: str, phase: Phase, by_user: bool = false }
+priv struct Step { name: str, id: str, by_user: bool = false, color: str }
 
 /// The workflow every sample change follows.
 const STEPS: [Step; 5] = [
-    Step { name: "Plan", id: "plan", phase: .Ideation },
-    Step { name: "Implement", id: "implement", phase: .Implementation },
-    Step { name: "Agent review", id: "review", phase: .Verification },
-    Step { name: "Commit, PR, checks", id: "commit-pr-checks", phase: .Verification },
-    Step { name: "Human review", id: "human-review", phase: .Verification, by_user: true },
+    Step { name: "Plan", id: "plan", color: "teal" },
+    Step { name: "Implement", id: "implement", color: "blue" },
+    Step { name: "Agent review", id: "review", color: "purple" },
+    Step { name: "Commit, PR, checks", id: "commit-pr-checks", color: "purple" },
+    Step { name: "Human review", id: "human-review", by_user: true, color: "purple" },
 ]
 
 /// The workflow every sample change follows, at one of its steps.
@@ -21,7 +21,7 @@ fn sample_flow(now: u64) -> corvi_flow.Flow {
     let edges: Vec<corvi_flow.FlowEdge> = []
     for i in 0..STEPS.len() {
         steps.push(corvi_flow.FlowStep {
-            id: STEPS[i].id, label: STEPS[i].name, kind: if STEPS[i].by_user { "user" } else { "agent" }, halt: false, phase: STEPS[i].phase.name()
+            id: STEPS[i].id, label: STEPS[i].name, kind: if STEPS[i].by_user { "user" } else { "agent" }, halt: false, color: STEPS[i].color
             outcomes: if STEPS[i].id == "review" { ["approved", "changes-requested"] } else { [] }, position: corvi_flow.Position { x: 0.0, y: i.to_f64() * 130.0 }
             instructions: "Do what the plan of {id} says of this step, and leave a note for the next one."
         })
@@ -30,25 +30,51 @@ fn sample_flow(now: u64) -> corvi_flow.Flow {
         if is_review { edges.push(corvi_flow.FlowEdge { from: "review", to: "implement", outcome: "changes-requested" }) }
     }
     steps[STEPS.len() - 1].halt = true
+    steps.push(corvi_flow.FlowStep {
+        id: "blocked", label: "Blocked", kind: "user", halt: false, color: "red", from_any: true, outcomes: [], position: corvi_flow.Position { x: -260.0, y: 260.0 }
+        instructions: "For work that cannot go on until somebody does something that the agent cannot."
+    })
     let history: Vec<corvi_flow.FlowEvent> = [corvi_flow.FlowEvent { at: "2026-11-20T09:00:00Z", by: "user", event: "attach", step: "plan" }]
     for i in 0..now { history.push(corvi_flow.FlowEvent { at: "2026-11-20T1$i:20:00Z", by: "agent", event: "done", step: STEPS[i].id, to: STEPS[i + 1].id, note: if i == 0 { "The plan is in PLAN.md." } else { "" } }) }
+    // One of them has checks that Corvi runs, and they failed.
+    let is_failed = STEPS[now].id == "commit-pr-checks"
+    if is_failed {
+        steps[now].label = "Run the checks"
+        steps[now].script = "run-the-checks"
+        steps[now].instructions = "What the pull request is checked with."
+        history.push(corvi_flow.FlowEvent { at: "2026-11-20T14:30:00Z", by: "corvi", event: "run", step: STEPS[now].id })
+        history.push(corvi_flow.FlowEvent { at: "2026-11-20T14:36:00Z", by: "corvi", event: "failed", step: STEPS[now].id, note: "it ended with exit code 1" })
+    }
     corvi_flow.Flow {
-        label: "Feature", start: "plan", steps: move steps, edges: move edges, current: STEPS[now].id, status: "running", active: true, history: move history, template: "workspace:feature"
+        label: "Feature", start: "plan", steps: move steps, edges: move edges, current: STEPS[now].id, status: if is_failed { "waiting" } else { "running" }, active: true, history: move history, template: "workspace:feature"
         instructions: "Commit your changes between steps."
     }
 }
 
-/// What a change can add to its workflow.
-fn sample_tools() -> Vec<corvi_api.FlowTool> {
-    let out: Vec<corvi_api.FlowTool> = []
+/// The workflow steps or the prompts that a change can make a step of.
+fn sample_tools(kind: str) -> Vec<corvi_flow.FlowTool> {
+    let out: Vec<corvi_flow.FlowTool> = []
     for one in CONFIGURATION {
-        if corvi_core.kind_of(one.path) != "step" { continue }
-        let (step, _) = corvi_flow.step_in(one.text)
+        if corvi_core.kind_of(one.path) != kind { continue }
         let id = corvi_core.identity_of(last_part(one.path))
-        out.push(corvi_api.FlowTool { key: "workspace:$id", id, label: step.label.clone(), kind: step.kind.clone(), halt: step.halt, phase: step.phase.clone(), outcomes: step.outcomes.clone(), instructions: step.instructions.clone() })
+        // One of the prompts has mistakes in it, and nothing offers that one.
+        if id == "half-written" || (kind == "prompt" && !corvi_flow.suits_step(kind, id, one.text)) { continue }
+        let label = corvi_text.json_text(corvi_text.front_of(one.text) ?? "{}", ["label"]) ?? id.clone()
+        let step = if kind == "prompt" { corvi_flow.FlowStep { id: "", label, prompt: id.clone(), instructions: corvi_text.body_of(one.text) } } else { corvi_flow.step_in(one.text).0.clone() }
+        out.push(corvi_flow.FlowTool { key: "workspace:$id", step: corvi_flow.FlowStep { id, ..step }, source: "workspace" })
     }
     out
 }
+
+/// What of the scripts of a change a step can run.
+fn sample_scripted(all: [corvi_api.Runnable]) -> Vec<corvi_flow.FlowTool> {
+    all.map { it =>
+        let id = last_part(it.key.replace(":", "/")).clone()
+        corvi_flow.FlowTool { key: it.key.clone(), step: corvi_flow.FlowStep { script: id.clone(), id, label: it.label.clone() }, source: it.source.clone() }
+    }
+}
+
+fn sample_actions() -> Vec<corvi_flow.FlowTool> { corvi_flow.action_steps().map { it => corvi_flow.FlowTool { key: it.id.clone(), step: it.clone() } } }
 
 const SAMPLE_PLAN: str = "# What this change is for
 
@@ -69,14 +95,14 @@ struct MadeChange { change: corvi_api.Change, step: u64, says: Vec<corvi_api.Sum
 
 priv const PR: str = "pr"
 
-priv fn made(id: str, title: str, branch: str, phase: Phase, created: str, more: MadeMore) -> MadeChange {
+priv fn made(id: str, title: str, branch: str, state: State, created: str, more: MadeMore) -> MadeChange {
     let checkouts: Vec<corvi_api.CheckoutSpec> = []
     for one in more.repositories { checkouts.push(corvi_api.CheckoutSpec { path: "/repositories/$one" }) }
     let says: Vec<corvi_api.SummaryFact> = []
     for (label, state) in more.says { says.push(corvi_api.SummaryFact { id: "fact-${says.len()}", label: label.clone(), state: state.clone() }) }
     MadeChange {
         change: corvi_api.Change {
-            id: id.clone(), title: title.clone(), state: phase.name(), branch: "$id-$branch", workspace: more.workspace.clone(), project: more.project.clone(), created_at: created.clone()
+            id: id.clone(), title: title.clone(), state: if state is .Open { "" } else { state.name() }, branch: "$id-$branch", workspace: more.workspace.clone(), project: more.project.clone(), created_at: created.clone()
             completed_at: "", shell_profile: "", subagent_profile: "", checkouts: move checkouts, extensions: .None
         }
         step: more.step, says: move says, builds: more.builds.clone()
@@ -91,18 +117,18 @@ priv fn ended(move one: MadeChange, at: str) -> MadeChange {
 priv struct MadeMore { step: u64 = 0, repositories: Vec<str> = ["example-web"], workspace: str = "default", project: str = "", says: Vec<(str, str)> = [], builds: str = "" }
 
 fn sample_changes() -> Vec<MadeChange> {
-    let docs = made("docs-quick-start", "A quick start of one page", "", .Verification, "2026-11-23T08:15:00Z", MadeMore { step: 4, workspace: "open-source", says: [("agent idle", ""), ("1 pull request · checks green", "ok")] })
+    let docs = made("docs-quick-start", "A quick start of one page", "", .Open, "2026-11-23T08:15:00Z", MadeMore { step: 4, workspace: "open-source", says: [("agent idle", ""), ("1 pull request · checks green", "ok")] })
     docs.change.branch = "docs-quick-start"
     [
-        made("PROJ-140", "A visual check for the whole interface", "visual-check", .Ideation, "2026-11-20T10:30:00Z", MadeMore { repositories: [], project: "the-interface", says: [("agent waits for you", "warn"), ("no pull request", "")] })
-        made("PROJ-152", "Offer dark and light screenshots", "both-schemes", .Ideation, "2026-11-24T14:05:00Z", MadeMore { repositories: [], workspace: "open-source", says: [("no agent", ""), ("no pull request", "")] })
-        made("PROJ-131", "Screenshot every page", "screenshot-every-page", .Implementation, "2026-11-20T09:00:00Z", MadeMore {
+        made("PROJ-140", "A visual check for the whole interface", "visual-check", .Open, "2026-11-20T10:30:00Z", MadeMore { repositories: [], project: "the-interface", says: [("agent waits for you", "warn"), ("no pull request", "")] })
+        made("PROJ-152", "Offer dark and light screenshots", "both-schemes", .Open, "2026-11-24T14:05:00Z", MadeMore { repositories: [], workspace: "open-source", says: [("no agent", ""), ("no pull request", "")] })
+        made("PROJ-131", "Screenshot every page", "screenshot-every-page", .Open, "2026-11-20T09:00:00Z", MadeMore {
             step: 1, project: "the-interface", says: [("agent working", "ok"), ("1 pull request · checks green", "ok"), ("2 pipelines · 1 deploying", "pending")], builds: "pending"
         })
-        made("PROJ-128", "Retry the webhook when it times out", "webhook-retry", .Verification, "2026-11-18T16:42:00Z", MadeMore {
+        made("PROJ-128", "Retry the webhook when it times out", "webhook-retry", .Open, "2026-11-18T16:42:00Z", MadeMore {
             step: 2, repositories: ["example-api", "example-worker"], project: "reliable-deliveries", says: [("agent working", "ok"), ("1 pull request · checks running", "pending"), ("2 pipelines", "ok")], builds: "ok"
         })
-        made("PROJ-119", "Show the build that is live", "live-build", .Blocked, "2026-11-12T11:20:00Z", MadeMore {
+        made("PROJ-119", "Show the build that is live", "live-build", .Open, "2026-11-12T11:20:00Z", MadeMore {
             step: 3, says: [("agent waits for you", "warn"), ("1 pull request · checks failed", "error"), ("1 pipeline · failed", "error")], builds: "error"
         })
         docs
@@ -119,13 +145,16 @@ fn sample_window(id: str, label: str, icon: str, state: str, waits: bool, active
     }
 }
 
+/// The terminal of the checks that failed.
+const FAILED_IN: str = "w7"
+
 /// The terminals, by the change they are of.
 fn sample_windows() -> Map<str, Vec<corvi_api.Window>> {
     let out: Map<str, Vec<corvi_api.Window>> = Map.new()
     out.insert("PROJ-140", [sample_window("w1", "claude", "agent", "", true, true)])
     out.insert("PROJ-131", [sample_window("w2", "claude", "agent", "ok", false, true), sample_window("w3", "tests", "shell", "", false, false)])
     out.insert("PROJ-128", [sample_window("w4", "pi", "agent", "ok", false, true)])
-    out.insert("PROJ-119", [sample_window("w5", "claude", "agent", "", true, true)])
+    out.insert("PROJ-119", [sample_window("w5", "claude", "agent", "", true, true), sample_window(FAILED_IN, "Run the checks", "shell", "", false, false)])
     out.insert("docs-quick-start", [sample_window("w6", "claude", "agent", "", false, true)])
     out
 }
@@ -216,7 +245,7 @@ fn sample_events() -> Vec<corvi_api.LoggedEvent> {
         ("14:32:10", "workflow.step", "Agent review started", "Retry the webhook when it times out", "PROJ-128")
         ("14:21:48", "question.asked", "1 question asked", "Source", "PROJ-119")
         ("13:58:03", "workflow.step", "Implement finished: 214 tests pass", "", "PROJ-128")
-        ("13:40:31", "change.phase", "Show the build that is live is blocked", "", "PROJ-119")
+        ("13:40:31", "change.started", "Show the build that is live began", "", "PROJ-119")
         ("11:12:09", "question.asked", "1 question asked", "Scope", "PROJ-140")
         ("10:47:55", "workflow.step", "Plan finished", "", "PROJ-131")
         ("10:30:00", "change.created", "A visual check for the whole interface was created", "", "PROJ-140")

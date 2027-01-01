@@ -15,18 +15,33 @@ fn offered_templates(known: corvi_configuration.Known) -> Vec<u64> {
 }
 
 fn offered_steps(known: corvi_configuration.Known) -> Vec<u64> {
-    corvi_configuration.most_specific(known.files, { at => is_step(known, at) }).filter({ at => !known.said[at].is_off })
+    corvi_configuration.most_specific(known.files, { at => is_step(known, at) }).filter({ at => !known.said[at].is_off && known.is_usable(at) })
 }
 
-fn step_in(known: corvi_configuration.Known, at: u64) -> corvi_flow.FlowStep {
-    let (step, _) = corvi_flow.step_in(known.files[at].text)
-    step
+/// The prompts or the scripts that a step can be made of.
+fn offered_for_steps(known: corvi_configuration.Known, kind: corvi_configuration.Kind) -> Vec<u64> {
+    corvi_configuration.most_specific(known.files, { at => known.files[at].kind == kind && known.counts(at) }).filter({ at =>
+        !known.said[at].is_off && corvi_flow.suits_step(kind.word(), known.files[at].id, known.files[at].text)
+    })
 }
 
-/// How a change names a step file: by the shortest name that finds it alone. Its id when none does.
-fn name_of_step(known: corvi_configuration.Known, at: u64) -> str {
+/// How a change names a file that a step is made of: by the shortest name that finds it alone. Its id when none does.
+fn name_in(known: corvi_configuration.Known, at: u64) -> str {
     let file = known.files[at]
-    corvi_flow.shortest_name(file.id, file.key(), { name => corvi_configuration.match_in(known.files, name, .None, { it => is_step(known, it) }) == .One { at } }) ?? file.id.clone()
+    corvi_flow.shortest_name(file.id, file.key(), { name => corvi_configuration.match_in(known.files, name, .None, { it => known.files[it].kind == file.kind && known.counts(it) }) == .One { at } }) ?? file.id.clone()
+}
+
+/// The step that a file is added as: a workflow step, which remembers its file so that a template made of the workflow can
+/// point there, or one of a prompt or a script alone.
+fn step_of_file(known: corvi_configuration.Known, at: u64) -> corvi_flow.FlowStep {
+    let file = known.files[at]
+    let name = name_in(known, at)
+    if file.kind == .Step { return corvi_flow.FlowStep { id: file.id.clone(), step: if corvi_flow.can_name_file(name) { name.clone() } else { "" }, ..known.step(at) } }
+    let is_prompt = file.kind == .Prompt
+    corvi_flow.FlowStep {
+        id: file.id.clone(), label: known.said[at].label.clone(), prompt: if is_prompt { name.clone() } else { "" }, script: if is_prompt { "" } else { name.clone() }
+        instructions: if is_prompt { corvi_text.body_of(file.text) } else { "" }
+    }
 }
 
 fn ids_of(known: corvi_configuration.Known, all: [u64]) -> str {
@@ -47,25 +62,27 @@ fn summary(known: corvi_configuration.Known, at: u64) -> corvi_api.FlowTemplate 
     corvi_api.FlowTemplate { key: file.key(), id: file.id.clone(), label: known.said[at].label.clone(), source: file.source.word(), source_label: file.origin_name() }
 }
 
-fn library_in(known: corvi_configuration.Known, workspace: str) -> corvi_api.FlowLibrary {
-    let steps: Vec<corvi_api.FlowTool> = []
-    for at in offered_steps(known) {
-        let step = step_in(known, at)
-        let it = summary(known, at)
-        steps.push(corvi_api.FlowTool {
-            key: it.key, id: it.id, name: name_of_step(known, at), label: it.label, kind: step.kind, halt: step.halt, phase: step.phase, outcomes: step.outcomes, instructions: step.instructions
-            source: it.source, source_label: it.source_label
-        })
-    }
+/// A file as what it is added as.
+fn tool_of(known: corvi_configuration.Known, at: u64) -> corvi_flow.FlowTool {
+    let file = known.files[at]
+    corvi_flow.FlowTool { key: file.key(), name: name_in(known, at), step: step_of_file(known, at), source: file.source.word(), source_label: file.origin_name() }
+}
+
+fn library_in(known: corvi_configuration.Known, workspace: str) -> corvi_flow.FlowLibrary {
     let nameable: Vec<str> = []
     for at in 0..known.files.len() { if known.files[at].kind == .Workflow && known.counts(at) { nameable.push(known.files[at].key()) } }
-    corvi_api.FlowLibrary { templates: offered_templates(known).map { it => summary(known, it) }, steps, nameable, workspace: workspace.clone() }
+    corvi_flow.FlowLibrary {
+        templates: offered_templates(known).map { it => summary(known, it) }, steps: offered_steps(known).map { at => tool_of(known, at) }, actions: corvi_flow.action_steps().map { it => corvi_flow.FlowTool { key: it.id.clone(), name: it.id.clone(), step: it.clone() } }, prompts: offered_for_steps(known, .Prompt).map { at => tool_of(known, at) }
+        scripts: offered_for_steps(known, .Script).map { at => tool_of(known, at) }, nameable, workspace: workspace.clone()
+    }
 }
 
 fn workspace_of(change: corvi_changes.Change) -> corvi_settings.Workspace needs { corvi_settings.Settings } { corvi_settings.Settings.now().workspace(change.workspace).clone() }
 
 /// What a change can attach, and the steps that it can add.
-pub fn library(change: corvi_changes.Change) -> corvi_api.FlowLibrary needs { corvi_changes.Projects, corvi_settings.Settings, std.sys.Fs } { library_in(library_of(change), workspace_of(change).id) }
+pub fn library(change: corvi_changes.Change) -> corvi_flow.FlowLibrary needs { corvi_changes.Projects, corvi_settings.Settings, std.sys.Fs } {
+    library_in(library_of(change), workspace_of(change).id)
+}
 
 /// What a new change of a workspace, and maybe of a project in it, can start with. Its checkouts are not there yet, so they
 /// add nothing.
@@ -107,10 +124,35 @@ fn find_template(known: corvi_configuration.Known, name: str) -> u64 fails { cor
     }
 }
 
+/// The step that a name adds: a workflow step, or else an action, a prompt or a script.
+fn step_named(known: corvi_configuration.Known, name: str) -> corvi_flow.FlowStep fails { corvi_base.Refusal } {
+    let refusal = match (try find_step(known, name)) {
+        .Ok(at) => return step_of_file(known, at)
+        .Err(refusal) => refusal
+    }
+    if corvi_configuration.match_in(known.files, name, .None, { at => is_step(known, at) }) != .None { fail refusal }
+    for step in corvi_flow.action_steps() { if step.action == name { return step.clone() } }
+    for kind in [corvi_configuration.Kind.Prompt, .Script] {
+        let offered = offered_for_steps(known, kind)
+        match corvi_configuration.match_in(known.files, name, .None, { at => offered.contains(at) }) {
+            .One { at } => return step_of_file(known, at)
+            .Several { all } => fail corvi_base.wrong("\"$name\" names several ${kind.label()} files: ${keys_of(known, all)}")
+            .None => {}
+        }
+    }
+    let told: Vec<str> = []
+    for (what, ids) in [
+        ("workflow steps", ids_of(known, offered_steps(known))), ("actions", std.text.join(corvi_flow.action_steps().map { it => it.id.clone() }, ", "))
+        ("prompts", ids_of(known, offered_for_steps(known, .Prompt))), ("scripts", ids_of(known, offered_for_steps(known, .Script)))
+    ] { if !ids.is_empty() { told.push("$what: $ids") } }
+    fail corvi_base.wrong("nothing to add is called \"$name\" (${std.text.join(told, "; ")})")
+}
+
 fn find_step(known: corvi_configuration.Known, name: str) -> u64 fails { corvi_base.Refusal } {
     match corvi_configuration.match_in(known.files, name, .None, { at => is_step(known, at) }) {
         .One { at } => {
             if known.said[at].is_off { fail corvi_base.wrong("workflow step \"${known.said[at].label}\" is turned off") }
+            if !known.is_usable(at) { fail corvi_base.wrong("workflow step \"$name\" cannot be used: ${std.text.join(known.said[at].problems, "; ")}") }
             at
         }
         .Several { all } => fail corvi_base.wrong("\"$name\" names several workflow steps: ${keys_of(known, all)}")

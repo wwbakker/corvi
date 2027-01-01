@@ -12,12 +12,13 @@ pub shareable service Changes {
     /// revision that was read before.
     fn edit(id: str, expected: Option<u64>, change: |Change| -> Result<std.json.Value, corvi_base.Refusal>) -> Change fails { corvi_base.Refusal };
     /// Ends a change, which goes to the archive, or takes it back from there.
-    fn move_to(id: str, phase: Phase, expected: u64) -> Change fails { corvi_base.Refusal };
+    fn move_to(id: str, state: State, expected: u64) -> Change fails { corvi_base.Refusal };
     /// Changes a file beside the record, such as the plan. `change` gets the text it has, `""` for no file.
     fn edit_file(id: str, name: str, change: |str| -> Result<str, corvi_base.Refusal>) fails { corvi_base.Refusal };
     /// Takes something for oneself, by name; false when somebody has it.
     fn begin(name: str) -> bool;
     fn done_with(name: str);
+    fn is_taken(name: str) -> bool;
     /// Whether this was not done for so long; who hears so does it now.
     fn is_due(name: str, every_ms: u64) -> bool;
     /// What was found out before, by name, until the server stops; `""` for nothing.
@@ -101,9 +102,15 @@ pub fn wait_for(name: str) needs { Changes, std.sys.Clock } { while !Changes.beg
 /// What is taken by whoever works on the checkouts of a change. Two at once would fight over git's locks.
 fn checkouts_of(change: Change) -> str { "checkouts:${change.id}" }
 
+fn ending_of(change: Change) -> str { "ending:${change.id}" }
+
+/// Whether the change is being completed, cancelled or reopened. Its checkouts are not all there then, though its record can
+/// say that it is open.
+pub fn is_between(change: Change) -> bool needs { Changes } { Changes.is_taken(ending_of(change)) }
+
 /// What is taken by completing, cancelling or reopening.
 fn begin_ending(change: Change) -> str needs { Changes } fails { corvi_base.Refusal } {
-    let name = "ending:${change.id}"
+    let name = ending_of(change)
     if !Changes.begin(name) { fail corvi_base.conflict("change ${change.id} already has an operation in progress") }
     name
 }
@@ -215,15 +222,14 @@ pub layer OnDisk(books: Books): Changes needs { corvi_settings.Settings, std.sys
         }
     }
 
-    fn move_to(id: str, phase: Phase, expected: u64) -> Change fails { corvi_base.Refusal } {
+    fn move_to(id: str, state: State, expected: u64) -> Change fails { corvi_base.Refusal } {
         books.writing.with_mutex { mut count =>
             count += 1
             let before = known(id, .Some(expected))?
-            let record = with_text(before.record, "state", phase.name())
+            let record = with_text(before.record, "state", state.word())
             let to = before.folder.clone()
-            if phase.is_finished() {
+            if state != .Open {
                 record = with_text(record, "completedAt", corvi_base.now_text())
-                if phase == .Cancelled { record = with_text(record, "cancelledFrom", before.phase.name()) }
                 // Written before it moves: a change that stands in the archive is finished.
                 let ended = write_record(before.folder, record, before.revision)?
                 for (root, archive) in roots() { if ended.folder == "$root/$id" { to = move_folder(ended, archive)? } }
@@ -231,7 +237,7 @@ pub layer OnDisk(books: Books): Changes needs { corvi_settings.Settings, std.sys
                 return ended
             }
             for (root, archive) in roots() { if before.folder == "$archive/$id" { to = move_folder(before, root)? } }
-            write_record(to, corvi_base.without_field(corvi_base.without_field(record, "completedAt"), "cancelledFrom"), before.revision)?
+            write_record(to, corvi_base.without_field(record, "completedAt"), before.revision)?
         }
     }
 
@@ -258,6 +264,8 @@ pub layer OnDisk(books: Books): Changes needs { corvi_settings.Settings, std.sys
             true
         }
     }
+
+    fn is_taken(name: str) -> bool { books.held.with_mutex { mut held => held.busy.contains(name) } }
 
     fn is_due(name: str, every_ms: u64) -> bool {
         let now = corvi_web.now_ms()

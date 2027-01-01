@@ -153,7 +153,7 @@ test("a check finds what is new, and tells it to every page once", async () => {
   await stream.next(({ event }) => event === "update");
   expect(await status()).toEqual(checked);
   await api.post("/api/app/update/check");
-  await api.post("/api/changes", { id: "AFTER", state: "Ideation" });
+  await api.post("/api/changes", { id: "AFTER" });
   await stream.next(({ event }) => event === "changes");
   expect(stream.received.filter(({ event }) => event === "update")).toHaveLength(1);
 });

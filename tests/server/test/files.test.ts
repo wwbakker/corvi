@@ -300,7 +300,7 @@ test("files go between the places of one change, and to no other", async () => {
   expect((await move(checkout, "from-change", "from-alpha", { toRoot: other })).status).toBe(200);
   expect(existsSync(inCheckout("from-change"))).toBe(false);
   expect(await readFile(inChange("beta", "from-alpha", "a.txt"), "utf8")).toBe("shared");
-  expect((await api.post("/api/changes", { id: "FILES-2", state: "Ideation" })).status).toBe(201);
+  expect((await api.post("/api/changes", { id: "FILES-2" })).status).toBe(201);
   for (const toRoot of [{ _tag: "change", change: "FILES-2" }, workspace, project, builtin])
     for (const act of [move, copy]) expect((await act(folder, "share", "x", { toRoot })).status).toBe(400);
 });

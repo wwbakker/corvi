@@ -126,7 +126,7 @@ priv fn Sample.read(s: Sample, q: Query) -> Option<str> {
         }
         "workflow-pointers" => {
             let out: Map<str, corvi_api.FlowPointer> = Map.new()
-            for (id, flow) in s.flows.entries() { out.insert(id.clone(), corvi_api.FlowPointer { step: flow.current.clone(), label: flow.name_of(flow.current), status: flow.status.clone() }) }
+            for (id, flow) in s.flows.entries() { out.insert(id.clone(), corvi_api.FlowPointer { step: flow.current.clone(), label: flow.name_of(flow.current), status: flow.status.clone(), color: if flow.place(flow.current) is .Some(at) { flow.steps[at].color.clone() } else { "" } }) }
             .Some(std.json.encode(out))
         }
         "questions" => .Some(std.json.encode(s.questions))
@@ -179,7 +179,8 @@ priv fn Sample.read(s: Sample, q: Query) -> Option<str> {
 priv fn Sample.flow_answer(s: Sample, change: str) -> str {
     let flow: Option<corvi_flow.Flow> = .None
     if s.flows.get_view(change) is .Some(found) { flow = .Some(found.to_owned()) }
-    std.json.encode(corvi_flow.FlowAnswer { workflow: move flow, revision: "1", problems: [] })
+    let run_window = if flow is .Some(it) && it.has_failed() { FAILED_IN } else { "" }
+    std.json.encode(corvi_flow.FlowAnswer { workflow: move flow, revision: "1", problems: [], run_window })
 }
 
 priv fn Sample.read_change(s: Sample, q: Query) -> Option<str> {
@@ -194,7 +195,7 @@ priv fn Sample.read_change(s: Sample, q: Query) -> Option<str> {
         }
         "summary" => .Some(std.json.encode(corvi_api.ChangeSummary { facts: one.says.clone(), state: one.builds.clone() }))
         "workflow" => if q.part(3) == "library" {
-            .Some(std.json.encode(corvi_api.FlowLibrary { templates: [corvi_api.FlowTemplate { key: "workspace:feature", label: "Feature" }], steps: sample_tools(), nameable: ["workspace:feature"], workspace: one.change.workspace.clone() }))
+            .Some(std.json.encode(corvi_flow.FlowLibrary { templates: [corvi_api.FlowTemplate { key: "workspace:feature", label: "Feature" }], steps: sample_tools("step"), actions: sample_actions(), prompts: sample_tools("prompt"), scripts: sample_scripted(sample_scripts()), nameable: ["workspace:feature"], workspace: one.change.workspace.clone() }))
         } else { .Some(s.flow_answer(id)) }
         "checkouts" => {
             let all: Vec<corvi_api.CheckoutFacts> = []
@@ -323,7 +324,6 @@ priv fn Sample.change(mut s: Sample, method: str, q: Query, body: str) -> Option
             let at = s.place(q.part(1)) ?? return .None
             match q.under(2) {
                 "" => if method == "PATCH" && (try std.json.decode<corvi_api.ChangePatch>(body)) is .Ok(it) {
-                    if it.state is .Some(state) { s.made[at].change.state = state.clone() }
                     if it.title is .Some(title) { s.made[at].change.title = title.clone() }
                     s.list_changes()
                     .Some("{}")
@@ -423,7 +423,7 @@ priv fn Sample.make_change(mut s: Sample, body: str) -> Option<str> {
     }
     let links: Option<corvi_api.ChangeLinks> = if it.extensions is .Some(said) { (try std.json.decode<corvi_api.ChangeLinks>(said.encode())).ok() } else { .None }
     let change = corvi_api.Change {
-        id: id.clone(), title: it.title.clone(), state: it.state.clone(), branch, workspace: it.workspace.clone(), project: it.project.clone()
+        id: id.clone(), title: it.title.clone(), branch, workspace: it.workspace.clone(), project: it.project.clone()
         created_at: SAMPLE_NOW, completed_at: "", shell_profile: it.user_harness.clone(), subagent_profile: it.subagent_harness.clone(), checkouts: it.checkouts.clone(), extensions: links
     }
     for file in files_of(change, it.plan) { s.files.push(file.clone()) }
@@ -575,13 +575,14 @@ priv fn Sample.take_answers(mut s: Sample, change: str, body: str) -> Option<str
     .None
 }
 
-/// Move the workflow of a change, and its phase with it.
+/// Move the workflow of a change.
 priv fn Sample.operate(mut s: Sample, at: u64, body: str) -> Option<str> {
     let operation = ((try std.json.decode<corvi_api.FlowRequest>(body)).ok() ?? return .None).operation
     let id = s.made[at].change.id.clone()
     let flow = s.flows.get(id) ?? return .None
     match operation.op {
         "active" => flow.active = operation.on ?? true
+        "proceed" => flow.status = "running"
         "jump" => flow.current = operation.step.clone()
         "done" => {
             let to = ""
@@ -591,7 +592,6 @@ priv fn Sample.operate(mut s: Sample, at: u64, body: str) -> Option<str> {
         "halt" => { if flow.place(operation.step) is .Some(step) { flow.steps[step].halt = operation.on ?? false } }
         _ => return .None
     }
-    if flow.place(flow.current) is .Some(step) && operation.op != "active" && !flow.steps[step].phase.is_empty() { s.made[at].change.state = flow.steps[step].phase.clone() }
     s.flows.insert(id.clone(), move flow)
     s.list_changes()
     .Some(s.flow_answer(id))

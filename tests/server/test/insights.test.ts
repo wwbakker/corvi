@@ -472,7 +472,7 @@ current: review
 `;
 
 test("each time that a change was at a step is recorded once it left, with what waited for the user", async () => {
-  expect((await api.post("/api/changes", { id: "STEPS", state: "Ideation" })).status).toBe(201);
+  expect((await api.post("/api/changes", { id: "STEPS" })).status).toBe(201);
   await corvi.write("changes/STEPS/workflow.yaml", REVIEWED);
   const question = {
     question: "Go on?",

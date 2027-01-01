@@ -74,9 +74,9 @@ test "going somewhere closes what was open over the page" {
 test "a menu opens, closes, and gives way to another" {
     let m = after([.Toggle(.IdeaWorkspace)])
     assert m.menu_open() == .Some(.IdeaWorkspace)
-    m.update(.Toggle(.Phase))
-    assert m.menu_open() == .Some(.Phase)
-    m.update(.Toggle(.Phase))
+    m.update(.Toggle(.IdeaHarness))
+    assert m.menu_open() == .Some(.IdeaHarness)
+    m.update(.Toggle(.IdeaHarness))
     assert m.hung is .None
 }
 
@@ -120,10 +120,9 @@ test "a new change is in no project while there is none" {
     assert m.screen == .NewIdea && m.idea_workspace() == m.workspace_ids[0] && m.idea_project().is_empty()
 }
 
-test "a step picked on a change brings its phase along" {
-    let m = after([.Go(.Change { at: 2, view: .Plan }), .Pick { choice: .Step, option: 4 }])
+test "a step is picked on a change" {
+    let m = after([.Go(.Change { at: 2, view: .Plan }), .Pick { choice: .Step, option: 5 }])
     assert m.changes[2].step_name == "Human review"
-    assert m.changes[2].phase == .Verification
 }
 
 test "a change brings its own terminal to the front" {
@@ -154,7 +153,7 @@ test "an idea is named by its plan's heading, and opens" {
     assert m.screen == .Change { at: last, view: .Plan }
     assert m.changes[last].title == "Faster, please"
     assert m.changes[last].id == "faster-please"
-    assert m.changes[last].phase == .Ideation
+    assert m.changes[last].state == .Open
     assert m.changes[last].plan == "Hello\n# Faster, please"
     assert m.idea_plan().is_empty()
 }

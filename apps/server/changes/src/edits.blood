@@ -104,18 +104,13 @@ pub fn create(sent: corvi_api.NewChange, checkouts: [std.json.Value]) -> Change
     needs { Changes, Projects, corvi_base.Commands, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock } fails { corvi_base.Refusal } {
     let title = sent.title.trim().clone()
     let names = names_in(sent, title)?
-    let state = sent.state.trim()
-    let phase = if state.is_empty() { Phase.Implementation } else { phase_named(state) ?? fail corvi_base.wrong("no state \"$state\"") }
-    if phase != .Ideation && phase != .Implementation { fail corvi_base.wrong("a change is created as Ideation or Implementation, not $state") }
     let checkouts = read_checkouts(checkouts)?
-    if phase != .Ideation && checkouts.is_empty() { fail corvi_base.wrong("select at least one repository") }
     let workspace = sent.workspace.trim().clone()
     let project = sent.project.trim().clone()
     if !project.is_empty() {
         // Whatever is wrong with the project, it is the request that names it.
         if (try Projects.check(corvi_settings.Settings.now().workspace(workspace).id, project)) is .Err(refusal) { fail corvi_base.wrong(refusal.message()) }
     }
-    let now = corvi_base.now_text()
     let record = corvi_base.object_of([("id", corvi_base.text_value(names.id)), ("branch", corvi_base.text_value(names.branch))])
     record = with_checkouts(record, checkouts)
     if sent.extensions is .Some(it) {
@@ -127,9 +122,7 @@ pub fn create(sent: corvi_api.NewChange, checkouts: [std.json.Value]) -> Change
     record = with_text(record, "title", title)
     if !title.is_empty() { record = corvi_base.with_field(record, "titleEdited", corvi_base.flag_value(true)) }
     record = with_text(with_text(record, "userHarnessProfile", sent.user_harness.trim()), "subagentHarnessProfile", sent.subagent_harness.trim())
-    record = with_text(record, "state", phase.name())
-    record = with_text(record, "createdAt", now)
-    if phase != .Ideation { record = with_text(record, "startedAt", now) }
+    record = with_text(record, "createdAt", corvi_base.now_text())
     let change = create_named(record, names, checkouts)?
     tell(change, "change.created", "${change.name()} was created")
     change
@@ -141,27 +134,33 @@ fn tell(change: Change, kind: str, title: str, detail: str = "") needs { corvi_e
     corvi_event_log.EventLog.record(corvi_event_log.Happening { kind: kind.clone(), title: title.clone(), detail: detail.clone(), change: change.id.clone(), workspace })
 }
 
-/// What an edit did.
-pub struct Edited {
-    change: Change
-    /// It left the ideas for the first time, so its work begins.
-    has_started: bool
+pub fn must_be_open(change: Change) fails { corvi_base.Refusal } {
+    if change.is_finished() { fail corvi_base.conflict("${change.id} is ${std.text.ascii_lower_str(change.state.name())}: its work is over") }
 }
 
-/// Applies what a client sent to the change that it saw: a phase, a title, a project or the profiles of its agents. `body`
+/// Writes down that the work on a change begins. None when it began before: that happens once.
+pub fn begin_work(id: str) -> Option<Change>
+    needs { Changes, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock } fails { corvi_base.Refusal } {
+    let is_begun = false
+    let done = try Changes.edit(id, .None, { it =>
+        if (try must_be_open(it)) is .Err(refusal) { return .Err(refusal) }
+        is_begun = !it.started_at.is_empty()
+        // Nothing is written then.
+        if is_begun { return .Err(corvi_base.conflict("its work began before")) }
+        .Ok(with_text(it.record, "startedAt", corvi_base.now_text()))
+    })
+    if is_begun { return .None }
+    let change = done?
+    tell(change, "change.started", "Work on ${change.name()} began")
+    .Some(change)
+}
+
+/// Applies what a client sent to the change that it saw: a title, a project or the profiles of its agents. `body`
 /// is what `sent` was read from.
-pub fn edit(seen: Change, sent: corvi_api.ChangePatch, body: std.json.Value) -> Edited
-    needs { Changes, Projects, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock } fails { corvi_base.Refusal } {
+pub fn edit(seen: Change, sent: corvi_api.ChangePatch, body: std.json.Value) -> Change
+    needs { Changes, Projects, corvi_settings.Settings } fails { corvi_base.Refusal } {
     let record = seen.record.clone()
     let is_edited = false
-    let phase = seen.phase
-    if sent.state is .Some(state) { phase = phase_named(state) ?? fail corvi_base.wrong("unknown state: $state") }
-    if phase != seen.phase {
-        if phase.is_finished() { fail corvi_base.conflict("${phase.name()} is what completing or cancelling a change sets") }
-        if seen.is_finished() { fail corvi_base.conflict("a change cannot move from ${seen.phase.name()} to ${phase.name()}") }
-        record = with_text(record, "state", phase.name())
-        is_edited = true
-    }
     if sent.title is .Some(title) {
         let title = title.trim()
         record = with_text(record, "title", title)
@@ -177,13 +176,8 @@ pub fn edit(seen: Change, sent: corvi_api.ChangePatch, body: std.json.Value) -> 
         record = with_text(record, key, value)
         is_edited = true
     }
-    if !is_edited { return Edited { change: seen.clone(), has_started: false } }
-    let leaves_ideas = seen.phase == .Ideation && phase != .Ideation
-    let has_started = leaves_ideas && seen.started_at.is_empty()
-    if seen.started_at.is_empty() && !seen.is_finished() && (seen.phase != .Ideation || phase != .Ideation) { record = with_text(record, "startedAt", corvi_base.now_text()) }
-    let change = Changes.edit(seen.id, .Some(seen.revision), { _ => .Ok(record.clone()) })?
-    if phase != seen.phase { tell(change, "change.phase", "Moved from ${seen.phase.name()} to ${phase.name()}") }
-    Edited { change, has_started }
+    if !is_edited { return seen.clone() }
+    Changes.edit(seen.id, .Some(seen.revision), { _ => .Ok(record.clone()) })?
 }
 
 /// Tells the event log which project a change is in.

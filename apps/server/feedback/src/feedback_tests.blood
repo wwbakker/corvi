@@ -314,9 +314,9 @@ test "what an entry waits for is finished, still to be done, or stuck, and never
                 std.test.assert_eq(status, waits(id)?, [told.clone()])
             }
 
-            put_change(root, "SHOP-1", "Implementation")?
+            put_change(root, "SHOP-1", "")?
             std.test.assert_eq("a change", sent_edit("alpha", id, "{\"waitsFor\":[\"SHOP-1\"]}", .None)?.waits(), [corvi_api.FeedbackWait { id: "SHOP-1", title: "About SHOP-1", state: WAITING, why: "is not completed", kind: "change" }])
-            for (state, told) in [("Completed", "finished: is completed"), ("Cancelled", "stuck: was cancelled"), ("Verification", "waiting: is not completed"), ("Nonsense", "stuck: cannot be read")] {
+            for (state, told) in [("Completed", "finished: is completed"), ("Cancelled", "stuck: was cancelled"), ("", "waiting: is not completed"), ("Nonsense", "stuck: cannot be read")] {
                 put_change(root, "SHOP-1", state)?
                 std.test.assert_eq(state, waits(id)?, [told.clone()])
             }
@@ -326,7 +326,7 @@ test "what an entry waits for is finished, still to be done, or stuck, and never
             // An entry that became a change is as far as that is.
             let _ = sent_edit("alpha", id, "{\"waitsFor\":[\"SHOP-1\",\"$other\"]}", .None)?
             let _ = Entries.edit("alpha", other, { it => .Ok(with_text(corvi_base.with_field(it.record, "status", corvi_base.text_value(DONE)), "convertedTo", "SHOP-2")) })?
-            for (state, told) in [("Verification", "waiting: became the change SHOP-2, which is not completed"), ("Completed", "finished: became the change SHOP-2, which is completed"), ("Cancelled", "stuck: became the change SHOP-2, which was cancelled")] {
+            for (state, told) in [("", "waiting: became the change SHOP-2, which is not completed"), ("Completed", "finished: became the change SHOP-2, which is completed"), ("Cancelled", "stuck: became the change SHOP-2, which was cancelled")] {
                 put_change(root, "SHOP-2", state)?
                 std.test.assert_eq(state, waits(id)?[1], told)
             }

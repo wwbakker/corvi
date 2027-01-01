@@ -256,3 +256,105 @@ test "homes that are somewhere else by a link stay there, and are told" {
         assert reports.len() == 1 && reports[0].detail.starts_with("$state/sandboxes led to $disk, which is still there.")
     }
 }
+
+test "the record of a change says nothing of phases, and still that it ended" {
+    for (was, now) in [
+        ("{'id':'A','state':'Verification','startedAt':'t'}", "{'id':'A','startedAt':'t'}"), ("{'id':'A'}", "{'id':'A'}")
+        ("{'id':'A','state':'Cancelled','cancelledFrom':'Ideation'}", "{'id':'A','state':'Cancelled'}"), ("{'id':'A','state':'Completed'}", "{'id':'A','state':'Completed'}")
+        ("{'id':'A','completedAt':'t'}", "{'id':'A','completedAt':'t','state':'Completed'}"), ("{'state':'Ideation','formatVersion':4}", "{'state':'Ideation','formatVersion':4}")
+    ] {
+        let once = record_without_phase(json(was))
+        std.test.assert_eq(was, once.encode(), quoted(now))
+        std.test.assert_eq("again", record_without_phase(once), once)
+    }
+}
+
+/// Whether a step, as JSON, had the phase with which the ticket moved.
+fn began(step: str) -> bool { phase_of(step, [], .None) == IMPLEMENTATION }
+
+test "a workflow moves the ticket before the step that did so by its phase, and the rest of it stays" {
+    let text = "label: Own # mine\nstart: a\nsteps:\n  # first\n  - id: a\n    label: A\n    phase: Ideation\n    instructions: |-\n      phase: Implementation\n  - id: b\n    phase: Implementation # now\n    label: B\n  - { id: c, step: review }\nedges:\n  - { from: a, to: b } # on\n  - { from: c, to: b, outcome: again }\n"
+    let plain = "label: Own # mine\nstart: a\nsteps:\n  # first\n  - id: a\n    label: A\n    instructions: |-\n      phase: Implementation\n    color: teal\n  - id: b\n    label: B\n    color: blue\n  - { id: c, step: review }\nedges:\n  - { from: a, to: b } # on\n  - { from: c, to: b, outcome: again }\n"
+    std.test.assert_eq("without tickets", workflow_without_phases(text, { _ => false }), .Some(plain))
+    let next = workflow_without_phases(text, { it => began(it) }) ?? ""
+    let read = corvi_flow.flow_in(next, "own")
+    std.test.assert_eq("reads", read.reasons, [])
+    std.test.assert_eq("steps", read.flow.steps.map { it => "${it.id} ${it.doer()} ${it.action}".trim().clone() }, ["a agent", "start-ticket action start-ticket", "b agent", "c agent"])
+    std.test.assert_eq("ways", read.flow.edges.map { it => "${it.from}-${it.outcome}->${it.to}" }, ["a-->start-ticket", "c-again->start-ticket", "start-ticket-ok->b", "start-ticket-failed->b"])
+    assert next.contains("label: Own # mine\nstart: a\n") && next.contains("  # first\n") && read.flow.check().errors.is_empty()
+    std.test.assert_eq("again", workflow_without_phases(next, { it => began(it) }), .Some(next.clone()))
+}
+
+test "a workflow that begins with that step starts with the ticket, and what is below goes down" {
+    let text = "start: b\nsteps:\n  - { id: b, label: B, phase: Implementation, position: { x: 20, y: 0 } }\n  - { id: start-ticket, label: C, position: { x: 0, y: 160 } }\nedges: []\n"
+    let read = corvi_flow.flow_in(workflow_without_phases(text, { it => began(it) }) ?? "", "own")
+    std.test.assert_eq("start", read.flow.start, "start-ticket-2")
+    std.test.assert_eq("places", read.flow.steps.map { it => "${it.id} ${it.position.x.to_i64()} ${it.position.y.to_i64()}" }, ["start-ticket-2 20 0", "b 20 140", "start-ticket 0 300"])
+}
+
+test "the ticket moves before the first step that did so, and a second time puts in nothing" {
+    let text = "start: a\nsteps:\n  - { id: a, label: A }\n  - { id: b, label: B, phase: Implementation }\n  - { id: c, label: C, phase: Implementation }\n  - { id: d, label: D, phase: Implementation }\nedges:\n  - { from: a, to: b }\n  - { from: a, to: d, outcome: small }\n  - { from: b, to: c }\n  - { from: c, to: b, outcome: again }\n"
+    let next = workflow_without_phases(text, { it => began(it) }) ?? ""
+    std.test.assert_eq("each way has one", items_in(next, "steps").map { it => word(it, "id") }, ["a", "start-ticket", "b", "c", "start-ticket-2", "d"])
+    // The server stopped before the file was written that a step names.
+    std.test.assert_eq("again", workflow_without_phases(next, { it => word(it, "id") == "b" }), .Some(next.clone()))
+}
+
+test "a workflow that only names the files of its steps moves the ticket where those did" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("corvi-named")?
+        defer temp.close_quiet()
+        let path = "${temp.path()}/own.workflow.yaml"
+        std.sys.write_text(path, "start: plan\nsteps:\n  - { id: plan, step: plan }\n  - { id: build, step: build }\nedges:\n  - { from: plan, to: build }\n")?
+        let file = corvi_configuration.ConfigFile { kind: .Step, id: "build", relative: "build.step.md", source: .Workspace, text: "---\nlabel: Build\nphase: Implementation\n---\n" }
+        let reports: Vec<Report> = []
+        rewrite_workflow(path, [file], .None, true, mut reports)
+        std.test.assert_eq("steps", items_in(std.text.from_utf8_lossy(std.sys.Fs.read(path)?), "steps").map { it => word(it, "id") }, ["plan", "start-ticket", "build"])
+        assert reports.is_empty()
+    }
+}
+
+test "the phase of a step is that of the file it names" {
+    let file = corvi_configuration.ConfigFile { kind: .Step, id: "build", relative: "build.step.md", source: .Workspace, text: "---\nlabel: Build\nphase: Implementation\n---\n" }
+    std.test.assert_eq("by its name", phase_of("{\"id\":\"a\",\"step\":\"build\"}", [file.clone()], .None), IMPLEMENTATION)
+    std.test.assert_eq("its own", phase_of("{\"id\":\"a\",\"step\":\"build\",\"label\":\"A\"}", [file.clone()], .None), "")
+    std.test.assert_eq("no such file", phase_of("{\"id\":\"a\",\"step\":\"other\"}", [file], .None), "")
+    assert loses_its_beginning(["", "Verification"]) && !loses_its_beginning(["Verification", IMPLEMENTATION]) && !loses_its_beginning(["Ideation"])
+}
+
+test "a file that cannot be written or is not all text is told, and holds up nothing" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("corvi-phases")?
+        defer temp.close_quiet()
+        let (locked, cut) = ("${temp.path()}/locked", "${temp.path()}/cut.step.md")
+        std.sys.Fs.make_dir_all(locked)?
+        let step = "---\nlabel: A\nphase: Ideation\n---\n"
+        std.sys.write_text("$locked/a.step.md", step)?
+        let bytes = std.bytes.of_str(step)
+        bytes.push(0xff)
+        std.sys.Fs.write(cut, bytes)?
+        set_mode("$locked/a.step.md", "444")
+        set_mode(locked, "555")
+        let is_superuser = (try std.sys.write_text("$locked/probe", "x")) is .Ok(_)
+        let reports: Vec<Report> = []
+        for path in ["$locked/a.step.md", cut.clone(), "${temp.path()}/gone.step.md"] { write_without_phases(path, { text => .Some(text.replace("phase: Ideation\n", "")) }, mut reports) }
+        set_mode(locked, "755")
+        std.test.assert_eq("as it was", std.sys.Fs.read(cut)?, bytes)
+        if is_superuser { return }
+        std.test.assert_eq("told", reports.map { it => it.detail.starts_with("$locked/a.step.md was left as it is: ") || it.detail.starts_with("$cut was left as it is: it is not all text.") }, [true, true])
+    }
+}
+
+test "a file that was offered in some phases is offered in every change, and in no project" {
+    for (kind, was, now) in [
+        (corvi_configuration.Kind.Prompt, "label: A # mine\nphases: [Ideation]\ntarget: new", "label: A # mine\ntarget: new\nusableIn:\n  - change"), (.Script, "label: A\nphases: []", "label: A")
+        (.Script, "label: A\nusableIn: [change, project]\nphases:\n  - Blocked", "label: A\nusableIn: [change, project]"), (.Subagent, "label: A\nphases: [ Implementation, Verification ]", "label: A")
+        (.Step, "label: A\nphase: Implementation\nhalt: true", "label: A\nhalt: true\ncolor: blue"), (.Step, "label: A\nphase: Verification", "label: A\ncolor: purple")
+        (.Step, "label: A\nphase: Blocked\ncolor: green", "label: A\ncolor: green"), (.Step, "label: A\nphase: Cancelled", "label: A"), (.Harness, "label: A\nphases: [x]", "label: A\nphases: [x]")
+    ] {
+        let file = corvi_configuration.ConfigFile { kind, id: "a", relative: "a", source: .Workspace, text: "---\n$was\n---\nphase: stays\n" }
+        let next = file_without_phases(file) ?? ""
+        std.test.assert_eq(was, next, "---\n$now\n---\nphase: stays\n")
+        std.test.assert_eq("again", file_without_phases(corvi_configuration.ConfigFile { text: next.clone(), ..file.clone() }), .Some(next.clone()))
+    }
+}

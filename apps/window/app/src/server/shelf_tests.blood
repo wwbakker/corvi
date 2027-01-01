@@ -12,7 +12,7 @@ fn lists() -> corvi_core.Server {
     let s = corvi_core.Server {}
     let out: Vec<corvi_core.Command> = []
     s.answered(.Workspaces, "", 200, "{\"workspaces\":[{\"id\":\"default\",\"name\":\"Default\"}]}", mut out)
-    s.answered(.Changes, "", 200, "[{\"id\":\"a\",\"title\":\"A\",\"state\":\"Implementation\",\"createdAt\":\"x\"},{\"id\":\"b\",\"title\":\"B\",\"state\":\"Ideation\",\"createdAt\":\"x\"}]", mut out)
+    s.answered(.Changes, "", 200, "[{\"id\":\"a\",\"title\":\"A\",\"createdAt\":\"x\"},{\"id\":\"b\",\"title\":\"B\",\"createdAt\":\"x\"}]", mut out)
     s.answered(.Terminals, "", 200, "{\"a\":[{\"id\":\"w1\",\"label\":\"one\",\"attention\":false,\"index\":0,\"detail\":\"\",\"icon\":\"terminal\",\"state\":\"idle\",\"busy\":false,\"agent\":false,\"working\":false,\"activity\":false,\"active\":true,\"panes\":[\"w1\"],\"activePane\":\"w1\"},{\"id\":\"w2\",\"label\":\"two\",\"attention\":false,\"index\":0,\"detail\":\"\",\"icon\":\"terminal\",\"state\":\"idle\",\"busy\":false,\"agent\":false,\"working\":false,\"activity\":false,\"active\":false,\"panes\":[\"w2\"],\"activePane\":\"w2\"}]}", mut out)
     s
 }

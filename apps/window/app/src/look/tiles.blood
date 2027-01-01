@@ -1,0 +1,70 @@
+/// Tiles to choose one of, in a dialog: what each is, as an icon with its name.
+namespace corvi_desktop
+
+/// What a tile shows. With the place that it is from it is a wide one, and its words are beside the icon.
+struct Tile { key: str, icon: Icon, name: str, place: Option<str> = Option.None, is_on: bool }
+
+/// What a list of them leaves around them, for the ring of the keyboard, which it would cut off at its edge.
+const TILES_EDGE: f32 = 4.0
+
+/// Its place in the window is `at`. A click picks it, Enter on it does `take`, and an arrow goes to another.
+fn tile(p: Palette, one: Tile, at: ui.Id, pick: Msg, take: Msg, to: |ui.KeyIn| -> Msg, mut v: ui.View<Msg>) {
+    let ground = if one.is_on { p.selection } else { p.raise }
+    let ink = if one.is_on { p.text } else { p.nav_muted }
+    let st = v.style(ui.Style {
+        bg: .Some(ground), hover_bg: .Some(if one.is_on { ground } else { p.hover }), border_w: 1.0, border: .Some(if one.is_on { p.accent } else { p.line }), radius: 8.0
+        pad: if one.place.is_some() { ui.Insets.xy(10.0, 0.0) } else { ui.Insets {} }
+        // The one that is chosen is seen as it is. A ring is for another that Tab goes to.
+        focus_for: if one.is_on { ui.NO_KEY } else { at }
+    })
+    let said = if one.is_on { ui.SELECTED } else { 0 }
+    if one.place is .Some(place) {
+        v.row(one.key, ui.Box { w: .Fill, h: .Fixed(46.0), gap: 9.0, align: .Center, style: st }) { mut v =>
+            v.on_click(pick.clone())
+            v.describe(said, if place.is_empty() { one.name.clone() } else { "${one.name}, $place" })
+            glyph(mut v, "icon", one.icon, 17.0, ink)
+            v.col("words", ui.Box { w: .Fill, gap: 1.0 }) { mut v =>
+                clipped(mut v, "name", one.name, 12.5, ui.FACE_REGULAR, p.text)
+                if !place.is_empty() { clipped(mut v, "place", place, 11.0, ui.FACE_REGULAR, p.muted) }
+            }
+        }
+    } else {
+        v.col(one.key, ui.Box { w: .Fill, h: .Fixed(52.0), gap: 3.0, align: .Center, justify: .Center, style: st }) { mut v =>
+            v.on_click(pick.clone())
+            v.describe(said, one.name)
+            glyph(mut v, "icon", one.icon, 18.0, ink)
+            say(mut v, "name", one.name, 11.5, ui.FACE_REGULAR, if one.is_on { p.text } else { p.muted })
+        }
+    }
+    // The dialog's own Enter would do what the dialog is for.
+    v.on_key(.Enter, ui.Mods {}, take.clone())
+    v.on_input { move e =>
+        match e.kind {
+            .Key { key, .. } => if e.mods == (ui.Mods {}) && key is .Left | .Right | .Up | .Down { .Send(to(key)) } else { .Pass }
+            _ => .Pass
+        }
+    }
+}
+
+/// The one an arrow goes to in rows of tiles. Up and down go to the next row, at its end when that is shorter. At an edge it stays.
+fn tile_beside(rows: [Vec<u64>], at: u64, key: ui.KeyIn) -> u64 {
+    let all: Vec<u64> = []
+    let (row, column) = (0u64, 0u64)
+    for r in 0..rows.len() {
+        for c in 0..rows[r].len() {
+            if rows[r][c] == at { row = r; column = c }
+            all.push(rows[r][c])
+        }
+    }
+    let place: u64 = 0
+    for i in 0..all.len() { if all[i] == at { place = i } }
+    let to = match key {
+        .Up => if row > 0 { row - 1 } else { return at }
+        .Down => if row + 1 < rows.len() { row + 1 } else { return at }
+        .Left => return if place > 0 { all[place - 1] } else { at }
+        .Right => return if place + 1 < all.len() { all[place + 1] } else { at }
+        _ => return at
+    }
+    let last = rows[to].len() - 1
+    rows[to][if column < last { column } else { last }]
+}

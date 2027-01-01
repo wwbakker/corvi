@@ -35,20 +35,18 @@ Leaving the wizard keeps one draft, in the column, in the project it is for; **D
 Creating an idea writes its record and `PLAN.md`, and opens the change on its plan. The selected
 repositories get their checkouts straight away — the worktree and the change's branch exist from
 creation, so an agent works in them while the change is still an idea — and a linked Jira ticket
-is assigned to you. No ticket moves yet. The **Plan** tab edits the same file an agent can read.
+is assigned to you. The ticket moves when the work begins. The **Plan** tab edits the same file an agent can read.
 
-`Ideation` is an ordinary phase: pick `Implementation`, `Verification` or `Blocked` from the
-state menu to leave it, and pick `Ideation` again to come back. The **first** departure from
-`Ideation` is what starts the work: the associated ticket moves to its start status (a backlog
-ticket comes onto the active sprint). The change records that moment (`startedAt`), so moving
-back to `Ideation` and out again is a plain phase change — the ticket is not reassigned and an
-advanced ticket is not pulled back.
+The **work begins** once for a change: when its [workflow](#workflows) comes to a step that does so, such as **Start the
+ticket** in the shipped **Feature**, or when you click **Start work** on its Jira card (`corvi change start` does the same). The associated ticket
+then moves to its start status, and a backlog ticket comes onto the active sprint. The change records that moment
+(`startedAt`), so a workflow that comes to the step again leaves the ticket alone.
 
-A failed ticket move never undoes the phase change: it is logged on the server, and you correct the
-ticket from the Jira card. The click does wait for the move, so a slow Jira makes it slow. A change
-created directly in a working phase never moves its ticket.
+When the ticket cannot be moved, you are told why and the work has not begun, so you can try again. One that moved but did not get
+into a sprint has begun: put it in a sprint in Jira. In a workflow the step has then
+[failed](#steps-that-corvi-does); the shipped **Feature** goes on to **Implement** all the same.
 
-Checkouts are not brought up to date by a phase change. The **Local changes** card offers
+Checkouts are not brought up to date when the work begins. The **Local changes** card offers
 **Fast-forward** on a repository row when that checkout is clean, has no commits of its own, and
 is behind the same ref the checkout policy advances to — the selected branch's remote counterpart
 for an existing branch, the base (or the repository's own default branch) for a new one. It
@@ -170,9 +168,7 @@ Repository menus can open the relevant checkout in the file manager or IntelliJ 
 A change can have a **workflow**: the steps an agent follows for it — plan, implement, review —
 with the ways from one to the next, where it is in them, and what happened so far. It is the
 change's own copy (`<change>/workflow.yaml`), made from a **workflow template** when the change is
-created or later, so changing it never touches the template. Moving the phase by hand does not
-move the workflow; a step can name the phase the change moves to when the workflow begins it (see
-below).
+created or later, so changing it never touches the template.
 
 A new change starts on the `defaultWorkflow` setting's template (none unless set; see
 [configuration](configuration.md#workflow-templates-and-workflow-steps)); the wizard's
@@ -195,33 +191,35 @@ step button reads **Workflow disabled**. You can still edit it and jump it to an
 **Enable** (`corvi workflow on`) picks it up where it was.
 
 The **Workflow** tab draws the steps as a graph, the current one outlined: green while it is worked on,
-yellow when the workflow is halted before it, waiting for you. A finished step carries a ✓ and how often.
+yellow when the workflow is halted before it, waiting for you. A finished step carries a ✓ and how often. The stripe at its left is the
+step's colour.
 
-- **Add a step** by dragging one from the **Steps catalogue** onto the drawing; **New** is an empty one. Select a
-  step to edit it under the catalogue, in **Step properties**: its name, id, who finishes it, halt, phase, instructions and
-  outcomes. With nothing selected they are the **Workflow properties**. Drag the line between the two to size them.
+- **+ Add step**, at the top right of the drawing, lists what a step can be: **New** is an empty one, and the others are the workflow steps,
+  prompts and scripts there are, and what Corvi does itself. Choose one to read what is in it. The step comes beside the one that is
+  selected and in its [block](configuration.md#workflow-templates-and-workflow-steps), or else under the others.
+- Select a step to edit it in **Step properties**: its name, id, [action](#what-a-step-does), colour, halt, instructions and
+  outcomes. With nothing selected they are the **Workflow properties**. **History** is under them: who finished which step, which
+  way, and the note they left. Drag the line between the two to size them.
+- **Colour** is the one of the change's label and bar in the list of changes while it is at the step. A step without one is grey.
 - **Connect** by dragging from the dot under a step to another step or to **End**; dragging from
   **Start** sets where the workflow begins. **Delete** removes the selected step or connection, after
-  asking. The step the workflow is at cannot be deleted. Ctrl-, ⌘- or Shift-click steps, or draw a box
+  asking. What led to a deleted step leads on to where it led, when that is one place. The step the workflow is at cannot be deleted. Ctrl-, ⌘- or Shift-click steps, or draw a box
   around them with Shift held, to delete several together.
 - A step's **outcomes** are the results it can finish with (`approved`, `changes-requested`). Each arrow
   takes one of them, or **any outcome**. An outcome without an arrow is marked, and the step cannot be
   finished with it.
 - **Right-click** a step to jump the workflow there, toggle its halt, make it the start, duplicate it, or
-  **Save to the catalogue…**, which every catalogue then offers.
+  **Save to the workflow steps…**, which **+ Add step** then offers in every change.
 
 Everything stays editable while the workflow runs; an edit made while an agent moved the workflow is
 refused and the tab re-reads. The tab warns about a step nothing leads to, an unconnected outcome and an
-agent step without instructions, at the bottom left of the drawing; its zoom is at the bottom right. **History**, at the
-end of the workflow properties, says who finished which step, which
-way, and the note they left.
+agent step without instructions, at the bottom left of the drawing; its zoom is at the bottom right.
 
 Steps that came from a template inside the template
 ([blocks](configuration.md#workflow-templates-and-workflow-steps)) are drawn in a frame with that
 workflow's name. They are ordinary steps of this change: jump to them, halt before them and edit them
 like the others. Click the frame's name to edit the instructions that apply to all of its steps;
-**Open template** in its properties goes to the template they were copied from, also when it is turned off. A
-step dropped inside a frame joins that block. The tab's status, the history and the step button's
+**Open template** in its properties goes to the template they were copied from, also when it is turned off. The tab's status, the history and the step button's
 jumps name such a step with its block (**Feature › Plan**).
 
 The step button in the title row names the current step. **Follow the workflow** pastes the `workflow`
@@ -235,13 +233,51 @@ on stops the workflow on arrival: the status is *waiting* until you say continue
 button, or tell the agent, which runs `workflow proceed`). Turning a halt off releases the
 workflow if it is waiting there; a jump ignores halts.
 
-A step may name a **phase** (Ideation, Implementation, Verification or Blocked). Beginning it —
-a finished step's move, a jump, continuing past its halt, or attaching the workflow to an
-existing change — moves the change to that phase; arriving at a step halted before waits for the
-continue, the phase with it. Editing the workflow does not, so a phase you set by hand stays until the workflow
-next moves; a change created with a workflow keeps the phase you chose for it. The shipped steps
-put Plan in Ideation, Implement in Implementation, and the reviews and Commit, PR, checks in
-Verification.
+### A step that every step can go to
+
+Some work can come up anywhere, such as being blocked. With **Any step can go here** in its properties (`fromAny: true` in its file) a step
+needs no arrow that leads to it. An agent reads at each of its own steps that it can go there, when that is for (the first paragraph of the
+step's instructions), and how: `workflow jump <step> "<why>"`. You go there from the step button or the step's menu, which ask you why. Who does the step reads that.
+
+Without an arrow out of it, finishing the step goes back to the step that was left for it, with the note you give. A halt that
+held there still does, and a workflow that was finished is finished again. When the step that was left is deleted meanwhile, jump to the one to go on with. With an arrow it goes where that leads.
+
+**Blocked**, in the shipped **Feature**, is such a step, and only you can finish it: the work waits there until you have done what it needs.
+
+### What a step does
+
+A step has one **Action**. Click it in the step's properties to choose another:
+
+- **Written instructions**: what you write in the step is done by the agent, or by you.
+- **Your turn**: only you can finish the step, and the agent waits for you.
+- **A prompt**: the instructions are from one of your [prompts](configuration.md#scripts-and-prompts). A change gets the text, which you can edit
+  there. A template points to the file, so a change in the prompt changes every template that uses it.
+- **A script** or **Start the ticket**: [Corvi does it](#steps-that-corvi-does).
+
+The prompts and scripts are those of the change's workspace, its project and its repositories (`.corvi/`), the same as in its
+**Actions** menu, and each says where it is from. **+ Add step** has them too, for a step that does only that.
+
+### Steps that Corvi does
+
+Not every step needs an agent or you. Two [actions](#what-a-step-does) are done by Corvi itself:
+
+- **A script**, such as the tests. It runs in a window of its own, from the change's directory. Exit code 0 is `ok`, any other is
+  `failed`, and so is a window that was closed.
+- **Start the ticket**: the [work begins](#creating-an-idea), which moves the change's ticket to its start status. It is `ok` too when there is no ticket,
+  or when the work began before.
+
+Corvi runs the step when the workflow comes to it, and goes on by how it ended: an arrow for `ok`, and one for `failed` when you
+draw it. With a note of what went wrong, a failed check can so send the work back to the agent. Without an arrow for `failed`
+the workflow waits for you: **Run it again**, or jump to another step. **Open its terminal** shows what a script printed: after a failure
+its window stays until the step runs again.
+
+- It runs once each time the workflow comes there. A restart of Corvi does not run it a second time. A workflow that is disabled
+  meanwhile does not move; it goes on by how the script ended when you enable it.
+- With **halt before**, it runs when you say continue.
+- An agent cannot finish such a step. It waits with `workflow await`, which answers with the next step that is the agent's.
+- A script of the project runs only once you [approved](interface.md#approval) it. Until then the workflow waits for
+  you at its step, also when that has an arrow for `failed`.
+- A circle of only such steps would never stop, so it is refused.
 
 ### Questions
 
@@ -307,29 +343,19 @@ template that points to it changes. `save-as` from the CLI or an agent replaces 
 asking, but a step file only with `--overwrite`.
 
 A workspace starts with a copy of these, yours to edit (see
-[configuration](configuration.md#the-built-in-files)). The template **Feature** is Plan → Implement → Agent review, where a reviewer subagent either sends
-the work back (`changes-requested`) or ends it (`approved`), with no halts. The shipped steps also
-include **Human review** (a user step) and **Commit, PR, checks**, which commits, opens the pull request
+[configuration](configuration.md#the-built-in-files)). The template **Feature** is Plan → Start the ticket → Implement → Agent review, where a reviewer subagent either sends
+the work back (`changes-requested`) or ends it (`approved`), with no halts. From each of them it can go to
+[**Blocked**](#a-step-that-every-step-can-go-to). The shipped steps also include **Human review** (a user step) and **Commit, PR, checks**, which commits, opens the pull request
 and watches its checks until they pass, and never merges it.
 
 ## Names, state, and ordering
 
-The active lifecycle states are:
-
-```text
-Ideation
-Implementation
-Verification
-Blocked
-```
+A change is **open** until you complete or cancel it. How far the work is, its [workflow](#workflows) says: the step it is at is
+beside the change everywhere. A change without a workflow is just open.
 
 All that is not finished is in one list, ideas too, the oldest first. Finished
-changes are listed separately as `Completed` or `Cancelled` and remain readable.
-
-State is chosen by the user rather than derived from ticket or pull-request status. Every manual
-phase — `Ideation` included — moves to every other from the state menu; `Completed` and
-`Cancelled` are reached only by completing or cancelling. A record without a state is treated as
-`Implementation`.
+changes are listed separately as `Completed` or `Cancelled` and remain readable. Neither follows from the status of a ticket or a
+pull request.
 
 An edit that would overwrite another write made at the same moment is refused with a conflict: reload
 and make it again.
@@ -354,15 +380,19 @@ what it was told. A project that is gone leaves its changes as they are, and one
 
 `change.json` holds the change's name, state, and one checkout spec per repository — where its
 checkout lives, which branch it uses, and what that branch starts from and merges into (see
-[Repositories and checkouts](#repositories-and-checkouts)). It also holds `startedAt`, when the change first left `Ideation`, `project`, the id of its project when it has
+[Repositories and checkouts](#repositories-and-checkouts)). It also holds `startedAt`, when the work on it began, `project`, the id of its project when it has
 one, and the format's version. A record
 written by a newer Corvi opens read-only: upgrade Corvi before editing it.
+
+Until January 2027 an open change had one of the states `Ideation`, `Implementation`, `Verification` and `Blocked`. Corvi took
+them out of its records once. When you put an open change back from a backup of before that, take the line `state` out of its
+`change.json` yourself: Corvi does not read it otherwise.
 
 ## Completing a change
 
 **Complete change** evaluates readiness against fresh relevant state. A blocked operation explains
 its reasons. Forceable reasons can be acknowledged individually — untracked files among them;
-uncommitted changes to tracked files and an idea cannot be overridden.
+uncommitted changes to tracked files cannot be overridden.
 
 Normal completion merges eligible outstanding pull requests, performs required issue/completion
 steps, removes worktrees safely, closes the change's terminal, keeps the agent transcripts (see
@@ -402,13 +432,10 @@ acknowledgement: they remain recoverable on the retained branch. Branch retentio
 from the actual removal result, not assumed before checking. Checkouts used in place are left
 exactly as they are, uncommitted work included.
 
-The record remembers the state it was cancelled from (`cancelledFrom`).
-
 ## Reopening a change
 
 A cancelled change shows **Reopen** beside its badge. Reopening moves its directory back from the
-archive into its changes root, returns it to the state it was cancelled from (`Implementation`
-for a change cancelled before that was recorded), makes its worktrees again through the same
+archive into its changes root, opens it again at the step its workflow was at, makes its worktrees again through the same
 checkout run creation and a repository edit use — the kept branch is attached, a deleted one is
 created again from its base, and nothing is rebased — and applies the shelf cancelling made in
 each repository. A shelf that does not apply cleanly keeps its conflict markers and stays in the

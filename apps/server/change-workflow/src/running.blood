@@ -1,0 +1,183 @@
+/// The steps of a workflow that Corvi does: a script in a window of its own, or an action.
+namespace corvi_change_workflow
+
+/// What the terminal of such a script keeps: which run of which step it is.
+const RUN: str = "workflowRun"
+
+/// The longest that an agent waits for an action with its `workflow done`, and how often it looks.
+const ACTION_MS: u64 = 20_000
+const GLANCE_MS: i64 = 20
+
+/// What Corvi does for a step without a script.
+pub shareable service Actions {
+    /// Does one of `corvi_flow.ACTIONS`, and answers what there is to say of it.
+    fn act(change: corvi_changes.Change, action: str) -> str fails { corvi_base.Refusal };
+}
+
+bundle Running = { Actions, Opening, corvi_event_log.EventLog }
+
+/// Whether it is Corvi's turn: the workflow is at a step that it does, and nothing holds it there.
+fn is_corvis(flow: corvi_flow.Flow) -> bool {
+    let step = step_at(flow, flow.current) ?? return false
+    flow.active && flow.status == "running" && step.is_run()
+}
+
+/// Whether the workflow of a change is at a step that Corvi does, and nothing holds it there.
+pub fn is_at_corvis_step(change: corvi_changes.Change) -> bool needs { std.sys.Fs } { if flow_of(change) is .Some(flow) { is_corvis(flow) } else { false } }
+
+/// Has Corvi do the step that a workflow is at, when that is one for it.
+fn see_to(change: str, flow: corvi_flow.Flow) needs { Starts } { if is_corvis(flow) { Starts.see_to(change) } }
+
+/// Waits until the actions are done that a workflow came to. A script can take long, and is not waited for.
+pub fn wait_for_actions(change: corvi_changes.Change) needs { Starts, std.sys.Clock, std.sys.Fs } {
+    let until = corvi_web.now_ms() + ACTION_MS
+    while Starts.is_seen_to(change.id) && corvi_web.now_ms() < until {
+        let flow = flow_of(change) ?? return
+        let step = step_at(flow, flow.current) ?? return
+        if is_corvis(flow) && !step.script.is_empty() { return }
+        std.sys.Clock.sleep(std.time.millis(GLANCE_MS))
+    }
+}
+
+/// Looks at each workflow that Corvi has something to do in, and forgets those where that is no longer so.
+fn Lounge.see_to_steps(lounge: Lounge) needs { Running, corvi_base.News, std.sys.Clock, std.sys.Stdio } {
+    for one in lounge.busy.with_mutex({ mut busy => busy.clone() }) {
+        let is_late = corvi_web.now_ms() - one.since >= lounge.longest
+        lounge.busy.with_mutex { mut busy => for i in 0..busy.len() { if busy[i].change == one.change { busy[i].is_told = false } } }
+        let goes_on = match (try do_step(one.change, is_late)) {
+            .Ok(goes_on) => goes_on
+            .Err(refusal) => {
+                corvi_base.complain("${one.change}: the step of its workflow was not done: ${refusal.message()}")
+                false
+            }
+        }
+        if !goes_on { lounge.busy.with_mutex { mut busy => busy.retain({ it => it.change != one.change || it.is_told }) } }
+    }
+}
+
+/// How a run of a step is getting on.
+enum Going {
+    Runs
+    Ended { is_good: bool, note: str }
+    /// It may not run, whatever way out there is for a failure: the user has to see to it.
+    Held { why: str }
+    /// Somebody changed the workflow just now, or is writing its file by hand. It is looked at again.
+    Moved
+}
+
+fn failed(why: str) -> Going { .Ended { is_good: false, note: why.clone() } }
+
+/// Writes down that a run begins, and has it begin. Answers how it is then, and the mark of the run.
+fn begin_run(change: corvi_changes.Change, step: corvi_flow.FlowStep) -> (Going, str) needs { Running, corvi_base.News, std.sys.Clock } fails { corvi_base.Refusal } {
+    let is_moved = false
+    let begun = try rewrite_plainly(change, { text =>
+        is_moved = true
+        let now = (try existing(text)).ok() ?? return no(corvi_base.conflict(MOVED_ON))
+        if !is_corvis(now) || now.current != step.id { return no(corvi_base.conflict(MOVED_ON)) }
+        is_moved = false
+        .Ok(run_begun(now, corvi_base.now_text()))
+    })
+    if is_moved { return (.Moved, "") }
+    let flow = begun?
+    (run_now(change, step, flow), mark_of(flow))
+}
+
+/// Has a run begin that is written down.
+fn run_now(change: corvi_changes.Change, step: corvi_flow.FlowStep, flow: corvi_flow.Flow) -> Going needs { Running, std.sys.Clock } {
+    if !step.action.is_empty() {
+        return match (try Actions.act(change, step.action)) {
+            .Ok(said) => .Ended { is_good: true, note: said }
+            .Err(refusal) => failed(refusal.message())
+        }
+    }
+    let stage = stage_of(change)
+    let found = match (try corvi_scripts.script_for_step(stage, step.script)) {
+        .Ok(found) => found
+        .Err(refusal) => return failed(refusal.message())
+    }
+    if !found.lacks.is_empty() { return .Held { why: found.lacks.clone() } }
+    close_ended(stage.place, change.id, marks_before(flow, step.id))
+    if (try corvi_scripts.run_for_step(stage, found, (RUN, mark_of(flow)))) is .Err(refusal) { return failed(refusal.message()) }
+    .Runs
+}
+
+/// Closes the terminals of these runs that have ended, so that a step has one at most. One that cannot be closed stays, and so does
+/// what the user opened beside it.
+fn close_ended(place: corvi_terminals.Place, change: str, marks: [str]) needs { corvi_terminals.Terminals } {
+    for mark in marks {
+        let session = run_in(corvi_terminals.Terminals.sessions() ?? [], change, mark) ?? continue
+        if !session.is_alive() { let _ = try corvi_terminals.Terminals.act(place, .ClosePane { window: session.window(), pane: session.id.clone() }) }
+    }
+}
+
+/// The terminal of a run.
+fn run_in(sessions: [corvi_terminals.Session], change: str, mark: str) -> Option<corvi_terminals.Session> {
+    for session in sessions { if session.owner_key() == change && session.fact(RUN) is .Some(one) { if one == mark { return .Some(session.clone()) } } }
+    .None
+}
+
+/// The window of the script of the step that a workflow is at: one that runs, or that failed and whose terminal is still there.
+/// Empty when there is none.
+fn window_of_run(change: str, flow: corvi_flow.Flow) -> str needs { corvi_terminals.Terminals } {
+    let mark = mark_shown(flow)
+    if mark.is_empty() { return "" }
+    if run_in(corvi_terminals.Terminals.sessions() ?? [], change, mark) is .Some(session) { session.window() } else { "" }
+}
+
+/// How the run is getting on that began before, by what the terminals say.
+fn how_it_goes(change: corvi_changes.Change, step: corvi_flow.FlowStep, mark: str) -> Going needs { corvi_terminals.Terminals } {
+    if !step.action.is_empty() { return failed("Corvi stopped while it did this, so it is not known whether it was done") }
+    // Without the terminals nobody knows. They are asked again.
+    let sessions = (try corvi_terminals.Terminals.sessions()).ok() ?? return .Runs
+    if run_in(sessions, change.id, mark) is .Some(session) {
+        let end = session.end ?? return .Runs
+        if end.is_good() { return .Ended { is_good: true, note: "" } }
+        return failed(if end.signal > 0 || end.code.is_none() { "it was stopped" } else { "it ended with exit code ${end.code ?? 0} (window ${session.window()})" })
+    }
+    if corvi_terminals.Terminals.is_settling() { .Runs } else { failed("its terminal is gone, so it is not known how it ended") }
+}
+
+const MOVED_ON: str = "the workflow moved on meanwhile"
+
+/// Does what there is to do now in the workflow of a change. Answers whether it has to be looked at again.
+fn do_step(id: str, is_late: bool) -> bool needs { Running, corvi_base.News, std.sys.Clock } fails { corvi_base.Refusal } {
+    let change = corvi_changes.Changes.find(id)? ?? return false
+    if change.is_finished() { return false }
+    // Looked at after its record: what is being reopened says early that it is open.
+    if corvi_changes.is_between(change) { return true }
+    let env = workspace_of(change).scope.env.clone()
+    provide { corvi_base.InEnvironment(env) } {
+        // Steps follow each other at once, until one takes its time. The rules let no circle of them through.
+        while true {
+            let flow = match read_of(change) {
+                .AFlow { flow } => flow
+                .Nothing => return false
+                // Somebody is writing it by hand, and a run can end meanwhile.
+                .Unreadable { .. } => return true
+            }
+            if !is_corvis(flow) { return false }
+            let step = step_at(flow, flow.current) ?? return false
+            if !is_run_begun(flow) && !step.script.is_empty() && !is_late && !is_set_up(change.id) { return true }
+            let (going, mark) = if is_run_begun(flow) { (how_it_goes(change, step, mark_of(flow)), mark_of(flow)) } else { begin_run(change, step)? }
+            if going is .Runs || going is .Moved { return true }
+            let before = flow.clone()
+            let is_moved = false
+            let after = try rewrite_plainly(change, { text =>
+                is_moved = true
+                let now = (try existing(text)).ok() ?? return no(corvi_base.conflict(MOVED_ON))
+                // Somebody moved it on, and then this run is over for nobody.
+                if !is_run_begun(now) || mark_of(now) != mark { return no(corvi_base.conflict(MOVED_ON)) }
+                is_moved = false
+                before = now.clone()
+                match going {
+                    .Ended { is_good, note } => of_rules(try run_ended(now, is_good, note, corvi_base.now_text()))
+                    .Held { why } => .Ok(run_held(now, why, corvi_base.now_text()))
+                    _ => .Ok(now)
+                }
+            })
+            if is_moved { return true }
+            record_move(change, before, after?)
+        }
+    }
+    false
+}

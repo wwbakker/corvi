@@ -73,9 +73,7 @@ test("the repositories of a project's changes are suggested for it, and the work
   expect(
     (await api.post("/api/changes", { id: "RP-9", project: "used", checkouts: [own(third)] })).status,
   ).toBe(201);
-  expect((await api.post("/api/changes", { id: "RP-10", project: "bare", state: "Ideation" })).status).toBe(
-    201,
-  );
+  expect((await api.post("/api/changes", { id: "RP-10", project: "bare" })).status).toBe(201);
   const suggested = async (query: string): Promise<string[]> =>
     (await api.get(`/api/repos/recent${query}`)).body.entries.map(({ name }: { name: string }) => name);
   expect(await suggested("?project=used")).toEqual(["three"]);

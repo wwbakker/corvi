@@ -76,7 +76,7 @@ fn Model.change_strip(m: Model, at: u64, view: ChangeView) -> Vec<ViewTab> {
     let tabs: Vec<ViewTab> = []
     for (one, icon, name) in CHANGE_VIEWS {
         // What agents said is kept when a change ends, and from then on they ask nothing.
-        if m.changes[at].phase.is_over() { if one is .Questions { continue } } else if one is .Transcripts { continue }
+        if m.changes[at].state.is_over() { if one is .Questions { continue } } else if one is .Transcripts { continue }
         let on = one == view && !(split is .TerminalOnly)
         let waits = if one is .Questions { m.waits_of_change(at).questions } else { 0 }
         tabs.push(ViewTab { name: name.clone(), icon, is_on: on, waits, msg: strip_msg(on, one == view, own.len() > 0, .Go(.Change { at, view: one })) })
@@ -91,7 +91,7 @@ fn change_screen(m: Model, p: Palette, at: u64, view: ChangeView, mut v: ui.View
     let title = ""
     for (one, _, name) in CHANGE_VIEWS { if one == view { title = name.clone() } }
     // One that ended has no terminals to start.
-    let is_over = m.changes[at].phase.is_over()
+    let is_over = m.changes[at].state.is_over()
     let page = WorkPage { split, has_tabs: !is_over || has_terminal, can_open: !is_over, own: move own, title, is_page: if view is .Plan { .Some(m.has(.PlanAsPage)) } else { .None }, tabs: m.change_strip(at, view) }
     work_page(m, p, page, mut v, { mut v => change_header(m, p, at, mut v) }) { mut v =>
         match view {
@@ -134,24 +134,23 @@ fn view_tab(mut v: ui.View<Msg>, p: Palette, one: ViewTab) {
 }
 
 priv fn change_header(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
-    let phase = m.changes[at].phase
-    let words: Vec<str> = [phase.name()]
+    let state = m.changes[at].state
+    let words: Vec<str> = []
+    if state.is_over() { words.push(state.name()) }
     if m.flow_of(at) is .Some(flow) { words.push(if !flow.active { "Workflow disabled" } else if flow.status == "finished" { "Finished" } else { flow.name_of(flow.current) }) }
     let owner: Option<ToOwner> = .None
     if m.project_of(at) is .Some(one) { owner = .Some(ToOwner { key: "project", icon: .Project, name: m.projects[one].title.clone(), to: .Go(.Project { at: one, view: m.project_view_kept(one) }) }) }
     let others = menu_width("Actions", mut v) + HEADER_GAP
-    if phase is .Cancelled { others += button_width("Reopen", mut v) + HEADER_GAP }
+    if state is .Cancelled { others += button_width("Reopen", mut v) + HEADER_GAP }
     let title = Titled { icon: .Change, name: m.changes[at].title.clone(), branch: m.changes[at].branch.clone(), owner }
     page_header(m, p, title, words.view_of(), others, mut v) { mut v, widths =>
         if m.flow_of(at) is .Some(flow) {
-            menu(m, mut v, p, .Step, words[1], if !flow.active { p.line } else { m.changes[at].step_color(p) }, .Fixed(widths[1]), m.options_of(.Step).view_of(), .None)
+            menu(m, mut v, p, .Step, words[words.len() - 1], if !flow.active { p.line } else { m.changes[at].color(p) }, .Fixed(widths[widths.len() - 1]), m.options_of(.Step).view_of(), .None)
         }
-        let current: u64 = 0
-        for i in 0..PHASES.len() { if PHASES[i] == phase { current = i } }
-        if phase.is_over() {
-            badge(mut v, "phase", words[0], phase.color(p))
-            if phase is .Cancelled { button(mut v, p, "reopen", "Reopen", .Plain, .Reopen) }
-        } else { menu(m, mut v, p, .Phase, words[0], phase.color(p), .Fixed(widths[0]), m.options_of(.Phase).view_of(), .Some(current)) }
+        if state.is_over() {
+            badge(mut v, "state", words[0], state.color(p))
+            if state is .Cancelled { button(mut v, p, "reopen", "Reopen", .Plain, .Reopen) }
+        }
         actions_menu(m, mut v, p)
     }
 }

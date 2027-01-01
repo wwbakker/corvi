@@ -25,7 +25,7 @@ fn Model.waiting(m: Model) -> Waiting {
     for q in m.questions { if q.is_open() { all.questions += 1 } }
     for t in m.terminals {
         if !t.agent || !(t.agent_state is .Waiting) || t.window.is_empty() { continue }
-        if t.owner is .Change(at) && (m.changes[at].phase.is_over() || !m.shows_change(at)) { continue }
+        if t.owner is .Change(at) && (m.changes[at].state.is_over() || !m.shows_change(at)) { continue }
         if all.agents == 0 { all.window = t.window.clone() }
         all.agents += 1
     }

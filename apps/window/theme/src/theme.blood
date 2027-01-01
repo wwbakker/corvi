@@ -74,6 +74,11 @@ pub fn Look.about(l: Look) -> str {
 
 pub const LOOKS: [Look; 5] = [.Dusk, .Ultramarine, .Raven, .Spaces, .Classic]
 
+/// The colour that a step of a workflow names, and grey for one without.
+pub fn Palette.named(p: Palette, color: str) -> ui.Color {
+    match color { "teal" => p.ideation, "blue" => p.info, "purple" => p.purple, "red" => p.error, "yellow" => p.warn, "green" => p.ok, _ => p.faint }
+}
+
 @derive(Copy) pub struct Hues { pub from: u32, pub to: u32 }
 
 /// The pairs a change's colour comes from in Spaces.

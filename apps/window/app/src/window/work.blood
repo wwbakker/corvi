@@ -1,11 +1,10 @@
 /// The work as the screens draw it: changes, projects, terminals, questions and events.
 namespace corvi_desktop
 
-@derive(Copy, Eq, Show) pub enum Phase { Ideation, Implementation, Verification, Blocked, Completed, Cancelled }
+/// Whether a change goes on. How far it is, its workflow says.
+@derive(Copy, Eq, Show) pub enum State { Open, Completed, Cancelled }
 
-fn Phase.name(p: Phase) -> str {
-    match p { .Ideation => "Ideation", .Implementation => "Implementation", .Verification => "Verification", .Blocked => "Blocked", .Completed => "Completed", .Cancelled => "Cancelled" }
-}
+fn State.name(s: State) -> str { match s { .Open => "Open", .Completed => "Completed", .Cancelled => "Cancelled" } }
 
 @derive(Copy, Eq, Show) pub enum Agent { None, Idle, Working, Waiting }
 /// How a build, a check or a pull request does.
@@ -19,12 +18,16 @@ pub struct Change {
     /// Its plan, as Markdown.
     plan: str = ""
     notes: str = ""
-    phase: Phase
+    state: State = State.Open
     /// What the step of its workflow is called; empty without one. Halted: it waits for you.
     step_name: str = ""
+    /// The colour which that step has; empty for none.
+    step_color: str = ""
     is_halted: bool = false
     /// Its workflow is at a step that waits for you, by a halt or because it is yours to do.
     is_yours: bool = false
+    /// Its workflow came to its end.
+    is_through: bool = false
     agent: Agent = Agent.None
     /// How its builds do.
     pipelines: Health = Health.None
@@ -46,8 +49,11 @@ pub struct Change {
     links: corvi_api.ChangeLinks = corvi_api.ChangeLinks {}
 }
 
-/// The colour of its step wherever that is shown: that of its state, or yellow when the step waits for you.
-fn Change.step_color(c: Change, p: Palette) -> ui.Color { if c.is_yours { p.warn } else { c.phase.color(p) } }
+/// The colour of a change wherever it is shown: the one of the step it is at. Grey when that has none, or it follows no workflow.
+fn Change.color(c: Change, p: Palette) -> ui.Color {
+    if c.state.is_over() { return c.state.color(p) }
+    if c.step_name.is_empty() { p.faint } else if c.is_through { p.ok } else { p.named(c.step_color) }
+}
 
 @derive(Eq, Show)
 pub struct Project {
@@ -135,7 +141,6 @@ fn Question.is_open(q: Question) -> bool { !q.sent && !q.withdrawn }
 @derive(Eq, Show)
 pub struct Event { time: str, day: str, source: str, text: str, detail: str = "", kind: str = "", change: str = "", workspace: str = "", project: str = "", window: str = "" }
 
-const PHASES: [Phase; 4] = [.Ideation, .Implementation, .Verification, .Blocked]
 const FEEDBACK_KINDS: [str; 4] = ["All kinds", "idea", "issue", "improvement"]
 const ENTRY_KINDS: [str; 3] = ["idea", "improvement", "issue"]
 /// The same, as a new entry is sent.

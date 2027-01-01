@@ -128,7 +128,7 @@ fn Party.create_now(party: Party, wish: Wish) -> str needs { Work, corvi_base.Co
     let folder = party.change.folder.clone()
     if !wish.key.is_empty() { for one in all_in(folder, false)? { if one.created_key == wish.key { return one.id.clone() } } }
     let scene = party.scene()
-    let (at, profile) = profile_named(scene.known, wish.profile, party.change.phase)?
+    let (at, profile) = profile_named(scene.known, wish.profile)?
     let decision = match (try scene.decide(.Some(at), corvi_harnesses.Pin { harness: profile.fields.harness.clone() })) { .Ok(it) => it, .Err(unresolved) => fail corvi_base.wrong(unresolved.message) }
     let fit = decision.fit
     let now = corvi_base.now_text()

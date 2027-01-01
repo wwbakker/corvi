@@ -124,7 +124,7 @@ priv fn remote_facts(m: Model, p: Palette, workspace: str, remote: Option<corvi_
 
 priv fn project_changes(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
     let (open, ended): (Vec<u64>, Vec<u64>) = ([], [])
-    for i in m.changes_in(at) { if m.changes[i].phase.is_over() { ended.push(i) } else { open.push(i) } }
+    for i in m.changes_in(at) { if m.changes[i].state.is_over() { ended.push(i) } else { open.push(i) } }
     open.sort_by({ a, b => m.changes[a].created.cmp(m.changes[b].created) })
     ended.sort_by({ a, b => m.changes[b].finished.cmp(m.changes[a].finished) })
     v.scroll("scroll", ui.Box { w: .Fill, h: .Fill }) { mut v =>
@@ -149,9 +149,9 @@ priv fn change_listed(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
         v.on_click(.Go(.Change { at, view: m.view_kept(at) }))
         v.describe(0, one.title)
         clipped(mut v, "title", one.title, 13.0, ui.FACE_REGULAR, p.text)
-        if !one.step_name.is_empty() && !one.phase.is_over() { say(mut v, "step", one.step_name, 11.5, ui.FACE_REGULAR, one.step_color(p)) }
-        if one.phase.is_over() { say(mut v, "when", one.finished, 11.5, ui.FACE_REGULAR, p.muted) }
-        pill(mut v, "phase", one.phase.name(), one.phase.color(p))
+        if one.state.is_over() { say(mut v, "when", one.finished, 11.5, ui.FACE_REGULAR, p.muted) }
+        let word = if one.state.is_over() { one.state.name() } else { one.step_name.clone() }
+        if !word.is_empty() { pill(mut v, "state", word, one.color(p)) }
     }
 }
 
@@ -171,8 +171,8 @@ priv fn schedules(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
             for i in 0..all.len() { v.row_ix(i, ui.Box {}) { mut v => schedule_row(m, p, at, all[i], mut v) } }
             if found.suggested is .Some(it) { suggestion(p, it, m.office.is_copying, mut v) }
             if found.setup_scripts.is_empty() { return }
-            say(mut v, "setup-title", "For new checkouts", 14.0, ui.FACE_SEMIBOLD, p.text)
-            prose(mut v, "setup-help", "These scripts of the project run by themselves when a change of it gets a checkout.", 13.0, p.muted)
+            say(mut v, "setup-title", "Without a click", 14.0, ui.FACE_SEMIBOLD, p.text)
+            prose(mut v, "setup-help", "These scripts of the project run when a change of it gets a checkout, or when its workflow comes to a step that runs them.", 13.0, p.muted)
             for i in 0..found.setup_scripts.len() { v.row_at("setup", i, ui.Box {}) { mut v => setup_row(m, p, at, found.setup_scripts[i], mut v) } }
         }
     }

@@ -1,4 +1,4 @@
-/// What is asked of a workflow, and the files that one is made of. `corvi_flow` has the workflow itself, with its rules.
+/// What is asked of a workflow. `corvi_flow` has the workflow itself, with its rules, and the steps that one is made of.
 namespace corvi_api
 
 /// Something you do to a workflow. `op` says what, and with it which of the others count: `done`, `proceed`, `jump`, `halt`,
@@ -34,32 +34,6 @@ pub struct FlowTemplate {
     @std.Json(rename: "sourceLabel", omit_empty) source_label: str = ""
 }
 
-/// A workflow step file, as the steps to add offer it.
-@derive(std.Json, Eq, Show)
-pub struct FlowTool {
-    key: str
-    id: str
-    /// How a step that is added from it names the file. An older server does not say.
-    name: str = ""
-    label: str
-    kind: str
-    halt: bool
-    @std.Json(omit_empty) phase: str = ""
-    @std.Json(omit_empty) outcomes: Vec<str> = []
-    instructions: str
-    source: str = ""
-    @std.Json(rename: "sourceLabel", omit_empty) source_label: str = ""
-}
-
-@derive(std.Json, Eq, Show)
-pub struct FlowLibrary {
-    templates: Vec<FlowTemplate>
-    steps: Vec<FlowTool> = []
-    /// The keys of every template a block can name.
-    @std.Json(omit_empty) nameable: Vec<str> = []
-    workspace: str = ""
-}
-
 /// A change's workflow as it is written whole, over the one that was read.
 @derive(std.Json, Eq, Show)
 pub struct FlowWrite { text: str, revision: str = "" }
@@ -75,9 +49,6 @@ pub struct FlowSaveAs {
     @std.Json(omit_empty) repository: str = ""
     @std.Json(omit_empty) overwrite: Option<bool> = .None
 }
-
-@derive(std.Json, Eq, Show)
-pub struct FlowSaved { key: str, library: FlowLibrary }
 
 @derive(std.Json, Eq, Show)
 pub struct WaitingAgent { waiting: str }

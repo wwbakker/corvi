@@ -15,7 +15,7 @@
     "POST /api/changes/:id/cancel": "ChangeCancelled",
     "GET /api/changes/:id/cards": ["CardInfo"],
     "GET /api/changes/:id/cards/:card": "Card",
-    "POST /api/changes/:id/cards/:card/actions/:action": "CardItems",
+    "POST /api/changes/:id/cards/:card/actions/:action": { "|": ["Card", "CardItems"] },
     "GET /api/changes/:id/cards/:card/items": "CardItems",
     "GET /api/changes/:id/checkouts": ["CheckoutFacts"],
     "GET /api/changes/:id/checks/await": "ChecksAwaited",
@@ -45,6 +45,7 @@
     "POST /api/changes/:id/review-threads/send": "ReviewThreadsSent",
     "GET /api/changes/:id/scripts": ["Runnable"],
     "POST /api/changes/:id/scripts": "RunResult",
+    "POST /api/changes/:id/start": "Change",
     "GET /api/changes/:id/subagent-profiles": "SubagentProfiles",
     "GET /api/changes/:id/subagents": "Subagents",
     "POST /api/changes/:id/subagents": "Subagent",
@@ -72,6 +73,7 @@
     "PUT /api/changes/:id/workflow": "FlowAnswer",
     "POST /api/changes/:id/workflow/agent": "FlowAnswer",
     "POST /api/changes/:id/workflow/attach": "FlowAnswer",
+    "GET /api/changes/:id/workflow/await": "FlowAwaited",
     "GET /api/changes/:id/workflow/guide": "FlowGuide",
     "GET /api/changes/:id/workflow/library": "FlowLibrary",
     "POST /api/changes/:id/workflow/operations": "FlowAnswer",
@@ -372,13 +374,12 @@
     "ChangePatch": {
       "title?": "string",
       "subagentHarnessProfile?": { "|": ["string", "null"] },
-      "state?": "string",
       "userHarnessProfile?": { "|": ["string", "null"] },
       "project?": { "|": ["string", "null"] }
     },
     "ChangeQuestions": { "questions": ["Question"], "unread": "number" },
     "ChangeState": {
-      "=": ["Ideation", "Implementation", "Verification", "Blocked", "Completed", "Cancelled"]
+      "=": ["Completed", "Cancelled"]
     },
     "ChangeSummary": { "facts": ["SummaryFact"], "state": "CardState" },
     "Tab": {
@@ -401,7 +402,6 @@
       "state?": "ChangeState",
       "createdAt": "string",
       "completedAt?": "string",
-      "cancelledFrom?": "ChangeState",
       "startedAt?": "string",
       "revision?": "number",
       "userHarnessProfile?": "string",
@@ -429,7 +429,8 @@
       "revision": "string",
       "problems?": ["string"],
       "warnings?": ["string"],
-      "agentWaits?": "boolean"
+      "agentWaits?": "boolean",
+      "runWindow?": "string"
     },
     "CheckoutSpec": {
       "path": "string",
@@ -519,13 +520,13 @@
     "SuggestedNames": { "id?": "string", "branch?": "string" },
     "NewChange": {
       "id?": "string",
+      "state?": "string",
       "title?": "string",
       "branch?": "string",
       "suggested?": "SuggestedNames",
       "checkouts?": ["CheckoutSpec"],
       "workspace?": "string",
       "project?": "string",
-      "state?": "ChangeState",
       "extensions?": { "*": "unknown" },
       "userHarnessProfile?": "string",
       "subagentHarnessProfile?": "string",
@@ -615,7 +616,7 @@
         "terminal.ended",
         "script.ended",
         "change.created",
-        "change.phase",
+        "change.started",
         "change.completed",
         "change.cancelled",
         "change.reopened",
@@ -1486,7 +1487,7 @@
     "CheckoutFacts": {
       "repositoryId": "string",
       "directoryName": "string",
-      "state": { "=": ["Concept", "Active", "Archived"] },
+      "state": { "=": ["Active", "Archived"] },
       "checkoutLocation": "string",
       "checkout": {
         "|": [
@@ -2039,27 +2040,37 @@
       "block?": "string"
     },
     "FlowEdge": { "from": "string", "to?": "string", "outcome?": "string" },
+    "FlowAwaited": {
+      "status": { "=": ["ready", "timeout"] },
+      "text": "string",
+      "workflow": { "|": ["Flow", "null"] }
+    },
     "FlowGuide": { "text": "string", "workflow": { "|": ["Flow", "null"] } },
     "FlowEvent": {
-      "event": { "=": ["start", "done", "proceed", "jump"] },
+      "event": { "=": ["start", "done", "proceed", "jump", "run", "failed"] },
       "step": "string",
       "to?": "string",
+      "from?": "string",
+      "left?": { "=": ["waiting", "finished"] },
       "outcome?": "string",
       "note?": "string",
-      "by": { "=": ["agent", "user"] },
+      "by": { "=": ["agent", "user", "corvi"] },
       "at": "string"
     },
     "FlowLibrary": {
       "templates": ["FlowTemplate"],
       "steps": ["FlowTool"],
       "nameable?": ["string"],
+      "actions?": ["FlowTool"],
+      "prompts?": ["FlowTool"],
+      "scripts?": ["FlowTool"],
       "workspace": "string"
     },
     "FlowOperation": {
       "|": [
         { "op": { "=": ["done"] }, "outcome?": "string", "note?": "string" },
         { "op": { "=": ["proceed"] } },
-        { "op": { "=": ["jump"] }, "step": "string" },
+        { "op": { "=": ["jump"] }, "step": "string", "note?": "string" },
         { "op": { "=": ["halt"] }, "step": "string", "on": "boolean" },
         { "op": { "=": ["active"] }, "on": "boolean" },
         { "op": { "=": ["add"] }, "template": "string", "after?": "string" },
@@ -2074,7 +2085,8 @@
       "step": "string",
       "label": "string",
       "status": { "=": ["running", "waiting", "finished"] },
-      "yours?": "boolean"
+      "yours?": "boolean",
+      "color?": "string"
     },
     "FlowPointers": { "*": "FlowPointer" },
     "Position": { "x": "number", "y": "number" },
@@ -2094,8 +2106,12 @@
       "block?": "string",
       "label": "string",
       "kind": { "=": ["agent", "user"] },
+      "prompt?": "string",
+      "script?": "string",
+      "action?": "string",
       "halt": "boolean",
-      "phase?": { "=": ["Ideation", "Implementation", "Verification", "Blocked"] },
+      "color?": "string",
+      "fromAny": "boolean",
       "outcomes?": ["string"],
       "instructions": "string",
       "position": "Position"
@@ -2103,14 +2119,20 @@
     "FlowTool": {
       "key": "string",
       "id": "string",
+      "step?": "string",
       "name": "string",
       "label": "string",
       "kind": { "=": ["agent", "user"] },
+      "prompt?": "string",
+      "script?": "string",
+      "action?": "string",
       "halt": "boolean",
-      "phase?": { "=": ["Ideation", "Implementation", "Verification", "Blocked"] },
+      "color?": "string",
+      "fromAny": "boolean",
       "outcomes?": ["string"],
       "instructions": "string",
-      "source": "ConfigFileSource",
+      "position": "Position",
+      "source?": "ConfigFileSource",
       "sourceLabel?": "string"
     },
     "FlowTemplate": {

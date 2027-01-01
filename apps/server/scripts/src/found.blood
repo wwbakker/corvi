@@ -12,7 +12,6 @@ struct Found {
     does: Does
     label: str
     target: str
-    phases: Vec<str>
     usable_in: corvi_configuration.UsableIn = .Both
     is_on: bool
 }
@@ -20,27 +19,26 @@ struct Found {
 /// Whether it is the prompt that tells an agent to follow the workflow of its change. A project has none.
 pub fn is_for_workflow(file: corvi_configuration.ConfigFile) -> bool { file.kind == .Prompt && corvi_changes.last_part(file.id) == WORKFLOW_PROMPT }
 
-/// Whether it is offered in a change in this phase, or in a project when there is none. A project has no workflow, so the
+/// Whether it is offered in a change, or else in a project. A project has no workflow, so the
 /// prompt for that is not for a project, whether its file says so or not.
-fn Found.is_offered_in(found: Found, phase: Option<corvi_changes.Phase>) -> bool {
-    if phase is .Some(it) { found.usable_in != .Project && (found.phases.is_empty() || found.phases.contains(it.name())) } else { found.usable_in != .Change && !is_for_workflow(found.file) }
+fn Found.is_offered_in(found: Found, is_change: bool) -> bool {
+    if is_change { found.usable_in != .Project } else { found.usable_in != .Change && !is_for_workflow(found.file) }
 }
 
 /// Why it is not offered there.
-fn Found.not_offered(found: Found, phase: Option<corvi_changes.Phase>) -> str {
-    let it = phase ?? return "\"${found.label}\" is for changes, and not for a project"
-    if found.usable_in == .Project { "\"${found.label}\" is for projects, and not for a change" } else { "\"${found.label}\" is not offered in ${it.name()}" }
+fn Found.not_offered(found: Found, is_change: bool) -> str {
+    if is_change { "\"${found.label}\" is for projects, and not for a change" } else { "\"${found.label}\" is for changes, and not for a project" }
 }
 
 fn read_file(file: corvi_configuration.ConfigFile) -> Option<Found> {
     if !file.is_readable || file.text.is_empty() { return .None }
     match file.kind {
         .Script => match corvi_configuration.read_script(file.text) {
-            .Ok(it) => .Some(Found { file: file.clone(), label: it.label.clone(), target: it.target.clone(), phases: it.phases.clone(), usable_in: it.usable_in, is_on: it.is_on, does: .Script { it } })
+            .Ok(it) => .Some(Found { file: file.clone(), label: it.label.clone(), target: it.target.clone(), usable_in: it.usable_in, is_on: it.is_on, does: .Script { it } })
             .Err(_) => .None
         }
         .Prompt => match corvi_configuration.read_prompt(file.text) {
-            .Ok(it) => .Some(Found { file: file.clone(), label: it.label.clone(), target: it.target.clone(), phases: it.phases.clone(), usable_in: it.usable_in, is_on: it.is_on, does: .Prompt { it } })
+            .Ok(it) => .Some(Found { file: file.clone(), label: it.label.clone(), target: it.target.clone(), usable_in: it.usable_in, is_on: it.is_on, does: .Prompt { it } })
             .Err(_) => .None
         }
         _ => .None
@@ -86,15 +84,15 @@ fn files_of(all: [Found]) -> Vec<corvi_configuration.ConfigFile> {
     files
 }
 
-/// What is offered in a phase. One that is off is not, and still hides those it is more specific than.
-fn offered(all: [Found], phase: Option<corvi_changes.Phase>) -> Vec<Found> {
+/// What is offered in a change, or else in a project. One that is off is not, and still hides those it is more specific than.
+fn offered(all: [Found], is_change: bool) -> Vec<Found> {
     let out: Vec<Found> = []
-    for at in corvi_configuration.most_specific(files_of(all), { _ => true }) { if all[at].is_on && all[at].is_offered_in(phase) { out.push(all[at].clone()) } }
+    for at in corvi_configuration.most_specific(files_of(all), { _ => true }) { if all[at].is_on && all[at].is_offered_in(is_change) { out.push(all[at].clone()) } }
     out
 }
 
 /// The one that a key, a path or a name means, when it can be run now.
-fn named(all: [Found], name: str, noun: str, phase: Option<corvi_changes.Phase>) -> Found fails { corvi_base.Refusal } {
+fn named(all: [Found], name: str, noun: str, is_change: bool) -> Found fails { corvi_base.Refusal } {
     let found = match corvi_configuration.match_in(files_of(all), name, .None, { _ => true }) {
         .None => fail corvi_base.wrong("no such $noun: $name")
         .Several { all: places } => {
@@ -105,13 +103,13 @@ fn named(all: [Found], name: str, noun: str, phase: Option<corvi_changes.Phase>)
         .One { at } => all[at].clone()
     }
     if !found.is_on { fail corvi_base.wrong("\"${found.label}\" is turned off") }
-    if !found.is_offered_in(phase) { fail corvi_base.wrong(found.not_offered(phase)) }
+    if !found.is_offered_in(is_change) { fail corvi_base.wrong(found.not_offered(is_change)) }
     found
 }
 
 /// The scripts or the prompts that there are now for a change or a project.
 pub fn offers(subject: Subject, kind: corvi_configuration.Kind) -> Vec<corvi_api.Runnable> needs { corvi_changes.Projects, corvi_settings.Settings, std.sys.Fs } {
-    offered(read_kind(subject.folders(), kind), subject.phase()).map { it =>
+    offered(read_kind(subject.folders(), kind), subject.is_change()).map { it =>
         corvi_api.Runnable { key: it.file.key(), label: it.label.clone(), target: it.target.clone(), source: it.file.source.word(), source_label: it.file.origin_name() }
     }
 }

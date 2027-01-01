@@ -33,9 +33,7 @@ test("a request another website made is refused, whatever it asks", async () => 
   ];
   for (const headers of others) {
     expect((await corvi.api.get("/api/identity", { headers })).status).toBe(403);
-    expect(
-      (await corvi.api.post("/api/changes", { id: "NO-1", state: "Ideation" }, { headers })).status,
-    ).toBe(403);
+    expect((await corvi.api.post("/api/changes", { id: "NO-1" }, { headers })).status).toBe(403);
   }
   const own = { origin: corvi.server().url, "sec-fetch-site": "same-origin" };
   expect((await corvi.api.get("/api/identity", { headers: own })).status).toBe(200);
@@ -51,7 +49,7 @@ test("a body that is no JSON, or lacks what it needs, is the caller's mistake", 
 });
 
 test("the identity is the ids of the changes the server has", async () => {
-  expect((await corvi.api.post("/api/changes", { id: "BASE-1", state: "Ideation" })).status).toBe(201);
+  expect((await corvi.api.post("/api/changes", { id: "BASE-1" })).status).toBe(201);
   expect((await corvi.api.get("/api/identity")).body.changeIds).toContain("BASE-1");
 });
 

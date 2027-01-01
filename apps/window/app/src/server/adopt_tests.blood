@@ -7,7 +7,7 @@ priv fn told(ids: [str], windows: str) -> corvi_core.Server {
     let changes = "["
     for id in ids {
         if changes.len() > 1 { changes.push(",") }
-        changes.push("{\"id\":\"$id\",\"title\":\"T $id\",\"state\":\"Implementation\",\"createdAt\":\"2026-12-28T00:03:05.870Z\"}")
+        changes.push("{\"id\":\"$id\",\"title\":\"T $id\",\"createdAt\":\"2026-12-28T00:03:05.870Z\"}")
     }
     changes.push(",{\"id\":\"ended\",\"state\":\"Completed\",\"createdAt\":\"x\"}]")
     s.answered(.Workspaces, "", 200, "{\"workspaces\":[{\"id\":\"default\",\"name\":\"Default\"}]}", mut out)
@@ -23,7 +23,7 @@ priv fn window(id: str, more: str) -> str {
 test "changes are shown with what their agents do, also those that ended" {
     let m = Model.empty()
     m.adopt(told(["a", "b"], "{\"b\":[${window("w1", ",\"icon\":\"agent\",\"state\":\"ok\"")}]}"))
-    assert m.changes.len() == 3 && m.changes[2].phase is .Completed && m.changes[0].title == "T a" && m.changes[0].created == "2026-12-28 00:03"
+    assert m.changes.len() == 3 && m.changes[2].state is .Completed && m.changes[0].title == "T a" && m.changes[0].created == "2026-12-28 00:03"
     assert m.changes[0].agent is .None && m.changes[1].agent is .Working
     assert m.terminals.len() == 1 && m.terminals[0].owner == .Change(1) && m.terminals[0].name == "L w1"
 }

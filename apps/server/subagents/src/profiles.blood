@@ -22,17 +22,15 @@ fn Party.scene(party: Party) -> corvi_harnesses.Scene needs { corvi_changes.Proj
 /// The profiles of subagents, without those that a more specific one hides.
 fn profiles_in(known: corvi_configuration.Known) -> Vec<u64> { corvi_configuration.most_specific(known.files, { at => known.files[at].kind == .Subagent && known.counts(at) }) }
 
-fn is_offered(profile: corvi_configuration.Profile, phase: corvi_changes.Phase) -> bool { profile.is_on && (profile.phases.is_empty() || profile.phases.contains(phase.name())) }
-
-fn offered_in(known: corvi_configuration.Known, phase: corvi_changes.Phase) -> Vec<u64> {
-    profiles_in(known).filter { at => if known.profile(at) is .Some(profile) { is_offered(profile, phase) } else { false } }
+fn offered_in(known: corvi_configuration.Known) -> Vec<u64> {
+    profiles_in(known).filter { at => if known.profile(at) is .Some(profile) { profile.is_on } else { false } }
 }
 
 /// What can be made in the change now, and which files cannot be used.
 pub fn offers(party: Party) -> corvi_api.SubagentProfiles needs { corvi_changes.Projects, corvi_settings.Settings, std.sys.Fs } {
     let known = party.scene().known
     let all: Vec<corvi_api.SubagentProfile> = []
-    for at in offered_in(known, party.change.phase) {
+    for at in offered_in(known) {
         let file = known.files[at]
         let profile = known.profile(at) ?? continue
         all.push(corvi_api.SubagentProfile {
@@ -48,12 +46,11 @@ pub fn offers(party: Party) -> corvi_api.SubagentProfiles needs { corvi_changes.
 }
 
 /// The profile that a new subagent is made from, by its key, its path or its name.
-fn profile_named(known: corvi_configuration.Known, name: str, phase: corvi_changes.Phase) -> (u64, corvi_configuration.Profile) fails { corvi_base.Refusal } {
+fn profile_named(known: corvi_configuration.Known, name: str) -> (u64, corvi_configuration.Profile) fails { corvi_base.Refusal } {
     match corvi_configuration.match_in(known.files, name, .None, { at => known.files[at].kind == .Subagent && known.counts(at) }) {
         .One { at } => {
             let profile = known.profile(at) ?? fail corvi_base.wrong("no such profile: $name")
             if !profile.is_on { fail corvi_base.wrong("\"${profile.label}\" is turned off") }
-            if !is_offered(profile, phase) { fail corvi_base.wrong("\"${profile.label}\" is not offered in ${phase.name()}") }
             (at, profile)
         }
         .Several { all } => {
@@ -63,7 +60,7 @@ fn profile_named(known: corvi_configuration.Known, name: str, phase: corvi_chang
         }
         .None => {
             let keys: Vec<str> = []
-            for at in offered_in(known, phase) { keys.push(known.files[at].key()) }
+            for at in offered_in(known) { keys.push(known.files[at].key()) }
             fail corvi_base.wrong("no such profile: $name${if keys.is_empty() { "" } else { ". The profiles here: ${std.text.join(keys, ", ")}" }}")
         }
     }

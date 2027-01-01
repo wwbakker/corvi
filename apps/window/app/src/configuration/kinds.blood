@@ -108,29 +108,8 @@ priv fn Model.kind_rows(m: Model) -> Vec<(u64, Vec<u64>)> {
     out
 }
 
-/// The kind an arrow goes to. Up and down go to the next row, at its end when that is shorter. At an edge it stays.
-fn Model.kind_beside(m: Model, at: u64, key: ui.KeyIn) -> u64 {
-    let rows = m.kind_rows()
-    let all: Vec<u64> = []
-    let (row, column) = (0u64, 0u64)
-    for r in 0..rows.len() {
-        for c in 0..rows[r].1.len() {
-            if rows[r].1[c] == at { row = r; column = c }
-            all.push(rows[r].1[c])
-        }
-    }
-    let place: u64 = 0
-    for i in 0..all.len() { if all[i] == at { place = i } }
-    let to = match key {
-        .Up => if row > 0 { row - 1 } else { return at }
-        .Down => if row + 1 < rows.len() { row + 1 } else { return at }
-        .Left => return if place > 0 { all[place - 1] } else { at }
-        .Right => return if place + 1 < all.len() { all[place + 1] } else { at }
-        _ => return at
-    }
-    let last = rows[to].1.len() - 1
-    rows[to].1[if column < last { column } else { last }]
-}
+/// The kind an arrow goes to.
+fn Model.kind_beside(m: Model, at: u64, key: ui.KeyIn) -> u64 { tile_beside(m.kind_rows().map { it => it.1.clone() }, at, key) }
 
 /// Where a kind is in the dialog.
 fn kind_place(at: u64) -> ui.Id {
@@ -154,7 +133,10 @@ fn kind_grid(m: Model, p: Palette, mut v: ui.View<Msg>) {
                 // A whole number of points high, or the names under it are drawn between pixels.
                 v.row("head", ui.Box { h: .Fixed(14.0), align: .Center }) { mut v => heading(mut v, "name", KIND_GROUPS[group].upper(), p.muted) }
                 v.row("tiles", ui.Box { gap: 6.0 }) { mut v =>
-                    for at in own { kind_tile(p, at, at == on, mut v) }
+                    for at in own {
+                        let pick = Msg.Pick { choice: .NewKind, option: at }
+                        tile(p, Tile { key: KINDS_TO_MAKE[at].name, icon: kind_icon(KINDS_TO_MAKE[at].kind), name: KINDS_TO_MAKE[at].name, is_on: at == on }, kind_place(at), pick, pick, { key => .Config(.KindKey { at, key }) }, mut v)
+                    }
                     for i in own.len()..ACROSS { v.spacer("none$i", .Fill, .Fixed(1.0)) }
                 }
             }
@@ -163,28 +145,4 @@ fn kind_grid(m: Model, p: Palette, mut v: ui.View<Msg>) {
     let ending = ending_of(KINDS_TO_MAKE[on].kind)
     let is_said = !m.kind_said(m.text(.FileName).trim()).0.is_empty()
     prose(mut v, "told", if ending.is_empty() || is_said { KINDS_TO_MAKE[on].about } else { "${KINDS_TO_MAKE[on].about} Corvi adds $ending to its name." }, 12.0, p.muted)
-}
-
-/// One of them, as the tabs at the right edge of a page are: its icon over its name.
-priv fn kind_tile(p: Palette, at: u64, on: bool, mut v: ui.View<Msg>) {
-    let name = KINDS_TO_MAKE[at].name
-    let ground = if on { p.selection } else { p.raise }
-    let st = v.style(ui.Style {
-        bg: .Some(ground), hover_bg: .Some(if on { ground } else { p.hover }), border_w: 1.0, border: .Some(if on { p.accent } else { p.line }), radius: 8.0
-        focus_for: kind_place(at)
-    })
-    v.col(name, ui.Box { w: .Fill, h: .Fixed(52.0), gap: 3.0, align: .Center, justify: .Center, style: st }) { mut v =>
-        v.on_click(.Pick { choice: .NewKind, option: at })
-        v.describe(if on { ui.SELECTED } else { 0 }, name)
-        glyph(mut v, "icon", kind_icon(KINDS_TO_MAKE[at].kind), 18.0, if on { p.text } else { p.nav_muted })
-        say(mut v, "name", name, 11.5, ui.FACE_REGULAR, if on { p.text } else { p.muted })
-    }
-    // The dialog's own Enter would make the file.
-    v.on_key(.Enter, ui.Mods {}, .Pick { choice: .NewKind, option: at })
-    v.on_input { move e =>
-        match e.kind {
-            .Key { key, .. } => if e.mods == (ui.Mods {}) && key is .Left | .Right | .Up | .Down { .Send(.Config(.KindKey { at, key })) } else { .Pass }
-            _ => .Pass
-        }
-    }
 }

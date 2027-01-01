@@ -4,7 +4,7 @@
     "tools": [
       {
         "name": "change",
-        "description": "The Corvi change this pane works on (OP-1): its record, phase and repositories. Operations act on this change unless given another's id as change.\n\nOperations (required fields in parentheses):\n- list: the changes that are not completed or cancelled, newest first\n- create (id, title): make a new idea, then print the next steps\n- show: this change's record\n- complete: merge and close it\n- cancel: abandon it, keeping what others can see\n- phase (phase): move it to Ideation, Implementation, Verification or Blocked\n- review-threads: the review threads of the change's pull requests that are not resolved and wait for an answer, with what reviewers wrote\n- repository.list: the change's repositories, with the names remove takes\n- repository.add (path): add a repository, or set one up again: what is not given stays as the change has it\n- repository.remove (name): drop a repository by the name repository list prints",
+        "description": "The Corvi change this pane works on (OP-1): its record and repositories. Operations act on this change unless given another's id as change.\n\nOperations (required fields in parentheses):\n- list: the changes that are not completed or cancelled, newest first\n- create (id, title): make a new change, then print the next steps\n- show: this change's record\n- complete: merge and close it\n- cancel: abandon it, keeping what others can see\n- start: say that its work begins, which moves its ticket along, once; a workflow step that runs the action start-ticket does this too\n- review-threads: the review threads of the change's pull requests that are not resolved and wait for an answer, with what reviewers wrote\n- repository.list: the change's repositories, with the names remove takes\n- repository.add (path): add a repository, or set one up again: what is not given stays as the change has it\n- repository.remove (name): drop a repository by the name repository list prints",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -16,7 +16,7 @@
                 "show",
                 "complete",
                 "cancel",
-                "phase",
+                "start",
                 "review-threads",
                 "repository.list",
                 "repository.add",
@@ -31,14 +31,11 @@
             "state": {
               "type": "string",
               "enum": [
-                "Ideation",
-                "Implementation",
-                "Verification",
-                "Blocked",
+                "Open",
                 "Completed",
                 "Cancelled"
               ],
-              "description": "only the changes in this state, also a finished one: Ideation, Implementation, Verification, Blocked, Completed, Cancelled (list)"
+              "description": "only the changes in this state, also a finished one: Open, Completed, Cancelled (list)"
             },
             "project": {
               "type": "string",
@@ -91,16 +88,6 @@
               "type": "boolean",
               "description": "true to go ahead and discard work nobody else has, when the refusal asked for it (complete, cancel, repository.add, repository.remove)"
             },
-            "phase": {
-              "type": "string",
-              "enum": [
-                "Ideation",
-                "Implementation",
-                "Verification",
-                "Blocked"
-              ],
-              "description": "the phase to move to: Ideation, Implementation, Verification, Blocked (phase)"
-            },
             "path": {
               "type": "string",
               "minLength": 1,
@@ -151,7 +138,7 @@
       },
       {
         "name": "workflow",
-        "description": "This change's own workflow: the steps it works through, where it stands, and editing this change's copy. If this change has a workflow, call show once to learn it (its instructions apply to every step), then step to read the step you are at, and follow that step's instructions. Finish a step with done (naming the outcome when it has several ways out, with an optional note for the next step); done and proceed answer with the step they lead to, so there is no need to call step after them. When told a step is halted, stop and wait for the user; when they say continue, call proceed. A user step is the user's to finish: stop and wait. A workflow that is off is the user working without it: do not follow it unless they ask. Reusable workflow templates and workflow steps are under setup, not here.\n\nOperations (required fields in parentheses):\n- show: the whole workflow, read once: its instructions, every step and its ways out, where it stands\n- step: the current step: its instructions, its ways out, and the note that led here\n- done: finish the current step, through one of its outcomes when it has several\n- proceed: release a halt, once the user said continue\n- jump (step): move the current step by hand (halts do not apply)\n- halt (step, halt): turn a step's halt (stop before entering it) on or off\n- add (template): copy a workflow step into this workflow, optionally right after a step\n- remove (step): take a step out (its ways in reconnect to its one way out; the start moves to the step after it)\n- connect (from): add an edge between two steps (or from a step to the end)\n- disconnect (from): remove an edge, named by its target or its outcome; naming neither removes the unnamed edge that ends the workflow\n- instructions (text): replace the workflow's own instructions, or one step's\n- export: the workflow's file, as YAML\n- import (content): replace the workflow's file whole (the history is kept)\n- library: the workflow templates this change can attach and the workflow steps it can add\n- attach (template): give this change a workflow, copied from a workflow template\n- detach: take the workflow off this change; its history goes with it\n- on: turn the workflow back on, where it was: follow it again\n- off: turn the workflow off while the user works by hand; it keeps where it is and its history\n- saveAs (id, scope): save this workflow's graph as a workflow template, or one of its steps as a workflow step",
+        "description": "This change's own workflow: the steps it works through, where it stands, and editing this change's copy. If this change has a workflow, call show once to learn it (its instructions apply to every step), then step to read the step you are at, and follow that step's instructions. Finish a step with done (naming the outcome when it has several ways out, with an optional note for the next step); done and proceed answer with the step they lead to, so there is no need to call step after them. When told a step is halted, stop and wait for the user; when they say continue, call proceed. A user step is the user's to finish: stop and wait. A workflow that is off is the user working without it: do not follow it unless they ask. Reusable workflow templates and workflow steps are under setup, not here.\n\nOperations (required fields in parentheses):\n- show: the whole workflow, read once: its instructions, every step and its ways out, where it stands\n- step: the current step: its instructions, its ways out, and the note that led here\n- done: finish the current step, through one of its outcomes when it has several\n- await: wait while the workflow is at a script or action step, which Corvi does itself, and read the step that it comes to; a timeout says that it still is\n- proceed: release a halt, once the user said continue\n- jump (step): move the current step by hand (halts do not apply)\n- halt (step, halt): turn a step's halt (stop before entering it) on or off\n- add (template): add a step to this workflow, optionally right after another: a copy of a workflow step, an action, or a step of a prompt or a script\n- remove (step): take a step out (its ways in reconnect to its one way out; the start moves to the step after it)\n- connect (from): add an edge between two steps (or from a step to the end)\n- disconnect (from): remove an edge, named by its target or its outcome; naming neither removes the unnamed edge that ends the workflow\n- instructions (text): replace the workflow's own instructions, or one step's\n- export: the workflow's file, as YAML\n- import (content): replace the workflow's file whole (the history is kept)\n- library: the workflow templates this change can attach, and what it can add as a step\n- attach (template): give this change a workflow, copied from a workflow template\n- detach: take the workflow off this change; its history goes with it\n- on: turn the workflow back on, where it was: follow it again\n- off: turn the workflow off while the user works by hand; it keeps where it is and its history\n- saveAs (id, scope): save this workflow's graph as a workflow template, or one of its steps as a workflow step",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -161,6 +148,7 @@
                 "show",
                 "step",
                 "done",
+                "await",
                 "proceed",
                 "jump",
                 "halt",
@@ -186,7 +174,13 @@
             },
             "note": {
               "type": "string",
-              "description": "a note for the next step: what was done, or what to fix (done)"
+              "description": "done: a note for the next step: what was done, or what to fix; jump: why, for whoever does that step"
+            },
+            "waitSeconds": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1800,
+              "description": "how long to wait in seconds, 0 to 1800 (0: look how it stands now); 300 on the command line and 1800 as a tool when not given (await)"
             },
             "step": {
               "type": "string",
@@ -203,7 +197,7 @@
             "template": {
               "type": "string",
               "minLength": 1,
-              "description": "add: the workflow step to copy, by id or key (workflow library lists them); attach: the workflow template, by id or key"
+              "description": "add: the workflow step, the action, the prompt or the script, by its name or key (workflow library lists them); attach: the workflow template, by id or key"
             },
             "after": {
               "type": "string",
@@ -508,7 +502,7 @@
       },
       {
         "name": "setup",
-        "description": "Occasional configuration, to read: the script, prompt, subagent and harness profile files, the harness programs and profiles, and the configured workspaces. These files are written in the window, in the Files of a project or a workspace, or with your own tools. Also the reusable workflow templates (YAML) and workflow steps (Markdown) every change's workflow is copied from. A template's step usually points to a workflow step (`{ id: review, step: agent-review, position: … }`) and then takes its label, kind, halt, phase and instructions from that file; a step without `step` is written out in full. A change's own workflow is under the workflow tool, not here.\n\nOperations (required fields in parentheses):\n- script.files: the script files, as written (with their problems)\n- prompt.files: the prompt files, as written (with their problems)\n- subagent.profile.list: the subagent profiles this change can run (their keys)\n- harness.list: the harnesses (the programs a pane runs), the key each is chosen by, and which can run here\n- harness.profile.list: the harness profiles this change can use (their keys)\n- harness.profile.show (key): one harness profile's resolved view: chain, sections, warnings\n- workspace.list: configured local and remote workspaces\n- workflow-templates.list: the workflow template files, as written (with their problems)\n- workflow-steps.list: the workflow step files, as written (with their problems)\n- events.list: what happened, newest first: agents, terminals, changes, workflows, questions and feedback",
+        "description": "Occasional configuration, to read: the script, prompt, subagent and harness profile files, the harness programs and profiles, and the configured workspaces. These files are written in the window, in the Files of a project or a workspace, or with your own tools. Also the reusable workflow templates (YAML) and workflow steps (Markdown) every change's workflow is copied from. A template's step usually points to a workflow step (`{ id: review, step: agent-review, position: … }`) and then takes its label, color, action, halt, fromAny and instructions from that file; a step without `step` is written out in full. A change's own workflow is under the workflow tool, not here.\n\nOperations (required fields in parentheses):\n- script.files: the script files, as written (with their problems)\n- prompt.files: the prompt files, as written (with their problems)\n- subagent.profile.list: the subagent profiles this change can run (their keys)\n- harness.list: the harnesses (the programs a pane runs), the key each is chosen by, and which can run here\n- harness.profile.list: the harness profiles this change can use (their keys)\n- harness.profile.show (key): one harness profile's resolved view: chain, sections, warnings\n- workspace.list: configured local and remote workspaces\n- workflow-templates.list: the workflow template files, as written (with their problems)\n- workflow-steps.list: the workflow step files, as written (with their problems)\n- events.list: what happened, newest first: agents, terminals, changes, workflows, questions and feedback",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -538,7 +532,7 @@
               "items": {
                 "type": "string"
               },
-              "description": "only these kinds of event (agent.working, agent.input, agent.done, subagent.created, subagent.replied, terminal.opened, terminal.ended, script.ended, change.created, change.phase, change.completed, change.cancelled, change.reopened, removal.failed, workflow.step, workflow.halted, question.asked, question.answered, review.sent, feedback.created, feedback.converted, schedule.approval, schedule.started, schedule.skipped, schedule.failed, server.started, history.failed, migration.failed) (events.list)"
+              "description": "only these kinds of event (agent.working, agent.input, agent.done, subagent.created, subagent.replied, terminal.opened, terminal.ended, script.ended, change.created, change.started, change.completed, change.cancelled, change.reopened, removal.failed, workflow.step, workflow.halted, question.asked, question.answered, review.sent, feedback.created, feedback.converted, schedule.approval, schedule.started, schedule.skipped, schedule.failed, server.started, history.failed, migration.failed) (events.list)"
             },
             "limit": {
               "type": "integer",
@@ -1029,7 +1023,7 @@
       },
       {
         "name": "change",
-        "description": "The Corvi changes on this server: list them, show one by its id as change, or make a new idea. Work on a repository's code belongs in a change, not in this project's folder: create one with the work as its plan, the repositories it needs, and startAgent true for an agent of its own to do it. A queued feedback entry becomes one through the orchestrator tool's start instead.\n\nOperations (required fields in parentheses):\n- list: the changes that are not completed or cancelled, newest first\n- create (id, title): make a new idea, then print the next steps\n- show: this change's record",
+        "description": "The Corvi changes on this server: list them, show one by its id as change, or make a new idea. Work on a repository's code belongs in a change, not in this project's folder: create one with the work as its plan, the repositories it needs, and startAgent true for an agent of its own to do it. A queued feedback entry becomes one through the orchestrator tool's start instead.\n\nOperations (required fields in parentheses):\n- list: the changes that are not completed or cancelled, newest first\n- create (id, title): make a new change, then print the next steps\n- show: this change's record",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -1049,14 +1043,11 @@
             "state": {
               "type": "string",
               "enum": [
-                "Ideation",
-                "Implementation",
-                "Verification",
-                "Blocked",
+                "Open",
                 "Completed",
                 "Cancelled"
               ],
-              "description": "only the changes in this state, also a finished one: Ideation, Implementation, Verification, Blocked, Completed, Cancelled (list)"
+              "description": "only the changes in this state, also a finished one: Open, Completed, Cancelled (list)"
             },
             "project": {
               "type": "string",
@@ -1188,7 +1179,7 @@
     "tools": [
       {
         "name": "change",
-        "description": "The Corvi change this pane works on: its record, phase and repositories. Operations act on this change unless given another's id as change.\n\nOperations (required fields in parentheses):\n- list: the changes that are not completed or cancelled, newest first\n- create (id, title): make a new idea, then print the next steps\n- show: this change's record\n- complete: merge and close it\n- cancel: abandon it, keeping what others can see\n- phase (phase): move it to Ideation, Implementation, Verification or Blocked\n- review-threads: the review threads of the change's pull requests that are not resolved and wait for an answer, with what reviewers wrote\n- repository.list: the change's repositories, with the names remove takes\n- repository.add (path): add a repository, or set one up again: what is not given stays as the change has it\n- repository.remove (name): drop a repository by the name repository list prints",
+        "description": "The Corvi change this pane works on: its record and repositories. Operations act on this change unless given another's id as change.\n\nOperations (required fields in parentheses):\n- list: the changes that are not completed or cancelled, newest first\n- create (id, title): make a new change, then print the next steps\n- show: this change's record\n- complete: merge and close it\n- cancel: abandon it, keeping what others can see\n- start: say that its work begins, which moves its ticket along, once; a workflow step that runs the action start-ticket does this too\n- review-threads: the review threads of the change's pull requests that are not resolved and wait for an answer, with what reviewers wrote\n- repository.list: the change's repositories, with the names remove takes\n- repository.add (path): add a repository, or set one up again: what is not given stays as the change has it\n- repository.remove (name): drop a repository by the name repository list prints",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -1200,7 +1191,7 @@
                 "show",
                 "complete",
                 "cancel",
-                "phase",
+                "start",
                 "review-threads",
                 "repository.list",
                 "repository.add",
@@ -1215,14 +1206,11 @@
             "state": {
               "type": "string",
               "enum": [
-                "Ideation",
-                "Implementation",
-                "Verification",
-                "Blocked",
+                "Open",
                 "Completed",
                 "Cancelled"
               ],
-              "description": "only the changes in this state, also a finished one: Ideation, Implementation, Verification, Blocked, Completed, Cancelled (list)"
+              "description": "only the changes in this state, also a finished one: Open, Completed, Cancelled (list)"
             },
             "project": {
               "type": "string",
@@ -1275,16 +1263,6 @@
               "type": "boolean",
               "description": "true to go ahead and discard work nobody else has, when the refusal asked for it (complete, cancel, repository.add, repository.remove)"
             },
-            "phase": {
-              "type": "string",
-              "enum": [
-                "Ideation",
-                "Implementation",
-                "Verification",
-                "Blocked"
-              ],
-              "description": "the phase to move to: Ideation, Implementation, Verification, Blocked (phase)"
-            },
             "path": {
               "type": "string",
               "minLength": 1,
@@ -1335,7 +1313,7 @@
       },
       {
         "name": "workflow",
-        "description": "This change's own workflow: the steps it works through, where it stands, and editing this change's copy. If this change has a workflow, call show once to learn it (its instructions apply to every step), then step to read the step you are at, and follow that step's instructions. Finish a step with done (naming the outcome when it has several ways out, with an optional note for the next step); done and proceed answer with the step they lead to, so there is no need to call step after them. When told a step is halted, stop and wait for the user; when they say continue, call proceed. A user step is the user's to finish: stop and wait. A workflow that is off is the user working without it: do not follow it unless they ask. Reusable workflow templates and workflow steps are under setup, not here.\n\nOperations (required fields in parentheses):\n- show: the whole workflow, read once: its instructions, every step and its ways out, where it stands\n- step: the current step: its instructions, its ways out, and the note that led here\n- done: finish the current step, through one of its outcomes when it has several\n- proceed: release a halt, once the user said continue\n- jump (step): move the current step by hand (halts do not apply)\n- halt (step, halt): turn a step's halt (stop before entering it) on or off\n- add (template): copy a workflow step into this workflow, optionally right after a step\n- remove (step): take a step out (its ways in reconnect to its one way out; the start moves to the step after it)\n- connect (from): add an edge between two steps (or from a step to the end)\n- disconnect (from): remove an edge, named by its target or its outcome; naming neither removes the unnamed edge that ends the workflow\n- instructions (text): replace the workflow's own instructions, or one step's\n- export: the workflow's file, as YAML\n- import (content): replace the workflow's file whole (the history is kept)\n- library: the workflow templates this change can attach and the workflow steps it can add\n- attach (template): give this change a workflow, copied from a workflow template\n- detach: take the workflow off this change; its history goes with it\n- on: turn the workflow back on, where it was: follow it again\n- off: turn the workflow off while the user works by hand; it keeps where it is and its history\n- saveAs (id, scope): save this workflow's graph as a workflow template, or one of its steps as a workflow step",
+        "description": "This change's own workflow: the steps it works through, where it stands, and editing this change's copy. If this change has a workflow, call show once to learn it (its instructions apply to every step), then step to read the step you are at, and follow that step's instructions. Finish a step with done (naming the outcome when it has several ways out, with an optional note for the next step); done and proceed answer with the step they lead to, so there is no need to call step after them. When told a step is halted, stop and wait for the user; when they say continue, call proceed. A user step is the user's to finish: stop and wait. A workflow that is off is the user working without it: do not follow it unless they ask. Reusable workflow templates and workflow steps are under setup, not here.\n\nOperations (required fields in parentheses):\n- show: the whole workflow, read once: its instructions, every step and its ways out, where it stands\n- step: the current step: its instructions, its ways out, and the note that led here\n- done: finish the current step, through one of its outcomes when it has several\n- await: wait while the workflow is at a script or action step, which Corvi does itself, and read the step that it comes to; a timeout says that it still is\n- proceed: release a halt, once the user said continue\n- jump (step): move the current step by hand (halts do not apply)\n- halt (step, halt): turn a step's halt (stop before entering it) on or off\n- add (template): add a step to this workflow, optionally right after another: a copy of a workflow step, an action, or a step of a prompt or a script\n- remove (step): take a step out (its ways in reconnect to its one way out; the start moves to the step after it)\n- connect (from): add an edge between two steps (or from a step to the end)\n- disconnect (from): remove an edge, named by its target or its outcome; naming neither removes the unnamed edge that ends the workflow\n- instructions (text): replace the workflow's own instructions, or one step's\n- export: the workflow's file, as YAML\n- import (content): replace the workflow's file whole (the history is kept)\n- library: the workflow templates this change can attach, and what it can add as a step\n- attach (template): give this change a workflow, copied from a workflow template\n- detach: take the workflow off this change; its history goes with it\n- on: turn the workflow back on, where it was: follow it again\n- off: turn the workflow off while the user works by hand; it keeps where it is and its history\n- saveAs (id, scope): save this workflow's graph as a workflow template, or one of its steps as a workflow step",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -1345,6 +1323,7 @@
                 "show",
                 "step",
                 "done",
+                "await",
                 "proceed",
                 "jump",
                 "halt",
@@ -1370,7 +1349,13 @@
             },
             "note": {
               "type": "string",
-              "description": "a note for the next step: what was done, or what to fix (done)"
+              "description": "done: a note for the next step: what was done, or what to fix; jump: why, for whoever does that step"
+            },
+            "waitSeconds": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1800,
+              "description": "how long to wait in seconds, 0 to 1800 (0: look how it stands now); 300 on the command line and 1800 as a tool when not given (await)"
             },
             "step": {
               "type": "string",
@@ -1387,7 +1372,7 @@
             "template": {
               "type": "string",
               "minLength": 1,
-              "description": "add: the workflow step to copy, by id or key (workflow library lists them); attach: the workflow template, by id or key"
+              "description": "add: the workflow step, the action, the prompt or the script, by its name or key (workflow library lists them); attach: the workflow template, by id or key"
             },
             "after": {
               "type": "string",
@@ -1692,7 +1677,7 @@
       },
       {
         "name": "setup",
-        "description": "Occasional configuration, to read: the script, prompt, subagent and harness profile files, the harness programs and profiles, and the configured workspaces. These files are written in the window, in the Files of a project or a workspace, or with your own tools. Also the reusable workflow templates (YAML) and workflow steps (Markdown) every change's workflow is copied from. A template's step usually points to a workflow step (`{ id: review, step: agent-review, position: … }`) and then takes its label, kind, halt, phase and instructions from that file; a step without `step` is written out in full. A change's own workflow is under the workflow tool, not here.\n\nOperations (required fields in parentheses):\n- script.files: the script files, as written (with their problems)\n- prompt.files: the prompt files, as written (with their problems)\n- subagent.profile.list: the subagent profiles this change can run (their keys)\n- harness.list: the harnesses (the programs a pane runs), the key each is chosen by, and which can run here\n- harness.profile.list: the harness profiles this change can use (their keys)\n- harness.profile.show (key): one harness profile's resolved view: chain, sections, warnings\n- workspace.list: configured local and remote workspaces\n- workflow-templates.list: the workflow template files, as written (with their problems)\n- workflow-steps.list: the workflow step files, as written (with their problems)\n- events.list: what happened, newest first: agents, terminals, changes, workflows, questions and feedback",
+        "description": "Occasional configuration, to read: the script, prompt, subagent and harness profile files, the harness programs and profiles, and the configured workspaces. These files are written in the window, in the Files of a project or a workspace, or with your own tools. Also the reusable workflow templates (YAML) and workflow steps (Markdown) every change's workflow is copied from. A template's step usually points to a workflow step (`{ id: review, step: agent-review, position: … }`) and then takes its label, color, action, halt, fromAny and instructions from that file; a step without `step` is written out in full. A change's own workflow is under the workflow tool, not here.\n\nOperations (required fields in parentheses):\n- script.files: the script files, as written (with their problems)\n- prompt.files: the prompt files, as written (with their problems)\n- subagent.profile.list: the subagent profiles this change can run (their keys)\n- harness.list: the harnesses (the programs a pane runs), the key each is chosen by, and which can run here\n- harness.profile.list: the harness profiles this change can use (their keys)\n- harness.profile.show (key): one harness profile's resolved view: chain, sections, warnings\n- workspace.list: configured local and remote workspaces\n- workflow-templates.list: the workflow template files, as written (with their problems)\n- workflow-steps.list: the workflow step files, as written (with their problems)\n- events.list: what happened, newest first: agents, terminals, changes, workflows, questions and feedback",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -1722,7 +1707,7 @@
               "items": {
                 "type": "string"
               },
-              "description": "only these kinds of event (agent.working, agent.input, agent.done, subagent.created, subagent.replied, terminal.opened, terminal.ended, script.ended, change.created, change.phase, change.completed, change.cancelled, change.reopened, removal.failed, workflow.step, workflow.halted, question.asked, question.answered, review.sent, feedback.created, feedback.converted, schedule.approval, schedule.started, schedule.skipped, schedule.failed, server.started, history.failed, migration.failed) (events.list)"
+              "description": "only these kinds of event (agent.working, agent.input, agent.done, subagent.created, subagent.replied, terminal.opened, terminal.ended, script.ended, change.created, change.started, change.completed, change.cancelled, change.reopened, removal.failed, workflow.step, workflow.halted, question.asked, question.answered, review.sent, feedback.created, feedback.converted, schedule.approval, schedule.started, schedule.skipped, schedule.failed, server.started, history.failed, migration.failed) (events.list)"
             },
             "limit": {
               "type": "integer",

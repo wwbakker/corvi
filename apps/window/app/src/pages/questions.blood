@@ -39,7 +39,7 @@ fn Model.asking_changes(m: Model) -> Vec<corvi_api.AskingChange> {
     for rank in 0..3 {
         for one in all {
             let .Some(at) = m.place_of(one.id) else { continue }
-            if !m.shows_change(at) || m.changes[at].phase.is_over() { continue }
+            if !m.shows_change(at) || m.changes[at].state.is_over() { continue }
             let (open, asked) = m.asked_of_change(one.id)
             let own: u64 = if open > 0 { 0 } else if asked > 0 { 1 } else { 2 }
             if own == rank { out.push(one.clone()) }

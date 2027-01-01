@@ -114,7 +114,7 @@ fn Model.menu_button(m: Model, choice: Choice) -> ui.Id { under(m.menu_place(cho
 /// Where the menu that is open is drawn, for those whose options `options_of` lists.
 priv fn Model.menu_place(m: Model, choice: Choice) -> str {
     match choice {
-        .Step | .Phase | .Actions => "body/page/head/header"
+        .Step | .Actions => "body/page/head/header"
         .IdeaWorkspace => "$FIELDS_OF_IDEA/workspace"
         .IdeaHarness => "$FIELDS_OF_IDEA/harnesses/left/harness"
         .IdeaSubagents => "$FIELDS_OF_IDEA/harnesses/right/subagents"
@@ -135,7 +135,6 @@ fn Model.options_of(m: Model, choice: Choice) -> Vec<str> {
         .Step => {
             if m.open_change() is .Some(at) { if m.flow_of(at) is .Some(flow) { for (name, _) in flow.moves() { names.push(name.clone()) } } }
         }
-        .Phase => for one in PHASES { names.push(one.name()) }
         .IdeaWorkspace => for name in m.workspaces { names.push(name.clone()) }
         .IdeaHarness | .IdeaSubagents => {
             names.push("Default (settings default)")
@@ -329,7 +328,7 @@ priv fn view_parts(view: ChangeView, mut slots: Vec<Option<KeyCap>>) {
     match view {
         .Plan => slots.append_move([part(["${VIEW_PLACE}/view-head"]), part([VIEW_PLACE])])
         .Workflow => {
-            slots.push(part(["${VIEW_PLACE}/workflow-head", "${VIEW_PLACE}/waits", "${VIEW_PLACE}/none"]))
+            slots.push(part(["${VIEW_PLACE}/workflow-head", "${VIEW_PLACE}/waits", "${VIEW_PLACE}/failed", "${VIEW_PLACE}/runs", "${VIEW_PLACE}/none"]))
             bench_parts_in(VIEW_PLACE, mut slots)
         }
         .Dashboard => slots.append_move([part(["${VIEW_PLACE}/dashboard/cards/notes"]), part(["${VIEW_PLACE}/dashboard"])])
@@ -339,9 +338,9 @@ priv fn view_parts(view: ChangeView, mut slots: Vec<Option<KeyCap>>) {
     }
 }
 
-/// The drawing of a workflow, what is beside that, and the fields of what is chosen.
+/// The drawing of a workflow, the fields of what is chosen, and what happened.
 priv fn bench_parts_in(place: str, mut slots: Vec<Option<KeyCap>>) {
-    for one in ["graph", "side/catalogue", "side/about"] { slots.push(part(["$place/bench/$one"])) }
+    for one in ["graph", "side/about", "side/history"] { slots.push(part(["$place/bench/$one"])) }
 }
 
 /// What is in the open view of a project.

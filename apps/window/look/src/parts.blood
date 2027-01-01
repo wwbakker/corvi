@@ -14,8 +14,11 @@ pub fn say<Msg>(mut v: ui.View<Msg>, key: str, text: str, size: f32, face: u8, c
 }
 
 /// Text as wide as its room, on as many lines as it takes.
-pub fn prose<Msg>(mut v: ui.View<Msg>, key: str, text: str, size: f32, color: ui.Color) {
-    let st = v.style(ink(size, ui.FACE_REGULAR, color))
+pub fn prose<Msg>(mut v: ui.View<Msg>, key: str, text: str, size: f32, color: ui.Color) { prose_in(mut v, key, text, size, ui.FACE_REGULAR, color) }
+
+/// The same in another font.
+pub fn prose_in<Msg>(mut v: ui.View<Msg>, key: str, text: str, size: f32, face: u8, color: ui.Color) {
+    let st = v.style(ink(size, face, color))
     v.text_box(key, text, .Fill, .Hug, st)
 }
 

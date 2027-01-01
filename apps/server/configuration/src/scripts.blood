@@ -10,7 +10,6 @@ pub struct Script {
     label: str
     /// "active" or "new".
     target: str
-    phases: Vec<str>
     usable_in: UsableIn = .Both
     /// "true", "false" or "on-failure".
     notify: str
@@ -25,8 +24,7 @@ pub struct Script {
 pub fn read_script(text: str) -> Result<Script, Vec<str>> {
     let reading = Reading { fields: fields_of(text) ?? return .Err([UNREADABLE]) }
     let label = reading.label()
-    let phases = reading.phases()
-    let usable_in = reading.usable_in(phases)
+    let usable_in = reading.usable_in()
     let is_on = reading.flag("enabled", true)
     let target = "active"
     if corvi_base.text_field(reading.fields, "target") == .Some("agent") { reading.reasons.push("target: a script cannot target an agent window") }
@@ -44,7 +42,7 @@ pub fn read_script(text: str) -> Result<Script, Vec<str>> {
     if reading.reasons.is_empty() && on_create && target != "new" { reading.reasons.push("onCreate: applies to a script with target: new") }
     if on_create && usable_in == .Project { reading.reasons.push("onCreate: a project has no checkouts to set up, and usableIn names only project") }
     if !reading.reasons.is_empty() { return .Err(reading.reasons) }
-    .Ok(Script { label, target, phases, usable_in, notify, keeps_open, on_create, is_on, warnings: time_warnings(reading.fields), body: body_of(text) })
+    .Ok(Script { label, target, usable_in, notify, keeps_open, on_create, is_on, warnings: time_warnings(reading.fields), body: body_of(text) })
 }
 
 @derive(Eq, Show)
@@ -55,7 +53,6 @@ pub struct Prompt {
     target: str
     start: str
     is_submitted: bool
-    phases: Vec<str>
     usable_in: UsableIn = .Both
     is_on: bool
     warnings: Vec<str> = []
@@ -65,8 +62,7 @@ pub struct Prompt {
 pub fn read_prompt(text: str) -> Result<Prompt, Vec<str>> {
     let reading = Reading { fields: fields_of(text) ?? return .Err([UNREADABLE]) }
     let label = reading.label()
-    let phases = reading.phases()
-    let usable_in = reading.usable_in(phases)
+    let usable_in = reading.usable_in()
     let is_on = reading.flag("enabled", true)
     let target = reading.choice("target", ["active", "agent", "new"], "must be active, agent or new")
     let start = corvi_base.text_field(reading.fields, "start") ?? ""
@@ -78,5 +74,5 @@ pub fn read_prompt(text: str) -> Result<Prompt, Vec<str>> {
     if !reading.reasons.is_empty() { return .Err(reading.reasons) }
     let warnings = time_warnings(reading.fields)
     if target == "new" && start.is_empty() && reading.has("submit") && !is_submitted { warnings.push("submit: a new agent begins with the text at once, so it does not wait; name a command in start for that") }
-    .Ok(Prompt { label, target, start, is_submitted, phases, usable_in, is_on, warnings, body: body_of(text) })
+    .Ok(Prompt { label, target, start, is_submitted, usable_in, is_on, warnings, body: body_of(text) })
 }

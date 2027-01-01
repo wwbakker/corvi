@@ -3,7 +3,7 @@
 namespace corvi_desktop
 
 /// The bar beside what is scrolled, in the window's own points.
-struct Bar {
+@derive(Eq) struct Bar {
     /// What it scrolls.
     of: ui.Id
     /// Where that is.
@@ -59,13 +59,42 @@ fn Model.find_bar(mut m: Model, mut scene: ui.Scene<Msg>) -> bool {
     }
     let now: Option<Bar> = .None
     if !of.is_none() && scene.rect_of(of) is .Some(r) { now = .Some(Bar { of, area: Area { x: r.x, y: r.y, w: r.w, h: r.h }, most, top: scene.eph.scroll_at(of, scene.now_ns).x, grip }) }
-    let is_same = match (m.bar, now) {
-        (.Some(a), .Some(b)) => a.of == b.of && a.area == b.area && a.most == b.most && a.top == b.top
-        (.None, .None) => true
-        _ => false
-    }
+    let standing = m.standing_bars(scene)
+    let is_same = m.bar == now && m.standing == standing
     m.bar = move now
+    m.standing = move standing
     !is_same || was_moved
+}
+
+/// The bars of the cards beside a drawing, where there is more than they show.
+priv fn Model.standing_bars(m: Model, scene: ui.Scene<Msg>) -> Vec<Bar> {
+    let all: Vec<Bar> = []
+    if !m.has_bench() { return all }
+    for card in SIDE_CARDS {
+        let of = m.bench_area(["side", card.clone(), "body", "rest"])
+        if scene.scroll_range_for(of.bits) is .Some(range) && range.most > 1.0 && scene.rect_of(of) is .Some(r) {
+            all.push(Bar { of, area: Area { x: r.x, y: r.y, w: r.w, h: r.h }, most: range.most, top: scene.eph.scroll_at(of, scene.now_ns).x })
+        }
+    }
+    all
+}
+
+priv fn thumb(p: Palette, it: Bar, mut v: ui.View<Msg>) {
+    let (tall, start) = thumb_of(it.area.h, it.most, it.top)
+    let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: 1.0, y: start, w: 5.0, h: tall }, fill: thumb_ink(p, it.grip is .Some(_)), radius: 2.5 })
+}
+
+/// The bar of what is scrolled here, while the pointer is elsewhere. Over it there is the one that can be dragged.
+fn standing_bar(m: Model, p: Palette, of: ui.Id, mut v: ui.View<Msg>) {
+    if m.bar is .Some(it) && it.of == of { return }
+    for it in m.standing {
+        if it.of != of { continue }
+        let layer = v.style(ui.Style { overlay: true, blocks_input: false })
+        v.col("bar", ui.Box { w: .Fill, h: .Fill, align: .End, style: layer }) { mut v =>
+            v.stack("track", ui.Box { w: .Fixed(BAR_W), h: .Fill }) { mut v => thumb(p, it, mut v) }
+            v.decorative()
+        }
+    }
 }
 
 /// Find whether the pointer is on a part of a control that is not pressed. True when it has to be drawn again.
@@ -94,11 +123,8 @@ priv fn Model.has_plain_part(m: Model, scene: ui.Scene<Msg>) -> Option<ui.Id> {
 fn bar_over(p: Palette, it: Bar, mut v: ui.View<Msg>) {
     let layer = v.style(ui.Style { overlay: true, blocks_input: false })
     v.col("bar", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: it.area.right() - BAR_W, top: it.area.y, right: 0.0, bottom: 0.0, specified: true }, style: layer }) { mut v =>
-        let (tall, start) = thumb_of(it.area.h, it.most, it.top)
         let is_held = it.grip is .Some(_)
-        v.stack("track", ui.Box { w: .Fixed(BAR_W), h: .Fixed(it.area.h) }) { mut v =>
-            let _ = v.paint_rect(ui.PaintRect { at: ui.Rect { x: 1.0, y: start, w: 5.0, h: tall }, fill: thumb_ink(p, is_held), radius: 2.5 })
-        }
+        v.stack("track", ui.Box { w: .Fixed(BAR_W), h: .Fixed(it.area.h) }) { mut v => thumb(p, it, mut v) }
         v.on_input { move e => match e.kind {
             .Down { button: .Left, .. } => .Send(.Bar(.Take(e.y)))
             .Move => if is_held { .Send(.Bar(.Drag(e.y))) } else { .Pass }

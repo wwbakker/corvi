@@ -274,7 +274,7 @@ test "a change that is finished waits for nobody" {
     m.unshelve()
     let before = m.waiting()
     assert before.agents == 1 && before.questions > 0
-    for i in 0..m.changes.len() { m.changes[i].phase = .Completed }
+    for i in 0..m.changes.len() { m.changes[i].state = .Completed }
     m.unshelve()
     assert m.waiting().agents == 0 && m.waiting().questions == 0 && m.asking_changes().is_empty()
 }

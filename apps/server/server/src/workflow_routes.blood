@@ -21,13 +21,20 @@ const RUN_PROJECT_SCRIPT: u32 = 535
 const PROJECT_PROMPTS: u32 = 536
 const SEND_PROJECT_PROMPT: u32 = 537
 
-const WORKFLOW_PATHS: [(str, str, u32); 18] = [
+const AWAIT_WORKFLOW: u32 = 538
+
+/// How long a request waits at most. A client asks again, before its own patience ends.
+const STEP_WAIT_MS: u64 = 240_000
+/// How often it looks, also when there is no news.
+const STEP_PACE_MS: u64 = 5_000
+
+const WORKFLOW_PATHS: [(str, str, u32); 19] = [
     ("GET", "/api/changes/:id/scripts", SCRIPTS), ("POST", "/api/changes/:id/scripts", RUN_SCRIPT), ("GET", "/api/changes/:id/prompts", PROMPTS), ("POST", "/api/changes/:id/prompts", SEND_PROMPT)
     ("GET", "/api/changes/:id/workflow", SHOW_WORKFLOW), ("PUT", "/api/changes/:id/workflow", REPLACE_WORKFLOW), ("DELETE", "/api/changes/:id/workflow", DETACH_WORKFLOW)
     ("POST", "/api/changes/:id/workflow/operations", OPERATE_WORKFLOW), ("POST", "/api/changes/:id/workflow/attach", ATTACH_WORKFLOW), ("POST", "/api/changes/:id/workflow/save-as", SAVE_WORKFLOW_AS)
     ("POST", "/api/changes/:id/workflow/agent", WAITING_AGENT), ("GET", "/api/changes/:id/workflow/guide", WORKFLOW_GUIDE), ("GET", "/api/changes/:id/workflow/library", WORKFLOW_LIBRARY)
     ("GET", "/api/workflow-pointers", WORKFLOW_POINTERS), ("GET", "/api/projects/:id/scripts", PROJECT_SCRIPTS), ("POST", "/api/projects/:id/scripts", RUN_PROJECT_SCRIPT)
-    ("GET", "/api/projects/:id/prompts", PROJECT_PROMPTS), ("POST", "/api/projects/:id/prompts", SEND_PROJECT_PROMPT)
+    ("GET", "/api/projects/:id/prompts", PROJECT_PROMPTS), ("POST", "/api/projects/:id/prompts", SEND_PROJECT_PROMPT), ("GET", "/api/changes/:id/workflow/await", AWAIT_WORKFLOW)
 ]
 
 /// A project with its terminals, for running something in them.
@@ -37,7 +44,7 @@ fn stage_of_project(project: corvi_projects.Project) -> corvi_scripts.Stage need
 
 fn answer_workflow(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
     needs {
-        corvi_base.Commands, corvi_base.News, corvi_calls.Answers, corvi_calls.Calls, corvi_change_workflow.Starts, corvi_changes.Changes, corvi_changes.Projects
+        corvi_base.Commands, corvi_base.News, corvi_change_workflow.Starts, corvi_changes.Changes, corvi_changes.Projects
         corvi_event_log.EventLog, corvi_scripts.Agents, corvi_settings.Settings, corvi_terminals.Outfitter, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Stdio
     } fails { corvi_base.Refusal } {
     if found.id == WORKFLOW_POINTERS {
@@ -83,16 +90,17 @@ fn answer_workflow(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answ
             let sent = corvi_base.read_body<corvi_api.FlowRequest>(ask)?
             let operation = corvi_change_workflow.read_operation(sent.operation)?
             let by = corvi_change_workflow.read_actor(sent.by)?
-            let phase = try { corvi_change_workflow.operate(change, operation, by)? } catch {
+            try { corvi_change_workflow.operate(change, operation, by)? } catch {
                 corvi_change_workflow.Stop { reason, message } => return stopped(reason, message)
                 refusal => fail refusal
             }
-            follow_phase(change, phase)
+            corvi_change_workflow.wait_for_actions(change)
             corvi_base.answer_json(200, corvi_change_workflow.view(change))
         }
         ATTACH_WORKFLOW => {
             let sent = corvi_base.read_body<corvi_api.FlowAttach>(ask)?
-            follow_phase(change, corvi_change_workflow.attach(change, sent.template, corvi_change_workflow.read_actor(sent.by)?)?)
+            corvi_change_workflow.attach(change, sent.template, corvi_change_workflow.read_actor(sent.by)?)?
+            corvi_change_workflow.wait_for_actions(change)
             corvi_base.answer_json(200, corvi_change_workflow.view(change))
         }
         SAVE_WORKFLOW_AS => corvi_base.answer_json(200, corvi_change_workflow.save_as(change, corvi_base.read_body<corvi_api.FlowSaveAs>(ask)?)?)
@@ -127,22 +135,33 @@ fn run_asked(stage: corvi_scripts.Stage, kind: corvi_configuration.Kind, ask: co
 /// What the rules of a workflow do not allow, with a reason that a client can act on.
 fn stopped(reason: str, message: str) -> corvi_web.Answer { corvi_base.answer_json(400, corvi_api.Refusal { error: message.clone(), reason: reason.clone() }) }
 
-/// Puts a change in the phase that its workflow came to. The workflow moved already, so a phase that cannot be set is
-/// only written in the log.
-fn follow_phase(seen: corvi_changes.Change, phase: str)
-    needs {
-        corvi_base.News, corvi_calls.Answers, corvi_calls.Calls, corvi_changes.Changes, corvi_changes.Projects, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock, std.sys.Stdio
-    } {
-    if phase.is_empty() { return }
-    let done: Result<(), corvi_base.Refusal> = try {
-        // Somebody can have changed it since this request began.
-        let change = corvi_changes.Changes.find(seen.id)? ?? return
-        if change.is_finished() || change.phase.name() == phase { return }
-        let edited = corvi_changes.edit(change, corvi_api.ChangePatch { state: .Some(phase.clone()) }, .Null)?
-        if edited.has_started { corvi_trackers.start(edited.change) }
-        corvi_base.News.announce("changes")
+/// Holds a request as long as the workflow of a change is at a step that Corvi does, and answers what the agent reads then.
+fn attend_workflow(mut visit: corvi_web.Visit, found: corvi_web.Found) -> corvi_web.Reply
+    needs { corvi_base.Commands, corvi_changes.Changes, corvi_changes.Projects, corvi_settings.Settings, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll } {
+    let answer: Result<corvi_web.Answer, corvi_base.Refusal> = try {
+        let id = found.place("id") ?? ""
+        let change = corvi_changes.must_find(id)?
+        let wait = number_asked(visit.ask, "wait", 0, "wait needs a whole, non-negative number")?
+        let until = corvi_web.now_ms() + if wait is .Some(seconds) { std.num.min(seconds * 1_000, STEP_WAIT_MS) } else { STEP_WAIT_MS }
+        let is_busy = true
+        while is_busy {
+            change = corvi_changes.must_find(id)?
+            is_busy = !change.is_finished() && corvi_change_workflow.is_at_corvis_step(change)
+            let now = corvi_web.now_ms()
+            if is_busy && (now >= until || visit.next_news(std.num.min(until, now + STEP_PACE_MS)) is .Over) { break }
+        }
+        corvi_base.answer_json(200, corvi_change_workflow.guide_awaited(change, is_busy))
     }
-    if done is .Err(refusal) { corvi_base.complain("could not move ${seen.id} to $phase with its workflow: ${refusal.message()}") }
+    .Answer { answer: match answer { .Ok(it) => it, .Err(refusal) => refusal.answer() } }
+}
+
+/// What Corvi does for a step of a workflow.
+layer InTrackers: corvi_change_workflow.Actions
+    needs { corvi_base.News, corvi_calls.Answers, corvi_calls.Calls, corvi_changes.Changes, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock, std.sys.Stdio } {
+    fn act(change: corvi_changes.Change, action: str) -> str fails { corvi_base.Refusal } {
+        if action != "start-ticket" { fail corvi_base.wrong("no such action: $action") }
+        begin_work(change)?.1
+    }
 }
 
 /// Makes new checkouts ready, and says in the log what could not be started.
@@ -155,5 +174,6 @@ fn attend_starts(shop: Shop) needs { Machine } {
     provide {
         corvi_settings.Kept(shop.keeper), corvi_base.Telling(shop.room), corvi_changes.OnDisk(shop.books), corvi_changes.InProjects, corvi_event_log.Written(shop.writing), corvi_base.Running(shop.runner), corvi_projects.Known, Outfits
         corvi_change_workflow.ByWorkflow, corvi_terminals.InOffice(shop.office), corvi_harnesses.Trusting(shop.trusting), corvi_orchestrator.InLedger(shop.ledger), AsUser
+        corvi_calls.Remembered(shop.memory), InTrackers
     } { shop.lounge.attend() }
 }

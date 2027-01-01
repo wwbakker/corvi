@@ -9,8 +9,6 @@ pub enum BenchDeed {
     LetGo
     Key(ui.KeyIn)
     Choose(Chosen)
-    /// Fold or unfold what happened.
-    History
     Zoom { larger: bool }
     /// A field: its name, and what it says now. Typing in one that is a name of the graph waits for `Keep`.
     Set { name: str, value: str }
@@ -31,11 +29,10 @@ pub enum BenchDeed {
     Do
     PickOutcome { text: str, is_other: bool }
     TypeOutcome { text: str, is_other: bool }
-    Add(str)
-    /// Take one in hand; it moves with the pointer, and is added where it is let go over the drawing.
-    Lift { key: str, at: Spot }
-    Carry { key: str, at: Spot }
-    Drop { key: str, at: Spot }
+    /// Choose a tile of the dialog, by its key; and with that be done. An arrow goes to another one.
+    PickTile(str)
+    TakeTile(str)
+    TileKey { from: str, key: ui.KeyIn }
     OpenFile { kind: str, reference: str }
     Agent { waiting: str }
 }
@@ -75,7 +72,6 @@ pub fn Bench.heard(mut b: Bench, given: corvi_flow.Flow, deed: BenchDeed) -> Ben
         .LetGo => b.grip = .Nothing
         .Key(key) => return b.keyed(flow, key)
         .Choose(what) => b.pick_out(what)
-        .History => b.has_history = !b.has_history
         .Zoom { larger } => {
             let next = b.zoom * if larger { 1.25 } else { 0.8 }
             b.zoom = if next > 1.6 { 1.6 } else if next < 0.3 { 0.3 } else { next }
@@ -127,24 +123,12 @@ pub fn Bench.heard(mut b: Bench, given: corvi_flow.Flow, deed: BenchDeed) -> Ben
             }
         }
         .TypeOutcome { text, is_other } => if is_other { b.other = text.clone() } else { b.outcome = text.clone() }
-        .Add(key) => {
-            let at = if b.step() is .Some(step) { Spot { x: step.position.x.to_f32() + NODE_W + 40.0, y: step.position.y.to_f32() } } else { below(flow) }
-            return b.add(flow, key, at)
+        .PickTile(key) => b.picked = key.clone()
+        .TakeTile(key) => {
+            b.picked = key.clone()
+            return .Else(.Do)
         }
-        .Lift { key, at } => {
-            b.pick_out(.Tool(key.clone()))
-            b.carried = .Some((key.clone(), at))
-        }
-        .Carry { key, at } => b.carried = .Some((key.clone(), at))
-        .Drop { key, at } => {
-            b.carried = .None
-            if b.is_locked { return .Nothing }
-            let map = b.shape(flow)
-            if !b.sight.holds(at) { return .Nothing }
-            let to = map.under(at.x - b.corner.x, at.y - b.corner.y)
-            return b.add(flow, key, Spot { x: to.x - NODE_W / 2.0, y: to.y - NODE_H / 2.0 })
-        }
-        .Halt(_) | .Jump(_) | .Do | .OpenFile { .. } | .Agent { .. } => return .Else(deed.clone())
+        .Halt(_) | .Jump(_) | .Do | .OpenFile { .. } | .Agent { .. } | .TileKey { .. } => return .Else(deed.clone())
     }
     .Nothing
 }
@@ -281,21 +265,56 @@ pub fn Bench.menu(b: Bench, flow: corvi_flow.Flow) -> Vec<(str, BenchDeed)> {
         out.push(("Connect to End", .Join { from: id.clone(), to: "" }))
         out.push(("Duplicate", .Double(id.clone())))
     }
-    if step.workflow.is_empty() && !points && (can_edit || !b.is_template) { out.push(("Save to the catalogue…", .Ask(.Save { step: id.clone(), steps: [] }))) }
+    if can_edit && step.workflow.is_empty() && !points { out.push(("Change what it does…", .Ask(.Action { step: id.clone() }))) }
+    if step.workflow.is_empty() && !points && (can_edit || !b.is_template) { out.push(("Save to the workflow steps…", .Ask(.Save { step: id.clone(), steps: [] }))) }
     if can_edit { out.push(("Delete the step…", .Ask(.Cut(.Steps([id]))))) }
     out
 }
 
 // --- The graph
 
-priv fn below(flow: corvi_flow.Flow) -> Spot {
+/// Under the lowest step, of this block when it has a name.
+priv fn below(flow: corvi_flow.Flow, block: str) -> Spot {
     let at = Spot { x: 0.0, y: 0.0 }
-    for i in 0..flow.steps.len() {
-        if i == 0 { at.x = flow.steps[0].position.x.to_f32() }
-        let y = flow.steps[i].position.y.to_f32() + 140.0
+    let is_first = true
+    for one in flow.steps {
+        if !block.is_empty() && one.block != block { continue }
+        if is_first { at.x = one.position.x.to_f32() }
+        is_first = false
+        let y = one.position.y.to_f32() + 140.0
         if y > at.y { at.y = y }
     }
     at
+}
+
+/// Where a new step comes, and in which block: beside the one that is chosen, or else under the others. Never on top of another.
+priv fn Bench.room_for_one(b: Bench, flow: corvi_flow.Flow) -> (Spot, str) {
+    let (at, block) = if b.step() is .Some(step) { (Spot { x: step.position.x.to_f32() + NODE_W + 40.0, y: step.position.y.to_f32() }, step.block.clone()) }
+    else if b.chosen is .Block(id) { (below(flow, id), id.clone()) } else { (below(flow, ""), "") }
+    while flow.steps.any({ it => (it.position.x.to_f32() - at.x).abs() < NODE_W && (it.position.y.to_f32() - at.y).abs() < NODE_H }) { at.x += NODE_W + 40.0 }
+    (at, block)
+}
+
+/// Add what is chosen in the dialog.
+pub fn Bench.add(b: Bench, given: corvi_flow.Flow) -> BenchSays {
+    let flow = given.clone()
+    if b.is_locked { return .Nothing }
+    let .Some(one) = b.choice() else { return .Nothing }
+    let (at, block) = b.room_for_one(flow)
+    let step = one.step.clone()
+    step.block = block
+    let id = flow.add_step(step, at.x.to_f64(), at.y.to_f64())
+    .Edit { flow, is_typing: false, then: .Choose(.Steps([id])) }
+}
+
+/// How much further down the drawing has to go for the chosen step to be seen; less than nothing is up.
+pub fn Bench.way_to_step(b: Bench) -> f32 {
+    let .Some(flow) = b.flow.clone() else { return 0.0 }
+    let .Some(step) = b.step() else { return 0.0 }
+    let map = b.shape(flow)
+    let area = map.shown(map.steps[flow.place(step.id) ?? return 0.0])
+    let top = b.sight.y - b.corner.y
+    if area.bottom() + EDGE > top + b.sight.h { area.bottom() + EDGE - top - b.sight.h } else if area.y - EDGE < top { area.y - EDGE - top } else { 0.0 }
 }
 
 /// A way out of a step: made at once, or after a question which outcome it is.
@@ -319,17 +338,6 @@ priv fn Bench.join(mut b: Bench, given: corvi_flow.Flow, from: str, to: str) -> 
     .Nothing
 }
 
-priv fn Bench.add(mut b: Bench, given: corvi_flow.Flow, key: str, at: Spot) -> BenchSays {
-    let flow = given.clone()
-    let .Some(i) = b.tool(key) else { return .Nothing }
-    if b.is_locked { return .Nothing }
-    let step = b.tools[i].step.clone()
-    // Dropped in a block's frame, it is one of its steps.
-    step.block = b.shape(flow).block_at(flow, Spot { x: at.x + NODE_W / 2.0, y: at.y + NODE_H / 2.0 })
-    let id = flow.add_step(step, at.x.to_f64(), at.y.to_f64())
-    .Edit { flow, is_typing: false, then: .Choose(.Steps([id])) }
-}
-
 // --- The fields
 
 /// A field beside the drawing got another value.
@@ -349,8 +357,8 @@ priv fn Bench.set_part(mut b: Bench, flow: corvi_flow.Flow, name: str, value: st
             let .Some(at) = next.place(step.id) else { return .Nothing }
             match name {
                 "step label" => next.steps[at].label = value.clone()
-                "kind" => next.steps[at].kind = value.clone()
-                "phase" => next.steps[at].phase = value.clone()
+                "color" => next.steps[at].color = value.clone()
+                "from any" => next.steps[at].from_any = !value.is_empty()
                 _ => return .Nothing
             }
         }

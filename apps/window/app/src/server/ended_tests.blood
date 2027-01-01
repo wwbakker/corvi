@@ -11,7 +11,7 @@ priv fn kept() -> Kept {
     let out: Vec<corvi_core.Command> = []
     k.server.answered(.Workspaces, "", 200, "{\"workspaces\":[{\"id\":\"default\",\"name\":\"Default\"}]}", mut out)
     k.m.is_arriving = true
-    k.opens([one_of("a", "Implementation"), one_of("b", "Ideation")])
+    k.opens([one_of("a", ""), one_of("b", "")])
     k.m.granted(.Office(.Listed { workspace: "default" }), 200, "{\"projects\":[{\"id\":\"shop\",\"workspace\":\"default\",\"path\":\"/p\",\"title\":\"Shop\",\"repositories\":[],\"archived\":false,\"revision\":\"r1\"}]}")
     k.m.adopt(k.server)
     k
@@ -64,10 +64,10 @@ test "a page says that the changes that ended are being read, or could not be" {
     assert k.m.unread_ended() == "Reading the changes that ended…"
     k.hears(ALL, 500, "{\"error\":\"no\"}")
     assert k.m.unread_ended() == "Could not read the changes that ended."
-    k.hears(ALL, 200, "[${one_of("a", "Implementation")},${one_of("old", "Completed")}]")
+    k.hears(ALL, 200, "[${one_of("a", "")},${one_of("old", "Completed")}]")
     assert k.m.unread_ended().is_empty() && k.m.place_of("old") is .Some(_)
     // What was read stays while it is read again.
-    k.opens([one_of("a", "Implementation")])
+    k.opens([one_of("a", "")])
     assert k.m.unread_ended().is_empty() && k.m.place_of("old") is .Some(_)
 }
 
@@ -109,22 +109,22 @@ test "a workspace that does not answer is named on the page with the changes tha
 test "you stay on a change that is completed while you look at it" {
     let k = kept()
     k.m.update(.Go(.Change { at: 0, view: .Workflow }))
-    k.opens([one_of("b", "Ideation")])
+    k.opens([one_of("b", "")])
     assert k.m.open_change() is .Some(at) && k.m.changes[at].id == "a"
     assert k.asks().contains("GET /changes/a ")
     k.hears(.Sought { change: "a" }, 200, one_of("a", "Completed"))
     let Some(at) = k.m.open_change() else { assert false; return }
-    assert k.m.changes[at].id == "a" && k.m.changes[at].phase is .Completed && k.m.listed().len() == 1
-    k.opens([one_of("b", "Ideation"), one_of("a", "Implementation")])
+    assert k.m.changes[at].id == "a" && k.m.changes[at].state is .Completed && k.m.listed().len() == 1
+    k.opens([one_of("b", ""), one_of("a", "")])
     std.test.assert_eq("reopened, once", k.m.changes.filter({ it => it.id == "a" }).len(), 1u64)
     // One that is gone leaves its page.
-    k.opens([one_of("b", "Ideation")])
+    k.opens([one_of("b", "")])
     k.hears(.Sought { change: "a" }, 404, "{\"error\":\"no change a\"}")
     assert k.m.screen is .Project { .. } && k.m.place_of("a") is .None
 }
 
 test "a change that is known by its id alone is read and opened, or said to be gone" {
-    for (status, body, told) in [(200u64, one_of("old", "Completed"), ""), (404, "{\"error\":\"no change old\"}", GONE.clone()), (200, one_of("old", "Implementation"), NOT_SHOWN.clone()), (500, "{\"error\":\"It broke.\"}", "It broke.")] {
+    for (status, body, told) in [(200u64, one_of("old", "Completed"), ""), (404, "{\"error\":\"no change old\"}", GONE.clone()), (200, one_of("old", ""), NOT_SHOWN.clone()), (500, "{\"error\":\"It broke.\"}", "It broke.")] {
         let k = kept()
         k.m.update(.Project(.ShowChange("old")))
         assert k.m.notice.is_empty() && k.asks().contains("GET /changes/old ")
@@ -151,9 +151,9 @@ test "the change that is picked for an entry stays picked when more of them are 
     assert !k.asks().contains("GET /changes ")
     k.m.update(.Toggle(.EntryChange))
     assert k.asks().contains("GET /changes ")
-    k.hears(ALL, 200, "[${one_of("old", "Completed")},${one_of("a", "Implementation")},${one_of("b", "Ideation")}]")
+    k.hears(ALL, 200, "[${one_of("old", "Completed")},${one_of("a", "")},${one_of("b", "")}]")
     assert k.m.entry_changes().len() == 3
-    k.opens([one_of("new", "Ideation"), one_of("a", "Implementation"), one_of("b", "Ideation")])
+    k.opens([one_of("new", ""), one_of("a", ""), one_of("b", "")])
     std.test.assert_eq("offered", k.m.options_of(.EntryChange).len(), 5u64)
     std.test.assert_eq("picked", k.m.changes[k.m.entry_changes()[k.m.picked(.EntryChange) - 1]].id, "b")
 }
@@ -166,7 +166,7 @@ test "a menu with changes offers those that are read while it is open" {
         let .Some(it) = d.m.hung else { std.test.fail_msg("no menu of $choice"); return }
         assert it.place is .Some(_) && it.menu.items[0].name == all
         let many = it.menu.items.len()
-        d.m.changes.push(Change { id: "read-later", phase: .Completed, ..d.m.changes[0].clone() })
+        d.m.changes.push(Change { id: "read-later", state: .Completed, ..d.m.changes[0].clone() })
         d.show()
         let .Some(now) = d.m.hung else { assert false; return }
         std.test.assert_eq("items of $choice", now.menu.items.len(), many + 1)

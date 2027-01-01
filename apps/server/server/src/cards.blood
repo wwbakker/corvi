@@ -24,13 +24,14 @@ fn cards() -> Vec<corvi_api.CardInfo> {
 
 fn answer_card(id: u32, change: corvi_changes.Change, found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
     needs {
-        corvi_base.Commands, corvi_calls.Answers, corvi_calls.Calls, corvi_changes.Changes, corvi_changes.Errands, corvi_changes.Projects, corvi_settings.Settings, corvi_terminals.Outfitter, corvi_terminals.Terminals
+        corvi_base.Commands, corvi_base.News, corvi_calls.Answers, corvi_calls.Calls, corvi_changes.Changes, corvi_changes.Errands, corvi_changes.Projects, corvi_event_log.EventLog, corvi_settings.Settings, corvi_terminals.Outfitter, corvi_terminals.Terminals
         std.sys.Clock, std.sys.Fs, std.sys.Stdio, corvi_trackers.azure.Finders
     } fails { corvi_base.Refusal } {
     if id == CARDS {
         let scope = corvi_settings.Settings.now().workspace(change.workspace).scope
         return corvi_base.answer_json(200, cards().filter({ it => scope.has_extension(it.name) }))
     }
+    let change = change.clone()
     let name = found.place("card") ?? ""
     let card = cards().filter({ it => it.name == name })
     if card.is_empty() { fail corvi_base.missing("unknown extension") }
@@ -40,6 +41,7 @@ fn answer_card(id: u32, change: corvi_changes.Change, found: corvi_web.Found, as
         if change.is_finished() { fail corvi_base.conflict("${change.id} is finished") }
         path = corvi_base.read_body<corvi_api.CardAct>(ask)?.arg
         act(card[0], change, found.place("action") ?? "", path)?
+        change = corvi_changes.must_find(change.id)?
     }
     if card[0].per_repo && path.is_empty() { return whole(corvi_api.Card { integration: name, title: card[0].title.clone(), state: "error", summary: "${card[0].title} reports per repository" }) }
     if !card[0].per_repo {
@@ -62,10 +64,14 @@ fn checkout_at(change: corvi_changes.Change, path: str) -> corvi_changes.Checkou
 
 /// Does what a button of a card asks.
 fn act(card: corvi_api.CardInfo, change: corvi_changes.Change, action: str, path: str)
-    needs { corvi_base.Commands, corvi_calls.Answers, corvi_changes.Changes, corvi_changes.Projects, corvi_settings.Settings, corvi_terminals.Outfitter, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { corvi_base.Refusal } {
+    needs { corvi_base.Commands, corvi_base.News, corvi_calls.Answers, corvi_calls.Calls, corvi_changes.Changes, corvi_changes.Projects, corvi_event_log.EventLog, corvi_settings.Settings, corvi_terminals.Outfitter, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { corvi_base.Refusal } {
     match card.name {
         "git" => if corvi_changes.run_card(change, action, path)? { set_up_quietly(change, [path.clone()]) }
         "github" => corvi_trackers.github.run_card(change, checkout_at(change, path)?, action)?
+        "jira" => {
+            if action != corvi_trackers.jira.START_WORK { fail corvi_base.wrong("no such action: $action") }
+            let _ = begin_work(change)?
+        }
         _ => fail corvi_base.wrong("${card.title} has no actions")
     }
 }

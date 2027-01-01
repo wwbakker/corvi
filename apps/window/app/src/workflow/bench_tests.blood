@@ -21,6 +21,12 @@ priv fn Model.ways_drawn(m: Model) -> str {
     out
 }
 
+/// Adds what has this key, as the dialog does.
+priv fn Model.add_step(mut m: Model, key: str) {
+    m.update(.Bench(.Ask(.Add)))
+    m.update(.Bench(.TakeTile(key.clone())))
+}
+
 /// The pointer down on a step, along, and up.
 priv fn Model.drag_step(mut m: Model, id: str, dx: f32, dy: f32) {
     m.update(.Bench(.Press { under: .Step(id.clone()), at: Spot { x: 10.0, y: 10.0 }, many: false, is_right: false }))
@@ -105,7 +111,8 @@ test "a delete asks first, and never takes the step the workflow is at" {
     m.update(.Bench(.Key(.Delete)))
     assert m.dialog() == .Some(.Bench) && m.ways_drawn() == "a-->b b--> "
     m.update(.Bench(.Do))
-    assert m.dialog() is .None && m.ways_drawn() == "" && m.bench.chosen is .Nothing
+    // What led to it leads on to where it led.
+    assert m.dialog() is .None && m.ways_drawn() == "a--> " && m.bench.chosen is .Nothing
 }
 
 test "a step's new id waits for the end of the typing, and must be free" {
@@ -135,6 +142,160 @@ test "what is typed beside the drawing is sent when the typing stops" {
     m.now_ns += KEEP_NS
     m.poll()
     assert m.sent().contains("X Do a.") && m.words(name) == "X Do a."
+}
+
+/// On a workflow with a step that has a prompt and one that has a script to choose from.
+priv fn on_choosing() -> Model {
+    let m = on_flow()
+    m.follow()
+    let one = "\"label\":\"Look\",\"kind\":\"agent\",\"halt\":false"
+    m.granted(.Templates { change: "a" }, 200, "{\"templates\":[],\"steps\":[],\"actions\":[{\"key\":\"start-ticket\",\"id\":\"start-ticket\",$one,\"action\":\"start-ticket\",\"instructions\":\"\"}],\"prompts\":[{\"key\":\"workspace:look\",\"id\":\"look\",$one,\"prompt\":\"look\",\"instructions\":\"Look at it.\",\"source\":\"workspace\"}],\"scripts\":[{\"key\":\"repository:shop:look\",\"id\":\"look\",$one,\"script\":\"look\",\"instructions\":\"\",\"source\":\"repository\",\"sourceLabel\":\"shop\"}],\"workspace\":\"w\"}")
+    m.lay_form()
+    m.update(.Bench(.Choose(.Steps(["b"]))))
+    m.update(.Bench(.Ask(.Action { step: "b" })))
+    m
+}
+
+priv fn Model.step_b(m: Model) -> corvi_flow.FlowStep {
+    if m.bench.flow is .Some(flow) && flow.place("b") is .Some(at) { flow.steps[at].clone() } else { empty_tool().step }
+}
+
+test "what a step does is chosen out of all that it can do, and its ways out are then those of Corvi" {
+    let m = on_choosing()
+    std.test.assert_eq("offered", m.bench.actions().map { it => "${it.key} (${it.place})" }, ["written (for the agent, or you)", "user (only you finish it)", "action start-ticket (Corvi does it)", "prompt workspace:look (workspace)", "script repository:shop:look (shop)"])
+    assert m.dialog() == .Some(.Bench) && m.bench.picked == WRITTEN
+    // Only the button does it.
+    m.update(.Bench(.PickTile("script repository:shop:look")))
+    assert m.step_b().script.is_empty()
+    m.update(.Bench(.Do))
+    assert m.dialog() is .None && m.step_b().script == "look" && m.step_b().outcomes.is_empty()
+    if m.bench.flow is .Some(flow) { for edge in flow.edges { if edge.from == "b" { assert edge.outcome.is_empty() || edge.outcome == "ok" || edge.outcome == "failed" } } }
+    m.now_ns += KEEP_NS
+    m.poll()
+    assert m.sent().contains("\\\"script\\\":\\\"look\\\"")
+    m.update(.Bench(.Ask(.Action { step: "b" })))
+    assert m.bench.picked == "script repository:shop:look"
+    m.update(.Bench(.TakeTile(YOURS)))
+    assert m.dialog() is .None && m.step_b().kind == "user" && m.step_b().script.is_empty()
+}
+
+test "a prompt gives a step of a change its text, and what was written there is told to go" {
+    let m = on_choosing()
+    let .Some(flow) = m.bench.flow.clone() else { assert false; return }
+    let (_, lost) = m.bench.with_action(flow, "b", "prompt workspace:look")
+    std.test.assert_eq("lost", lost, "The instructions that are written in this step are replaced.")
+    m.update(.Bench(.TakeTile("prompt workspace:look")))
+    assert m.step_b().prompt == "look" && m.step_b().instructions == "Look at it." && m.words(m.bench_words()) == "Look at it."
+    // It is still there, so nothing is lost when the step does something else.
+    let .Some(flow) = m.bench.flow.clone() else { assert false; return }
+    let (next, lost) = m.bench.with_action(flow, "b", "script repository:shop:look")
+    let .Some(at) = next.place("b") else { assert false; return }
+    assert lost.is_empty() && next.steps[at].instructions.is_empty()
+    // Its text stays when it becomes your own.
+    let (own, _) = m.bench.with_action(flow, "b", WRITTEN)
+    assert own.steps[at].prompt.is_empty() && own.steps[at].instructions == "Look at it."
+}
+
+test "what was changed of a prompt's text is back when the prompt is chosen again" {
+    let m = on_choosing()
+    m.update(.Bench(.TakeTile("prompt workspace:look")))
+    let .Some(flow) = m.bench.flow.clone() else { assert false; return }
+    let .Some(at) = flow.place("b") else { assert false; return }
+    flow.steps[at].instructions = "Look twice."
+    let (next, lost) = m.bench.with_action(flow, "b", "prompt workspace:look")
+    assert !lost.is_empty() && next.steps[at].instructions == "Look at it." && next.steps[at].prompt == "look"
+}
+
+test "what a step names is found by its name, its path and its key" {
+    let m = on_choosing()
+    let step = m.step_b()
+    for (prompt, script, key) in [("look", "", "prompt workspace:look"), ("workspace:look", "", "prompt workspace:look"), ("", "look", "script repository:shop:look"), ("", "repository:shop:look", "script repository:shop:look"), ("", "other/look", "")] {
+        let one = corvi_flow.FlowStep { prompt: prompt.clone(), script: script.clone(), ..step.clone() }
+        std.test.assert_eq("$prompt$script", if m.bench.action_of(one) is .Some(it) { it.key } else { "" }, key)
+    }
+}
+
+test "of a script that two checkouts have is said that one is to be chosen" {
+    let m = on_choosing()
+    let step = corvi_flow.FlowStep { script: "look", ..m.step_b() }
+    assert !m.bench.has_several(step)
+    let .Some(at) = m.bench.tools.find_index({ it => it.key == "script repository:shop:look" }) else { assert false; return }
+    m.bench.tools.push(BenchTool { key: "script repository:office:look", step: m.bench.tools[at].step.clone(), inner: .None, rack: .Scripts, place: "office" })
+    assert m.bench.has_several(step) && m.bench.action_of(step) is .None
+    assert !m.bench.has_several(corvi_flow.FlowStep { script: "repository:shop:look", ..step.clone() })
+}
+
+test "a deleted step with two ways on takes its lines along" {
+    let m = on_flow()
+    m.granted(.Flow { change: "a" }, 200, DRAWN.replace("{\"from\":\"b\"}", "{\"from\":\"b\",\"outcome\":\"good\"},{\"from\":\"b\",\"to\":\"c\",\"outcome\":\"bad\"}"))
+    m.lay_form()
+    std.test.assert_eq("before", m.ways_drawn(), "a-->b b-good-> b-bad->c ")
+    m.update(.Bench(.Choose(.Steps(["b"]))))
+    m.update(.Bench(.Key(.Delete)))
+    m.update(.Bench(.Do))
+    std.test.assert_eq("after", m.ways_drawn(), "")
+    assert m.dialog() is .None
+}
+
+test "a step of a template points to the prompt that is chosen, and to a script that is not seen" {
+    let m = on_template()
+    m.update(.Bench(.Choose(.Steps(["notes"]))))
+    m.update(.Bench(.Ask(.Action { step: "notes" })))
+    m.update(.Bench(.TakeTile("prompt workspace:prompts/sharpen-plan")))
+    let text = m.words(m.bench.of)
+    assert text.contains("prompt: sharpen-plan") && !text.contains("Say what is new")
+    m.lay_form()
+    // It is shown here, and written in its own file.
+    assert m.bench.step() is .Some(step) && !step.instructions.is_empty() && m.bench.reads_prompt(step) && m.bench.problems.is_empty()
+    for name in ["prompts/sharpen-plan", "workspace:prompts/sharpen-plan"] {
+        m.rewrite(m.bench.of.clone(), text.replace("prompt: sharpen-plan", "prompt: $name"))
+        m.lay_form()
+        assert m.bench.step() is .Some(step) && m.bench.action_of(step) is .Some(it) && it.key == "prompt workspace:prompts/sharpen-plan"
+    }
+    m.rewrite(m.bench.of.clone(), text.replace("prompt: sharpen-plan", "script: only-in-a-checkout"))
+    m.lay_form()
+    assert m.bench.problems.is_empty() && m.bench.step() is .Some(step) && m.bench.action_of(step) is .None && m.bench.gap("notes").is_empty()
+}
+
+test "a script with other ways out says which lines go" {
+    let m = on_choosing()
+    let .Some(flow) = m.bench.flow.clone() else { assert false; return }
+    flow.edges = [corvi_flow.FlowEdge { from: "b", to: "a", outcome: "again" }, corvi_flow.FlowEdge { from: "b", to: "", outcome: "ok" }]
+    let .Some(at) = flow.place("b") else { assert false; return }
+    flow.steps[at].outcomes = ["again", "ok"]
+    let (next, lost) = m.bench.with_action(flow, "b", "action start-ticket")
+    std.test.assert_eq("lost", lost, "It ends with ok or failed then, and no longer with again: the line for that goes.")
+    assert next.edges.len() == 1 && next.edges[0].outcome == "ok"
+}
+
+test "the arrows go over what a step can do, and Enter takes it" {
+    let d = Desk.opened([.Go(.Change { at: 2, view: .Workflow }), .Arrange(.ViewOnly), .Bench(.Choose(.Steps(["review"])))])
+    for one in d.w.routing.displayed.tabs {
+        let id = ui.Id { bits: one.owner.key }
+        if !said_name(d.w, id).starts_with("Change what it does, now Written instructions") { continue }
+        assert d.click_on(id)
+        break
+    }
+    assert d.m.dialog() == .Some(.Bench)
+    std.test.assert_eq("picked", d.m.bench.picked, WRITTEN)
+    assert d.w.rect_of(choice_place(d.m.bench, WRITTEN)) is .Some(_)
+    assert d.w.focused() == choice_place(d.m.bench, WRITTEN)
+    for (key, to) in [(ui.KeyIn.Right, YOURS), (.Right, "action start-ticket"), (.Down, "prompt workspace:summarise-changes"), (.Down, "script workspace:clean-the-build"), (.Left, "script workspace:run-the-checks"), (.Up, "prompt workspace:sharpen-plan")] {
+        d.send(.Key { key })
+        std.test.assert_eq("where $key goes", d.m.bench.picked, to)
+        assert d.w.focused() == choice_place(d.m.bench, to)
+    }
+    assert d.click_on(choice_place(d.m.bench, "script workspace:run-the-checks")) && d.m.bench.picked == "script workspace:run-the-checks" && d.m.dialog() == .Some(.Bench)
+    d.send(.Key { key: .Enter })
+    assert d.m.dialog() is .None && d.m.bench.step() is .Some(step) && step.script == "run-the-checks"
+}
+
+test "a script that failed is told over the drawing with its terminal, and runs again with a click" {
+    let d = Desk.opened([.Go(.Change { at: 4, view: .Workflow }), .Arrange(.ViewOnly)])
+    let view = "body/page/work/behind/sheet/panes/view"
+    assert d.is_there("$view/failed/window")
+    d.click("$view/workflow-head/continue")
+    assert d.w.rect_of(place_of("$view/failed")) is .None && d.w.rect_of(place_of("$view/workflow-head/continue")) is .None
 }
 
 test "a file that does not read is told, and can be let go of" {
@@ -240,10 +401,10 @@ test "a step that is added names its file as the server says, and by its id when
     let m = on_flow()
     m.follow()
     m.granted(.Templates { change: "a" }, 200, library_with("check").replace("\"id\":\"check\"", "\"id\":\"check\",\"name\":\"workspace:check\""))
-    m.update(.Bench(.Add("workspace:check")))
+    m.add_step("workspace:check")
     assert m.bench.flow is .Some(flow) && flow.steps.any({ it => it.id == "check" && it.step == "workspace:check" })
     m.granted(.Templates { change: "a" }, 200, library_with("ship"))
-    m.update(.Bench(.Add("workspace:ship")))
+    m.add_step("workspace:ship")
     assert m.bench.flow is .Some(flow) && flow.steps.any({ it => it.id == "ship" && it.step == "ship" })
 }
 
@@ -489,8 +650,7 @@ test "the ground of the drawing is held to scroll it" {
     d.send(.Down { x, y: r.y + 200.0 })
     d.send(.Move { x, y: r.y + 170.0 })
     d.show()
-    std.test.assert_eq("most $most", d.w.scroll_of(of), if most < 30.0 { most } else { 30.0f32 })
-    assert most > 0.0
+    assert most > 0.0 && (d.w.scroll_of(of) - if most < 30.0 { most } else { 30.0f32 }).abs() < 0.01
 }
 
 test "a template opens as its drawing, and has its text a click away" {
@@ -511,7 +671,7 @@ test "a new template is only Start and End, and what is added first begins it" {
     assert flow.steps.is_empty() && flow.edges.is_empty() && flow.label == "mine"
     assert m.bench.problems.len() == 1 && m.bench.problems[0].contains("at least one step")
     assert m.bench.tools.len() > 0
-    m.update(.Bench(.Add(m.bench.tools[0].key.clone())))
+    m.add_step(m.bench.tools[0].key.clone())
     let .Some(now) = m.bench.flow.clone() else { assert false; return }
     assert now.steps.len() == 1 && now.start == now.steps[0].id && m.bench.problems.is_empty()
     assert m.words(m.bench.of).contains("start: ${now.start}")
@@ -519,41 +679,119 @@ test "a new template is only Start and End, and what is added first begins it" {
 
 const SIDE: str = "body/page/work/behind/sheet/panes/view/bench/side"
 
-test "the catalogue stays over the properties, and the edge between them is dragged" {
+test "the properties are over the history, and the edge between them is dragged" {
     let d = Desk.opened([.Go(.Change { at: 2, view: .Workflow }), .Arrange(.ViewOnly)])
     d.m.update(.Bench(.Choose(.Steps(["plan"]))))
     let .Some(side) = d.w.rect_of(place_of(SIDE)) else { assert false; return }
     d.m.bench.side_h = side.h
     d.show()
-    let .Some(before) = d.w.rect_of(place_of("$SIDE/catalogue")) else { assert false; return }
     let .Some(about) = d.w.rect_of(place_of("$SIDE/about")) else { assert false; return }
-    assert before.y + before.h < about.y && d.m.bench.chosen == .Steps(["plan"])
+    let .Some(before) = d.w.rect_of(place_of("$SIDE/history")) else { assert false; return }
+    assert about.y + about.h < before.y && before.h < about.h
     let .Some(edge) = d.w.rect_of(place_of("$SIDE/edge")) else { assert false; return }
     let x = edge.x + 20.0
     let y = edge.y + edge.h / 2.0
     d.send(.Move { x, y })
     assert d.w.cursor() == .ResizeNS
     d.send(.Down { x, y })
-    d.send(.Move { x, y: y + 60.0 })
+    d.send(.Move { x, y: y - 60.0 })
     // Also where the edge is not under it.
-    d.send(.Move { x: 10.0, y: y + 60.0 })
+    d.send(.Move { x: 10.0, y: y - 60.0 })
     assert d.w.cursor() == .ResizeNS
-    d.send(.Move { x, y: y + 60.0 })
-    d.send(.Up { x, y: y + 60.0 })
-    let .Some(after) = d.w.rect_of(place_of("$SIDE/catalogue")) else { assert false; return }
+    d.send(.Move { x, y: y - 60.0 })
+    d.send(.Up { x, y: y - 60.0 })
+    let .Some(after) = d.w.rect_of(place_of("$SIDE/history")) else { assert false; return }
     assert (after.h - before.h - 60.0).abs() < 1.0
     // It is as high in the next window.
     let next = Model.empty()
     next.recall(d.m.habits_now())
-    assert (next.habits.catalogue - d.m.habits.catalogue).abs() < 1.0
+    assert (next.habits.history - d.m.habits.history).abs() < 1.0
 }
 
-test "of a workflow that cannot be changed there is no catalogue" {
+const GRAPH: str = "body/page/work/behind/sheet/panes/view/bench/graph"
+
+test "nothing is added to a workflow that cannot be changed, and its history can be read" {
     let d = Desk.opened([.Go(.Change { at: 2, view: .Workflow }), .Arrange(.ViewOnly)])
-    d.m.changes[2].phase = .Completed
+    assert d.is_there("$GRAPH/adding/box/add")
+    d.m.changes[2].state = .Completed
     d.m.lay_form()
     d.show()
-    assert d.w.rect_of(place_of("$SIDE/catalogue")) is .None && d.w.rect_of(place_of("$SIDE/about")) is .Some(_)
+    assert !d.is_there("$GRAPH/adding") && d.is_there("$SIDE/about") && d.is_there("$SIDE/history")
+}
+
+test "a step is added with the pointer and with the keys, and comes beside the one that is chosen" {
+    let d = Desk.opened([.Go(.Change { at: 2, view: .Workflow }), .Arrange(.ViewOnly), .Bench(.Choose(.Steps(["plan"])))])
+    let .Some(was) = d.m.bench.step() else { assert false; return }
+    assert d.click("$GRAPH/adding/box/add") && d.m.dialog() == .Some(.Bench)
+    assert d.w.focused() == choice_place(d.m.bench, EMPTY)
+    assert d.click_on(choice_place(d.m.bench, "script workspace:run-the-checks")) && d.m.dialog() == .Some(.Bench)
+    d.send(.Key { key: .Enter })
+    let .Some(first) = d.m.bench.step() else { assert false; return }
+    assert d.m.dialog() is .None && first.script == "run-the-checks" && first.position.y == was.position.y && first.position.x > was.position.x + 190.0
+    // Not on top of that one.
+    d.m.update(.Bench(.Choose(.Steps(["plan"]))))
+    d.show()
+    assert d.click("$GRAPH/adding/box/add")
+    d.send(.Key { key: .Right })
+    assert d.m.bench.picked == "action start-ticket"
+    d.send(.Key { key: .Enter })
+    assert d.m.bench.step() is .Some(second) && second.action == "start-ticket" && second.position.x > first.position.x + 190.0
+}
+
+test "what can be added shows what is in it" {
+    let d = Desk.opened([.Go(.Change { at: 2, view: .Workflow }), .Arrange(.ViewOnly), .Bench(.Ask(.Add)), .Bench(.PickTile("workspace:agent-review"))])
+    let .Some(one) = d.m.bench.choice() else { assert false; return }
+    assert !one.step.instructions.is_empty() && d.m.words(ADDED) == one.step.instructions
+    assert d.is_there("dialog/middle/panel/about/text/paper")
+    d.m.update(.CloseDialog)
+    d.m.lay_form()
+    assert d.m.paper(ADDED) is .None
+}
+
+test "a step that every step can go to is told why, from its menu and from the step button" {
+    for ask in [Msg.Bench(.Jump("c")), .Pick { choice: .Step, option: 1 }, .Bench(.Jump("b"))] {
+        let m = on_flow()
+        m.granted(.Flow { change: "a" }, 200, DRAWN.replace("\"kind\":\"user\"", "\"kind\":\"user\",\"fromAny\":true"))
+        m.lay_form()
+        let _ = m.sent()
+        m.update(ask.clone())
+        // Another step is gone to at once.
+        if ask == Msg.Bench(.Jump("b")) {
+            assert m.dialog() is .None && m.sent().contains("{\"op\":\"jump\",\"step\":\"b\"}")
+            continue
+        }
+        assert m.dialog() == .Some(.Bench) && m.sent().is_empty()
+        m.update(.Pad { name: "finish", input: .Text(" No access. "), room: Room {} })
+        m.update(.Bench(.Do))
+        assert m.dialog() is .None && m.sent().contains("{\"op\":\"jump\",\"step\":\"c\",\"note\":\"No access.\"}")
+    }
+}
+
+test "the colour of a step is picked beside it, and is on its card" {
+    let d = Desk.opened([.Go(.Change { at: 2, view: .Workflow }), .Arrange(.ViewOnly), .Bench(.Choose(.Steps(["plan"])))])
+    let colors = "$SIDE/about/body/rest/inside/color/colors"
+    let card = "$GRAPH/canvas/middle/steps/color-plan"
+    assert d.is_there("$colors/red") && d.is_there(card)
+    assert d.click("$colors/red")
+    assert d.m.bench.step() is .Some(red) && red.color == "red"
+    assert d.click("$colors/none")
+    d.show()
+    assert !d.is_there(card)
+    assert d.m.bench.step() is .Some(none) && none.color.is_empty()
+    d.m.update(.Bench(.Set { name: "from any", value: "yes" }))
+    d.show()
+    assert !d.is_there("$SIDE/about/body/rest/inside/goes-back") && d.m.bench.step() is .Some(any) && any.from_any
+}
+
+test "a step is added to the block that is chosen, or that the chosen step is in" {
+    let m = on_flow()
+    m.granted(.Flow { change: "a" }, 200, DRAWN.replace("\"start\":\"a\"", "\"start\":\"a\",\"blocks\":[{\"id\":\"x\",\"workflow\":\"inner\",\"label\":\"X\",\"instructions\":\"\"}]").replace("\"label\":\"B\"", "\"label\":\"B\",\"block\":\"x\""))
+    m.lay_form()
+    for (chosen, block) in [(Chosen.Steps(["b"]), "x"), (.Block("x"), "x"), (.Steps(["a"]), ""), (.Nothing, "")] {
+        m.update(.Bench(.Choose(chosen.clone())))
+        m.add_step(EMPTY)
+        std.test.assert_eq("$chosen", if m.bench.step() is .Some(step) { step.block.clone() } else { "none" }, block)
+    }
 }
 
 test "what is said over the drawing lets the pointer through, and the zoom does not" {
@@ -581,4 +819,28 @@ test "what is said over the drawing lets the pointer through, and the zoom does 
     // A click there is one on the ground of the drawing.
     d.click_at(tall.x + 5.0, tall.y + 5.0)
     assert d.m.bench.chosen is .Nothing && d.m.bench.refusal.is_empty()
+}
+
+test "what is beside the drawing shows that it scrolls, wherever the pointer is" {
+    let d = Desk.opened([.Go(.Change { at: 2, view: .Workflow }), .Arrange(.ViewOnly), .Bench(.Choose(.Steps(["implement"])))])
+    d.send(.Move { x: 4.0, y: 300.0 })
+    d.show()
+    let about = d.m.bench_area(["side", "about", "body", "rest"])
+    assert !(d.m.bar is .Some(it) && it.of == about)
+    std.test.assert_eq("standing", d.m.standing.len(), 1)
+    assert d.is_there("$SIDE/about/body/bar")
+    // The little that happened fits.
+    assert !d.is_there("$SIDE/history/body/bar")
+    std.test.assert_eq("only that one", d.m.standing.map { it => it.of.bits }, [about.bits])
+    assert d.m.standing[0].top == 0.0
+    // It goes along with what scrolls.
+    d.m.push = .Some((about, 50.0))
+    d.show()
+    d.pause()
+    assert (d.m.standing[0].top - 50.0).abs() < 1.0
+    // Under the pointer is the one that is dragged, and not both.
+    let .Some(r) = d.w.rect_of(about) else { assert false; return }
+    d.send(.Move { x: r.x + 20.0, y: r.y + 20.0 })
+    d.show()
+    assert d.m.bar is .Some(it) && it.of == about && !d.is_there("$SIDE/about/body/bar")
 }

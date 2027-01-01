@@ -73,7 +73,7 @@ priv fn down(from: Spot, to: Spot) -> Vec<Spot> {
 }
 
 /// How wide a name of a way is, about.
-fn name_w(name: str) -> f32 { name.len().to_f32() * 6.2 + 10.0 }
+fn name_w(name: str) -> f32 { name.len().to_f32() * 6.8 + 10.0 }
 
 fn bench_map(flow: corvi_flow.Flow, insides: corvi_flow.Insides, moved: Moved) -> BenchMap {
     let steps: Vec<Area> = []
@@ -190,13 +190,6 @@ pub enum Under {
     End
     Way(u64)
     Block(str)
-}
-
-/// The innermost block a place is in.
-fn BenchMap.block_at(b: BenchMap, flow: corvi_flow.Flow, at: Spot) -> str {
-    let found = ""
-    for one in b.frames { if one.area.holds(at) { found = flow.blocks[one.block].id.clone() } }
-    found
 }
 
 /// Where a way out of it is drawn from: the middle of its bottom.

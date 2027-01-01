@@ -105,6 +105,18 @@ test "what a workspace does not have is copied, whichever folder it is in, and n
 
 fn named_in(files: [ConfigFile], reference: str) -> Match { match_in(files, reference, .None, { _ => true }) }
 
+test "the Feature workflow goes on without the step that starts the ticket" {
+    provide { std.sys.Host } {
+        let known = know_workflows([shipped_folder()])
+        let .Some(at) = known.files.find_index({ it => it.relative.ends_with("feature.workflow.yaml") }) else { assert false; return }
+        let .Some(flow) = known.template(at) else { assert false; return }
+        assert flow.place("start-ticket") is .Some(_)
+        let after = flow.steps.len() - 1
+        flow.remove_steps(["start-ticket"])
+        assert flow.steps.len() == after && flow.edges.any({ it => it.from == "plan" && it.to == "implement" }) && flow.check().errors.is_empty()
+    }
+}
+
 test "a project is between its repositories and its workspace" {
     let files: Vec<ConfigFile> = [
         a_file(.Workspace, "home", "plan.step.md", ""), a_file(.Project, "shop", "plan.step.md", ""), a_file(.Workspace, "home", "check.step.md", ""), a_file(.Project, "shop", "deep/check.step.md", "")
@@ -198,11 +210,10 @@ fn offered_with(kind: Kind, fields: str) -> str {
     match read { .Ok(it) => match it { .Both => "both", .Change => "change", .Project => "project" }, .Err(all) => std.text.join(all, "; ") }
 }
 
-test "a script and a prompt say where they are offered, and one with phases is for changes unless it says otherwise" {
+test "a script and a prompt say where they are offered" {
     for kind in [Kind.Script, .Prompt] {
         for (fields, told) in [
-            ("", "both"), ("phases: [Ideation]\n", "change"), ("usableIn: [change, project]\n", "both"), ("usableIn: [change]\n", "change"), ("usableIn: [project]\n", "project"), ("usableIn: [change, project]\nphases: [Ideation]\n", "both")
-            ("usableIn: [change]\nphases: [Ideation]\n", "change"), ("usableIn: [project]\nphases: [Ideation]\n", "phases: a project is in no phase, and usableIn names only project")
+            ("", "both"), ("usableIn: [change, project]\n", "both"), ("usableIn: [change]\n", "change"), ("usableIn: [project]\n", "project")
             ("usableIn: [project, change]\n", "both"), ("usableIn: [nowhere]\n", NO_PLACES), ("usableIn: [change, 1]\n", NO_PLACES), ("usableIn: []\n", NO_PLACES), ("usableIn: project\n", NO_PLACES)
         ] { std.test.assert_eq(fields, offered_with(kind, fields), told) }
     }

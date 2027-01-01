@@ -94,17 +94,11 @@ fn Model.let_down(mut m: Model) { m.hung = .None }
 fn Model.hung_choice(m: Model, choice: Choice) -> Hung {
     let on: Option<u64> = match choice {
         .Step => .None
-        .Phase => if m.open_change() is .Some(at) { phase_place(m.changes[at].phase) } else { .None }
         .Actions => .None
         _ => .Some(m.picked(choice))
     }
     let items = if choice is .Actions { m.offered_items() } else { choice_items(choice, m.options_of(choice).view_of(), on) }
     Hung { key: choice_key(choice), from: .Control(m.menu_button(choice)), items: move items, choice: .Some(choice) }
-}
-
-priv fn phase_place(phase: Phase) -> Option<u64> {
-    for i in 0..PHASES.len() { if PHASES[i] == phase { return .Some(i) } }
-    .None
 }
 
 /// Where an item is among those that came instead. By its name too: the message of some is only their place.

@@ -98,7 +98,7 @@ test "a record is written on what was read, keeps what is unknown, and one of a 
         let bench = Bench.open(folder.path())?
         defer Bench.close(move bench)
         provide { corvi_settings.Kept(bench.keeper), OnDisk(bench.books) } {
-            let made = Changes.create(json("{\"id\":\"A-1\",\"branch\":\"A-1\",\"state\":\"Ideation\",\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"mine\":[1]}"))?
+            let made = Changes.create(json("{\"id\":\"A-1\",\"branch\":\"A-1\",\"createdAt\":\"2026-01-01T00:00:00.000Z\",\"mine\":[1]}"))?
             assert made.revision == 1
             assert message_of(try Changes.create(made.record)) == "change already exists: A-1"
             let next = Changes.edit("A-1", .Some(1), { it => .Ok(with_text(it.record, "title", "Named")) })?
@@ -143,15 +143,15 @@ test "a merge that fails stops completing, and doing it again goes on from there
             assert steps_in(progress).starts_with("check done, merge:${paths[0]} done, merge:${paths[1]} failed, ticket waiting, worktrees waiting")
             assert progress.error == "the base branch was modified"
             // The change is still what it was, and can be completed now.
-            assert must_find("C-1")?.phase == .Implementation && is_at("${change.folder}/one/a.txt")
+            assert must_find("C-1")?.state == .Open && is_at("${change.folder}/one/a.txt")
             let done = provide { Merging("") } { complete(change, false)? }
-            assert if done is .Done { change, notes, .. } { change.phase == .Completed && std.text.join(notes, ", ") == "merged one, merged two" } else { false }
+            assert if done is .Done { change, notes, .. } { change.state == .Completed && std.text.join(notes, ", ") == "merged one, merged two" } else { false }
             let ended = must_find("C-1")?
             assert ended.folder == "$root/archive/C-1" && !is_at("${ended.folder}/one") && !is_at(change.folder)
             assert !corvi_git.has_branch(paths[0], "C-1")?
             let again = provide { Merging("") } { try complete(ended, true) }
             assert message_of(again) == "cannot complete: already completed"
-            assert message_of(try reopen(ended)) == "change C-1 is completed: only a cancelled change can be reopened"
+            assert message_of(try reopen(ended, { _, made => made.results.clone() })) == "change C-1 is completed: only a cancelled change can be reopened"
         }
     }
 }
@@ -173,8 +173,9 @@ test "cancelling puts work aside and keeps commits, asks first, and reopening ta
             write("$place/b.txt", "mine\n")?
             let _ = corvi_git.commit(place, "second", ["b.txt"])?
             write("$place/a.txt", "changed\n")?
-            let change = edit(made, corvi_api.ChangePatch { state: .Some("Verification") }, .Null)?.change
-            assert message_of(try edit(change, corvi_api.ChangePatch { state: .Some("Cancelled") }, .Null)) == "Cancelled is what completing or cancelling a change sets"
+            let .Some(change) = begin_work("X-1")? else { fail corvi_base.wrong("the work did not begin") }
+            assert corvi_base.field(change.record, "state").is_none() && !change.started_at.is_empty()
+            assert begin_work("X-1")?.is_none() && must_find("X-1")?.started_at == change.started_at
 
             let asked = cancel(change, false)?
             assert if asked is .Asks { hurdle } { hurdle.needs_force == ["app"] } else { false }
@@ -188,14 +189,20 @@ test "cancelling puts work aside and keeps commits, asks first, and reopening ta
             assert loose.contains("the uncommitted work in app is shelved; reopening the change applies it") && loose.contains("the branch X-1 is kept in app")
             assert loose.contains("could not read the open pull requests and issues")
             let cancelled = must_find("X-1")?
-            assert cancelled.folder == "$root/archive/X-1" && cancelled.cancelled_from == "Verification" && !is_at("${cancelled.folder}/app")
+            assert cancelled.folder == "$root/archive/X-1" && cancelled.state == .Cancelled && message_of(try begin_work("X-1")) == "X-1 is cancelled: its work is over" && !is_at("${cancelled.folder}/app")
             assert shelves(cancelled)?.len() == 1 && shelves(cancelled)?[0].reason == "cancel"
 
-            let reopened = reopen(cancelled)?
-            assert reopened.change.phase == .Verification && reopened.change.completed_at.is_empty() && reopened.change.folder == "$root/changes/X-1"
+            let reopened = reopen(cancelled, { change, made =>
+                // Nobody works in it before this is done.
+                let is_there = corvi_base.read_if_there("$place/b.txt") ?? .None
+                assert is_between(change) && is_there == .Some("mine\n")
+                made.results.clone()
+            })?
+            assert !is_between(reopened.change)
+            assert reopened.change.state == .Open && reopened.change.started_at == change.started_at && reopened.change.completed_at.is_empty() && reopened.change.folder == "$root/changes/X-1"
             assert corvi_base.read_if_there("$place/a.txt")? == .Some("changed\n") && corvi_base.read_if_there("$place/b.txt")? == .Some("mine\n")
             assert shelves(reopened.change)?.is_empty()
-            assert message_of(try reopen(reopened.change)) == "change X-1 is not cancelled (Verification): there is nothing to reopen"
+            assert message_of(try reopen(reopened.change, { _, made => made.results.clone() })) == "change X-1 is open: there is nothing to reopen"
         }
     }
 }

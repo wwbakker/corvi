@@ -105,6 +105,7 @@ layer Front(table: std.sync.Shared<std.sync.Mutex<Vec<corvi_web.Path>>>): corvi_
             NEXT_NOTICE => return attend_agent(mut visit, found)
             AWAIT_SUBAGENTS => return attend_subagents(mut visit, found)
             AWAIT_CHECKS => return attend_checks(mut visit, found)
+            AWAIT_WORKFLOW => return attend_workflow(mut visit, found)
             AWAIT_ORCHESTRATOR => return attend_orchestrator(mut visit)
             NEXT_MESSAGE => return attend_subagents(mut visit, found)
             VOICE => return corvi_voice.Voice.listen(mut visit)

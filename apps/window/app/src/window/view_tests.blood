@@ -168,10 +168,10 @@ test "every view of a project and a workspace opens from the strip" {
     assert d.m.screen == .Project { at: 1, view: .Files } && d.m.open_path().ends_with(".prompt.md")
 }
 
-test "the changes that ended have their phases and their dates under each other" {
+test "the changes that ended have their states and their dates under each other" {
     let d = Desk.opened([])
     let ended: Vec<u64> = []
-    for i in 0..d.m.changes.len() { if d.m.changes[i].phase.is_over() { ended.push(i) } }
+    for i in 0..d.m.changes.len() { if d.m.changes[i].state.is_over() { ended.push(i) } }
     assert ended.len() > 2
     for part in ["ended", "when"] {
         let first: Option<f32> = .None
@@ -219,10 +219,10 @@ test "an option of a menu is picked with a click, over what lies under it" {
 
 test "a menu does not move what is beside its button" {
     let d = Desk.opened([.Go(.Change { at: 2, view: .Plan })])
-    let before = d.w.rect_of(place_of("body/page/head/header/Choice.Phase"))
+    let before = d.w.rect_of(place_of("body/page/head/header/Choice.Actions"))
     d.m.update(.Toggle(.Step))
     d.show()
-    assert d.w.rect_of(place_of("body/page/head/header/Choice.Phase")) == before
+    assert d.w.rect_of(place_of("body/page/head/header/Choice.Actions")) == before
 }
 
 test "a dialog keeps clicks from the page, and closes with Escape or beside it" {
@@ -679,13 +679,12 @@ test "a name in the header keeps room in a narrow window, and a long one moves n
 }
 
 test "a menu in the header that has no room for its word says it whole" {
-    let d = Desk.opened([.Go(.Change { at: 0, view: .Dashboard })])
-    d.m.changes[0].phase = .Implementation
+    let d = Desk.opened([.Go(.Change { at: 2, view: .Dashboard }), .Pick { choice: .Step, option: 4 }])
     d.m.habits.window = Room { w: NARROW + 1.0, h: 840.0 }
     d.send(.Resize { width: NARROW + 1.0, height: 840.0 })
-    let state = place_of("body/page/head/header/${choice_key(.Phase)}")
+    let state = place_of("body/page/head/header/${choice_key(.Step)}")
     let .Some(at) = d.w.rect_of(state) else { assert false; return }
-    let whole = menu_width("Implementation", mut d.w.slab.v)
+    let whole = menu_width("Commit, PR, checks", mut d.w.slab.v)
     assert at.w < whole
-    std.test.assert_eq("said", said_name(d.w, state.child("button")), "Implementation")
+    std.test.assert_eq("said", said_name(d.w, state.child("button")), "Commit, PR, checks")
 }

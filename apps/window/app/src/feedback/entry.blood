@@ -61,7 +61,7 @@ fn Model.waitable(m: Model, e: corvi_api.FeedbackEntry, search: str) -> Vec<(str
         if corvi_core.entry_says(one, search) { out.push((one.id.clone(), one.description.clone())) }
     }
     for one in m.changes {
-        if one.phase.is_over() || corvi_core.source_of(one.id) != corvi_core.source_of(e.metadata.workspace) { continue }
+        if one.state.is_over() || corvi_core.source_of(one.id) != corvi_core.source_of(e.metadata.workspace) { continue }
         if words.is_empty() || one.title.lower().contains(words) || corvi_core.plain(one.id).lower().contains(words) { out.push((one.id.clone(), one.title.clone())) }
     }
     out

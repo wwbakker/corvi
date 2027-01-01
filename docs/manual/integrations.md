@@ -19,14 +19,15 @@ The change wizard lists sprint issues and backlog issues, with assignee/status/s
 You can select an existing issue, create one, or skip the step. Jira and GitHub issues can both
 be associated with a change.
 
-A linked issue is assigned to you from the moment it is linked. The first time a change leaves `Ideation` for a manual
-phase, the issue moves to the configured start transition and, when it waits in the backlog, onto
+A linked issue is assigned to you from the moment it is linked. When the
+[work on the change begins](changes.md#creating-an-idea) — at the step of its workflow that starts the ticket, or with **Start work** on the
+Jira card — the issue moves to the configured start transition and, when it waits in the backlog, onto
 the board's active sprint (with several active sprints, the one with the latest start date; an
-issue already in a sprint stays where it is). That happens once per change: returning to
-`Ideation` and leaving again does not reassign the issue or move it back. Completing moves it to
+issue already in a sprint stays where it is). That happens once per change: a workflow that comes to the
+step again does not reassign the issue or move it back. Completing moves it to
 the done transition. Corvi asks Jira which transitions are available; an unavailable transition's
-error names the available choices instead of silently succeeding, and a failed move on leaving
-`Ideation` is logged without failing the phase change. Cancelling does not move or close the
+error names the available choices instead of silently succeeding, and after a failed move at the start
+you can try again. Cancelling does not move or close the
 issue.
 
 Useful environment settings include:

@@ -341,7 +341,7 @@ priv fn change_to_resolve(m: Model, p: Palette, change: str, mut v: ui.View<Msg>
     let ids: Vec<str> = []
     let on: u64 = 0
     for one in m.changes {
-        if one.phase.is_over() { continue }
+        if one.state.is_over() { continue }
         if one.id == change { on = ids.len() }
         ids.push(one.id.clone())
         names.push(one.title.clone())

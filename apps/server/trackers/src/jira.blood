@@ -86,8 +86,9 @@ fn Site.read_ticket(site: Site, key: str) -> corvi_api.JiraIssue needs { corvi_c
 
 fn Site.status_of(site: Site, key: str) -> str needs { corvi_calls.Calls } { if (try site.read_ticket(key)) is .Ok(issue) { issue.status } else { "" } }
 
-/// Moves the ticket along because the work begins, and says what that did. One that is done stays so.
-fn start_ticket(change: corvi_changes.Change) -> str needs { corvi_calls.Answers, corvi_calls.Calls, corvi_settings.Settings } fails { corvi_base.Refusal } {
+/// Moves the ticket along because the work begins, and says what that did. One that is done stays so. Once it has moved the work
+/// began, also when it does not get into a sprint: to try again would pull back a ticket that somebody moved on since.
+fn start_ticket(change: corvi_changes.Change) -> str needs { corvi_calls.Answers, corvi_calls.Calls, corvi_settings.Settings, std.sys.Clock, std.sys.Stdio } fails { corvi_base.Refusal } {
     let key = ticket_of(change) ?? return ""
     let workspace = workspace_of(change)
     let site = site_of(workspace)?
@@ -99,7 +100,10 @@ fn start_ticket(change: corvi_changes.Change) -> str needs { corvi_calls.Answers
     if status != start.lower() { site.move_ticket(key, start)? }
     match (try site.plan_ticket(key)) {
         .Ok(said) => "$start · $said"
-        .Err(refusal) => fail corvi_base.wrong("$key is $start, but the sprint move failed: ${refusal.message()}")
+        .Err(refusal) => {
+            corvi_base.complain("${change.id}: $key is $start, but did not get into a sprint: ${refusal.message()}")
+            "$start · not in a sprint: ${refusal.message()}"
+        }
     }
 }
 
@@ -157,6 +161,9 @@ fn Site.known_ticket(site: Site, key: str) -> corvi_api.JiraIssue needs { corvi_
     (try std.json.decode<corvi_api.JiraIssue>(text)).ok() ?? fail corvi_base.wrong("issue not found: $key")
 }
 
+/// What the card offers while the work on the change did not begin. A workflow does it by itself, at a step that says so.
+pub const START_WORK: str = "start"
+
 pub fn ticket_card(change: corvi_changes.Change) -> corvi_api.Card needs { corvi_calls.Answers, corvi_calls.Calls, corvi_settings.Settings } {
     let card = corvi_api.Card { integration: "jira", title: "Jira", state: "none", summary: "no issue linked" }
     let key = ticket_of(change) ?? return card
@@ -174,6 +181,7 @@ pub fn ticket_card(change: corvi_changes.Change) -> corvi_api.Card needs { corvi
             card.summary = issue.status.clone()
             card.items = [corvi_api.CardItem {
                 label: "${issue.key} ${issue.summary}", detail: corvi_trackers.joined([issue.status.clone(), issue.assignee.clone()]), url: "$address/browse/${issue.key}", state: card.state.clone()
+                actions: if change.started_at.is_empty() { [corvi_api.CardAction { id: START_WORK, label: "Start work" }] } else { [] }
             }]
         }
     }
