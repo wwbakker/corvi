@@ -15,6 +15,7 @@ Package {
         Dep { name: "corvi_harnesses", source: .Path { path: "../harnesses" }, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }
         Dep { name: "corvi_orchestrator", source: .Path { path: "../orchestrator" }, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }
         Dep { name: "corvi_phone_api", source: .Path { path: "../../api/phone" } }
+        Dep { name: "corvi_places", source: .Path { path: "../../places" }, caps: [.Fs, .Process] }
         Dep { name: "corvi_projects", source: .Path { path: "../projects" }, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }
         Dep { name: "corvi_scripts", source: .Path { path: "../scripts" }, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }
         Dep { name: "corvi_settings", source: .Path { path: "../settings" }, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }

@@ -14,22 +14,22 @@ struct Record {
     @std.Json(rename: "remoteUrl", omit_empty) remote_url: str = ""
 }
 
-fn record_path(places: corvi_base.Places, port: u16) -> str { "${places.state}/corvi-app-$port.json" }
+fn record_path(places: corvi_places.Places, port: u16) -> str { "${places.state}/corvi-app-$port.json" }
 
 /// Removes the records of servers that are gone. One that does not read names no process, and stays.
-fn sweep_records(places: corvi_base.Places) needs { std.sys.Fs, std.sys.Process } {
+fn sweep_records(places: corvi_places.Places) needs { std.sys.Fs, std.sys.Process } {
     for name in corvi_base.names_in(places.state) ?? [] {
         if !name.starts_with("corvi-app-") || !name.ends_with(".json") { continue }
         let path = "${places.state}/$name"
         let text = (corvi_base.read_if_there(path) ?? .None) ?? continue
         // Only the process counts: another version can say more or less of the rest.
         let pid = (corvi_base.field(std.json.Value.parse(text) ?? .Null, "pid") ?? .Null).as_u64() ?? 0
-        if pid > 0 && !corvi_base.is_running(pid) { let _ = try std.sys.Fs.remove(path) }
+        if pid > 0 && !corvi_places.is_running(pid) { let _ = try std.sys.Fs.remove(path) }
     }
 }
 
 /// A server that cannot be found this way still serves.
-fn write_record(places: corvi_base.Places, port: u16, remote_url: str) needs { std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+fn write_record(places: corvi_places.Places, port: u16, remote_url: str) needs { std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     let record = Record { url: "http://127.0.0.1:$port/", port, pid: std.sys.Process.pid(), window: window_of(places), started_at: corvi_base.now_text(), remote_url: remote_url.clone() }
     let written: Result<(), std.sys.IoError> = try {
         std.sys.Fs.make_dir_all(places.state)?

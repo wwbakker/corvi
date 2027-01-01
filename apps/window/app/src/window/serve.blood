@@ -390,7 +390,7 @@ pub fn run_served(title: str, move m: Model, move served: Served, memory: str) -
     if std.os.macos() { m.habits.buttons = Room { w: 70.0, h: 24.0 } }
     m.shelf.zone = zone_here()
     m.shelf.now = std.sys.Clock.wall()
-    let s = Session { live: Live { m: move m }, presence: Presence { id: corvi_base.new_id() } }
+    let s = Session { live: Live { m: move m }, presence: Presence { id: (std.Uuid.v4() ?? std.Uuid.nil()).text() } }
     for i in 0..s.live.m.faces.len() { r.font(ui.FACE_USER + i.to_u8(), s.live.m.faces[i]) }
     if std.os.macos() {
         s.live.family = corvi_core.family_of(s.live.m.text(.MonoFont))

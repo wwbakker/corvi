@@ -98,7 +98,7 @@ fn record(fields: str) -> Project needs { corvi_settings.Settings } { project_in
 
 test "a record names repositories by their address, never with a login, and says what is no address" {
     provide { std.sys.Host } {
-        let keeper = corvi_settings.Keeper.open(corvi_base.places_of([("HOME", "/nowhere")]))
+        let keeper = corvi_settings.Keeper.open(corvi_places.places_of([("HOME", "/nowhere")]))
         defer corvi_settings.Keeper.release(move keeper)
         provide { corvi_settings.Kept(keeper) } {
             let good = record("repositories:\n  - https://me:secret@github.com/acme/shop.git\n  - \" https://github.com/acme/shop.git \"\n  - git@github.com:acme/api.git")
@@ -112,7 +112,7 @@ test "a record names repositories by their address, never with a login, and says
 
 test "a record can choose a workflow and profiles" {
     provide { std.sys.Host } {
-        let keeper = corvi_settings.Keeper.open(corvi_base.places_of([("HOME", "/nowhere")]))
+        let keeper = corvi_settings.Keeper.open(corvi_places.places_of([("HOME", "/nowhere")]))
         defer corvi_settings.Keeper.release(move keeper)
         provide { corvi_settings.Kept(keeper) } {
             let chosen = record("defaultWorkflow: project:flow\nharnessProfileDefaults:\n  user: project:mine")

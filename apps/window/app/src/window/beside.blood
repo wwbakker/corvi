@@ -36,7 +36,7 @@ const STOP_NS: u64 = 8_000_000_000
 /// The server that the window is over.
 linear struct Served {
     beside: Beside
-    places: corvi_base.Places
+    places: corvi_places.Places
     /// Whether the window started it, and looks after it.
     is_own: bool = true
     /// As `127.0.0.1:43117`.
@@ -65,7 +65,7 @@ priv fn free_port() -> u16 needs { std.sys.Net } fails { std.sys.IoError } {
     std.sys.Net.local_port(socket)?
 }
 
-fn Served.start(beside: Beside, places: corvi_base.Places) -> Served needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process } fails { std.sys.IoError } {
+fn Served.start(beside: Beside, places: corvi_places.Places) -> Served needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process } fails { std.sys.IoError } {
     let port = free_port()?
     let served = Served { beside: beside.clone(), places: places.clone(), host: "127.0.0.1:$port", port }
     served.begin()
@@ -79,15 +79,15 @@ priv fn listens(port: u16) -> bool needs { std.sys.Net } {
 }
 
 /// The server of a window that is open already. Two of them would write the same files.
-fn Served.shared(beside: Beside, places: corvi_base.Places) -> Option<Served> needs { std.sys.Fs, std.sys.Net, std.sys.Process } {
-    for (port, _) in corvi_base.servers_in(places) {
+fn Served.shared(beside: Beside, places: corvi_places.Places) -> Option<Served> needs { std.sys.Fs, std.sys.Net, std.sys.Process } {
+    for (port, _) in corvi_places.servers_in(places) {
         if !listens(port) { continue }
         return .Some(Served { beside: beside.clone(), places: places.clone(), is_own: false, host: "127.0.0.1:$port", port })
     }
     .None
 }
 
-fn Served.shared_or_started(beside: Beside, places: corvi_base.Places) -> Served needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process } fails { std.sys.IoError } {
+fn Served.shared_or_started(beside: Beside, places: corvi_places.Places) -> Served needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Process } fails { std.sys.IoError } {
     std.sys.Fs.make_dir_all(places.state)?
     let until = std.sys.Clock.now() + STARTED_NS
     loop {
@@ -116,7 +116,7 @@ fn Served.shared_or_started(beside: Beside, places: corvi_base.Places) -> Served
 }
 
 /// Nothing while another window has it. It is empty on a disk without locks: then nobody waits.
-fn turn_to_start(places: corvi_base.Places) -> Option<Vec<std.sys.Fs.Lock>> needs { std.sys.Fs } {
+fn turn_to_start(places: corvi_places.Places) -> Option<Vec<std.sys.Fs.Lock>> needs { std.sys.Fs } {
     let turn: Vec<std.sys.Fs.Lock> = []
     match move (try std.sys.Fs.try_lock_path("${places.state}/starting")) {
         .Ok(.Some(lock)) => turn.push(move lock)
@@ -144,7 +144,7 @@ priv fn Served.take_turn(mut served: Served, move turn: Vec<std.sys.Fs.Lock>) { 
 priv fn Served.end_turn(mut served: Served) needs { std.sys.Fs } { give_up(std.mem.take(mut served.turn)) }
 
 /// One that runs already.
-fn Served.elsewhere(beside: Beside, places: corvi_base.Places, host: str, keeper: u32) -> Served { Served { beside: beside.clone(), places: places.clone(), is_own: false, host: host.clone(), port: 0, keeper } }
+fn Served.elsewhere(beside: Beside, places: corvi_places.Places, host: str, keeper: u32) -> Served { Served { beside: beside.clone(), places: places.clone(), is_own: false, host: host.clone(), port: 0, keeper } }
 
 /// What `scripts/sandbox-server.ts` starts its server again for: SIGUSR2.
 priv fn again_signal() -> i32 { if std.os.macos() { 31 } else { 12 } }
@@ -187,8 +187,8 @@ priv fn Served.begin(mut served: Served) needs { std.sys.Clock, std.sys.Fs, std.
 /// Goes on with the server that another window started meanwhile, on a port of its own. One that no window started, as for
 /// development, is not for windows that had another.
 priv fn Served.move_over(mut served: Served) -> bool needs { std.sys.Fs, std.sys.Net, std.sys.Process } {
-    for (port, pid) in corvi_base.servers_in(served.places) {
-        let keeper = corvi_base.keeper_of(served.places, port)
+    for (port, pid) in corvi_places.servers_in(served.places) {
+        let keeper = corvi_places.keeper_of(served.places, port)
         // Without a record it is stopping.
         if port == served.port || keeper == 0 || keeper == pid || !listens(port) { continue }
         served.host = "127.0.0.1:$port"
@@ -242,13 +242,13 @@ fn Served.look_after(mut served: Served) -> Option<u64> needs { std.sys.Clock, s
     if !served.is_own {
         if served.port == 0 { return .None }
         if served.move_over() { return .Some(LOOK_AGAIN_MS) }
-        if corvi_base.is_running(corvi_base.keeper_of(served.places, served.port)) { return .None }
+        if corvi_places.is_running(corvi_places.keeper_of(served.places, served.port)) { return .None }
         // The window whose server this was is closed: from now on one of the others has it, which are on its port too.
         let .Some(turn) = move turn_to_start(served.places) else { return .Some(LOOK_AGAIN_MS) }
         served.take_turn(move turn)
         // The window that had it before may have just started one.
         if served.move_over() { return .Some(LOOK_AGAIN_MS) }
-        if corvi_base.is_running(corvi_base.keeper_of(served.places, served.port)) {
+        if corvi_places.is_running(corvi_places.keeper_of(served.places, served.port)) {
             served.end_turn()
             return .Some(LOOK_AGAIN_MS)
         }

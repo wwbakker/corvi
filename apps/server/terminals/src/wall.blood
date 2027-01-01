@@ -53,7 +53,7 @@ struct Wall {
     bell: std.sync.Shared<std.sync.Channel<u64>>
 }
 
-fn Wall.new(places: corvi_base.Places) -> Wall {
+fn Wall.new(places: corvi_places.Places) -> Wall {
     Wall { folder: "${places.state}/terminal-screens", held: std.sync.Shared.new_mutex(Held {}), bell: std.sync.Shared.new(std.sync.Channel.unbounded<u64>()) }
 }
 

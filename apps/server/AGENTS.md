@@ -10,7 +10,7 @@ one program.
 - `builtins/`: the texts that Corvi ships (prompts, subagents, steps, workflows, harness profiles, query scripts). `src/program.ts` writes
   them into `configuration/src/shipped.blood`, by their file names alone. They are only there to be read and copied into a
   workspace: nothing resolves to one ([why](../../docs/principles/decisions/built-ins-are-copied-in.decision.md)).
-- `base/` (`corvi_base`): what every subject uses: the folders (`Places`), files, the log, JSON of any shape, why
+- `base/` (`corvi_base`): what every subject uses: files, the log, JSON of any shape, why
   something is refused (`Refusal`, a status of HTTP each), the body of a request as a type of `corvi_api` (`read_body`, and
   `read_edit` where `null` takes something out) and what clients are told by themselves (`News`).
 - `settings/`: the config file, what is in effect for a workspace (`Scope`), and the rules of a save. Everything that
@@ -86,6 +86,8 @@ one program.
 - `../text` (`corvi_text`) and `../flow` (`corvi_flow`): what the window uses too, and belongs to neither. `text` reads JSON and YAML and edits
   them in place (`front_put`, `yaml_set`, `json_put`), so that the rest of a file stays as it was written, and knows nothing of Corvi. `flow` has
   a workflow (`Flow`) with its rules and its files, and how one configuration file names another (`Pointing`). Neither does I/O.
+- `../places` (`corvi_places`): where the folders are (`Places`), and which servers run by the records that `server/src/record.blood` writes.
+  The window uses it too, to find a server or to start one. It only reads.
 - `trials/`: small programs that prove what the server stands on, for a new version of Blood or another system: `fields`
   (a value deep in YAML changed, all else as written), `remote` (TLS by libcurl) and `serving` (requests, events and
   WebSockets of many at once).

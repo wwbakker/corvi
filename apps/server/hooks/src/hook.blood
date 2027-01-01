@@ -14,7 +14,7 @@ fn arguments() -> Vec<str> needs { std.sys.Env } {
 }
 
 pub fn hook() needs { Telling } {
-    let places = corvi_base.places_of(std.sys.Env.vars())
+    let places = corvi_places.places_of(std.sys.Env.vars())
     let given = arguments()
     let agent: Option<Agent> = if given.len() > 1 { agent_of(given[1]) } else { .None }
     // It waits for an answer, and this one changes nothing.
@@ -80,7 +80,7 @@ fn meaning_of(agent: Agent, event: str, input: std.json.Value) -> Meaning needs 
     antigravity_meaning(event, input, start_of(path), end_of(path) ?? Lines {}, nonce)
 }
 
-fn handle(agent: Agent, event: str, input: std.json.Value, session: str, places: corvi_base.Places, log: Log) needs { Telling } fails { std.sys.IoError } {
+fn handle(agent: Agent, event: str, input: std.json.Value, session: str, places: corvi_places.Places, log: Log) needs { Telling } fails { std.sys.IoError } {
     let meaning = meaning_of(agent, event, input)
     if meaning.state.is_none() { return }
     let own = std.sys.Process.pid().to_u64()
@@ -136,7 +136,7 @@ fn ensure_reporter(desk: Desk, agent: Agent, session: str, owner: u64, log: Log)
 
 /// `corvi reporter <agent> <session> <pid>`: the process that a hook starts.
 pub fn reporter() needs { Telling } {
-    let places = corvi_base.places_of(std.sys.Env.vars())
+    let places = corvi_places.places_of(std.sys.Env.vars())
     let given = arguments()
     let owner: u64 = if given.len() == 4 { std.num.parse_u64(given[3]) ?? 0 } else { 0 }
     let agent: Option<Agent> = if given.len() == 4 { agent_of(given[1]) } else { .None }

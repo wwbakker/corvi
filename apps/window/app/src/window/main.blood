@@ -19,7 +19,7 @@ pub fn main() -> u8 {
         let beside = beside_of(std.sys.Process.self_path() ?? "corvi-window")
         let is_named = start.server.is_some()
         let is_drawn = start.is_drawn()
-        let places = corvi_base.places_of(std.sys.Env.vars())
+        let places = corvi_places.places_of(std.sys.Env.vars())
         // A server that was named is one to try things on: the window leaves nothing behind then.
         let memory = start.memory.clone() ?? (if is_named { "" } else { "${places.state}/corvi-window" })
         let path = if memory.is_empty() { "" } else { "$memory/window.json" }
@@ -56,7 +56,7 @@ pub fn main() -> u8 {
             .None => match move (try Served.shared_or_started(beside, places)) {
                 .Ok(own) => move own
                 .Err(error) => {
-                    std.sys.Stdio.eprintln("Corvi's server cannot be started: ${corvi_base.io_failure(error)}")
+                    std.sys.Stdio.eprintln("Corvi's server cannot be started: ${error.path}${if error.path.is_empty() { "" } else { ": " }}${error.kind.message()}")
                     return 1
                 }
             }
@@ -85,7 +85,7 @@ priv fn font_at(path: str) -> Option<corvi_core.Symbols> needs { std.sys.Fs } {
 }
 
 /// Starts what was installed in the place of this program. It returns only when that fails.
-priv fn begin_again(beside: Beside, places: corvi_base.Places) -> u8 needs { std.sys.Env, std.sys.Process, std.sys.ProcSys, std.sys.Stdio } {
+priv fn begin_again(beside: Beside, places: corvi_places.Places) -> u8 needs { std.sys.Env, std.sys.Process, std.sys.ProcSys, std.sys.Stdio } {
     if !beside.bundle.is_empty() {
         let open = std.sys.command("/usr/bin/open")
         for word in ["-n", beside.bundle.clone()] { std.sys.arg(mut open, word) }

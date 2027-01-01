@@ -2,7 +2,7 @@
 namespace corvi_command
 
 /// The command that these words are, from its start to what it ends with.
-pub fn run(given: [str], places: corvi_base.Places) -> u8 needs { Asking, std.sys.FsSys, std.sys.Stdio } {
+pub fn run(given: [str], places: corvi_places.Places) -> u8 needs { Asking, std.sys.FsSys, std.sys.Stdio } {
     let arguments = read_arguments(given)
     let is_json = arguments.is_on("json")
     match (try answer(arguments, places, is_json)) {
@@ -25,7 +25,7 @@ fn failure_json(failure: Failure) -> str {
     object(all).encode()
 }
 
-fn answer(arguments: Arguments, places: corvi_base.Places, is_json: bool) -> u8 needs { Asking, std.sys.FsSys, std.sys.Stdio } fails { Failure } {
+fn answer(arguments: Arguments, places: corvi_places.Places, is_json: bool) -> u8 needs { Asking, std.sys.FsSys, std.sys.Stdio } fails { Failure } {
     let words = arguments.words.clone()
     let first = if words.is_empty() { "" } else { words[0].clone() }
     if arguments.is_on("help") || words.is_empty() {
@@ -101,7 +101,7 @@ fn read_input() -> str needs { std.sys.Stdio } fails { Failure } {
 
 /// What the program does when it is not the server.
 pub fn command() -> u8 needs { Asking, std.sys.Env, std.sys.FsSys, std.sys.Poll, std.sys.Stdio, std.sys.Threads } {
-    let places = corvi_base.places_of(std.sys.Env.vars())
+    let places = corvi_places.places_of(std.sys.Env.vars())
     let given: Vec<str> = []
     while std.sys.Env.arg(given.len()) is .Some(word) { given.push(word.clone()) }
     if given.len() == 1 && given[0] == "mcp" { serve_tools(places) } else { run(given, places) }
@@ -116,13 +116,13 @@ pub struct Unheard {
 }
 
 /// Runs a command for Corvi's own parts in an agent: nothing is printed, and the server gets `patience_ms` to answer.
-pub fn tell(words: [str], places: corvi_base.Places, patience_ms: u64) needs { Asking } fails { Unheard } {
+pub fn tell(words: [str], places: corvi_places.Places, patience_ms: u64) needs { Asking } fails { Unheard } {
     if (try told(read_arguments(words), places, patience_ms)) is .Err(failure) {
         fail Unheard { why: failure.message(), is_final: failure.code() == MISTAKE || failure.code() == REFUSED }
     }
 }
 
-fn told(arguments: Arguments, places: corvi_base.Places, patience_ms: u64) needs { Asking } fails { Failure } {
+fn told(arguments: Arguments, places: corvi_places.Places, patience_ms: u64) needs { Asking } fails { Failure } {
     let (operation, count) = operation_at(arguments.words) ?? fail no_operation(arguments.words)
     let given = prepare(operation, given_to(operation, count, arguments)?, .Shell, true)?
     let stopped = std.sync.Shared.new(std.sync.Atomic.new(false))

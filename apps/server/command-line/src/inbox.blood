@@ -71,13 +71,13 @@ fn run_inbox(name: str, mut context: Context, given: Given) -> Outcome needs { A
 }
 
 /// Whose inbox it is, for the address: review threads are only for the agent that the user sent them to.
-fn reader_query(places: corvi_base.Places) -> str {
+fn reader_query(places: corvi_places.Places) -> str {
     let session = session_of(places) ?? return ""
     query([("session", shown(session, "sessionId")), ("incarnation", shown(session, "incarnation"))])
 }
 
 /// The change whose pane this is.
-fn own_change(places: corvi_base.Places) -> Option<str> { if pane_role(places) is .Change { id } { .Some(id.trim()) } else { .None } }
+fn own_change(places: corvi_places.Places) -> Option<str> { if pane_role(places) is .Change { id } { .Some(id.trim()) } else { .None } }
 
 /// The questions as a list, which a command line gives as text.
 fn questions_in(given: Given) -> Option<std.json.Value> {

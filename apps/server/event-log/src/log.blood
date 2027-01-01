@@ -29,7 +29,7 @@ pub fn is_told_by_windows(kind: str) -> bool { kind == "agent.input" || kind == 
 /// What is found so long after it happened is for the log alone.
 const NEWS_MS: u64 = 60_000
 
-pub fn folder_of(places: corvi_base.Places) -> str { "${places.state}/events" }
+pub fn folder_of(places: corvi_places.Places) -> str { "${places.state}/events" }
 
 /// The notice with how it is told, by the settings of its workspace; `.None` when it is not.
 pub fn told(kind: str, workspace: str, notice: corvi_api.Notice) -> Option<corvi_api.Notice> needs { corvi_settings.Settings } {

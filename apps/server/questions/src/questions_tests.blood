@@ -267,7 +267,7 @@ test "a notice is typed once, to an agent at its prompt whose turns are typed" {
         defer folder.close_quiet()
         let root = folder.path().clone()
         std.sys.Fs.write("$root/config.json", std.bytes.of_str("{\"changesRoot\":\"$root/changes\",\"archiveRoot\":\"$root/archive\"}"))?
-        let keeper = corvi_settings.Keeper.open(corvi_base.places_of([("HOME", root.clone()), ("CORVI_CONFIG", "$root/config.json")]))
+        let keeper = corvi_settings.Keeper.open(corvi_places.places_of([("HOME", root.clone()), ("CORVI_CONFIG", "$root/config.json")]))
         defer corvi_settings.Keeper.release(move keeper)
         let books = corvi_changes.Books.new()
         defer corvi_changes.Books.release(move books)

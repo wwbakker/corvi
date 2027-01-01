@@ -51,7 +51,7 @@ pub struct Lounge {
     longest: u64
 }
 
-pub fn Lounge.new(places: corvi_base.Places) -> Lounge {
+pub fn Lounge.new(places: corvi_places.Places) -> Lounge {
     let none: Vec<Held> = []
     Lounge { held: std.sync.Shared.new_mutex(none), calls: std.sync.Shared.new(std.sync.Channel.unbounded<u64>()), longest: std.num.parse_u64(places.set_variable("CORVI_SETUP_WAIT_MS") ?? "") ?? LONGEST_MS }
 }

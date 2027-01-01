@@ -11,7 +11,7 @@ import { Refusal } from "@corvi/blood/node/blood";
 import { blood, buildProgram, prepare } from "./program.ts";
 
 /** What the server shares with the window, which belongs to neither. */
-const SHARED = ["api", "text", "flow"];
+const SHARED = ["api", "text", "flow", "places"];
 const OWN = [
   ...SHARED,
   "api/phone",

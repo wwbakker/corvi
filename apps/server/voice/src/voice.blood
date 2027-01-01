@@ -80,7 +80,7 @@ pub shareable service Voice {
     fn model_for(wanted: str) -> str fails { corvi_base.Refusal };
 }
 
-pub layer InBooth(booth: Booth, places: corvi_base.Places): Voice needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll } {
+pub layer InBooth(booth: Booth, places: corvi_places.Places): Voice needs { std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll } {
     fn listen(mut visit: corvi_web.Visit) -> corvi_web.Reply {
         if !is_ready(places) {
             // Before it opens, so that nobody talks to a computer that cannot listen.

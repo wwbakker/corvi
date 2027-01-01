@@ -22,7 +22,7 @@ enum Found {
     Foreign
 }
 
-fn extensions(places: corvi_base.Places) -> Vec<Extension> needs { std.sys.Process } {
+fn extensions(places: corvi_places.Places) -> Vec<Extension> needs { std.sys.Process } {
     let own = integrations_of(places)
     [
         Extension {
@@ -36,7 +36,7 @@ fn extensions(places: corvi_base.Places) -> Vec<Extension> needs { std.sys.Proce
     ]
 }
 
-fn extension_of(places: corvi_base.Places, harness: str) -> Option<Extension> needs { std.sys.Process } {
+fn extension_of(places: corvi_places.Places, harness: str) -> Option<Extension> needs { std.sys.Process } {
     for one in extensions(places) { if one.harness == harness { return .Some(one.clone()) } }
     .None
 }

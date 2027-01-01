@@ -90,7 +90,7 @@ fn remote_in(workspace: std.json.Value) -> Option<Remote> {
     if token is .Str { value } { .Some(Remote { url, workspace: there, token: .Some(value) }) } else { .None }
 }
 
-fn workspace_in(value: std.json.Value, scope: Scope, places: corvi_base.Places) -> Option<Workspace> {
+fn workspace_in(value: std.json.Value, scope: Scope, places: corvi_places.Places) -> Option<Workspace> {
     let id = corvi_base.text_field(value, "id") ?? return .None
     let name = corvi_base.text_field(value, "name") ?? return .None
     if id.is_empty() || name.is_empty() { return .None }
@@ -148,7 +148,7 @@ pub fn with_machine(file: std.json.Value, name: str) -> std.json.Value { if mach
 pub fn migrations_in(file: std.json.Value) -> Vec<str> { corvi_base.texts_in(corvi_base.field(file, "migrations") ?? .Null) }
 
 /// What is in effect with this file.
-pub fn read_config(file: std.json.Value, places: corvi_base.Places) -> Config {
+pub fn read_config(file: std.json.Value, places: corvi_places.Places) -> Config {
     let scope = defaults(places).with(places, file)
     let workspaces: Vec<Workspace> = []
     for one in corvi_base.items_field(file, "workspaces") { if workspace_in(one, scope, places) is .Some(it) { workspaces.push(it) } }

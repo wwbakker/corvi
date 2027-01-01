@@ -18,7 +18,7 @@ fn repository_below(root: str, folder: str) -> str needs { std.sys.Fs } {
 }
 
 /// The folder that claude has its configuration in, for whichever account it will run as.
-fn claude_folder(places: corvi_base.Places) -> Option<str> needs { corvi_base.Commands, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+fn claude_folder(places: corvi_places.Places) -> Option<str> needs { corvi_base.Commands, std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
     if places.set_variable("CLAUDE_CONFIG_DIR") is .Some(folder) { return .Some(folder) }
     let program = corvi_base.program_path(places, "claude") ?? return .None
     if !program.contains(ACCOUNTS) || corvi_base.program_path(places, ACCOUNT_HELPER).is_none() { return .None }

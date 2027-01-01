@@ -20,7 +20,7 @@ struct Candidate { url: str, hint: Hint, patience_ms: u64 = PROBE_MS }
 /// Whoever called named it, so nothing else will do.
 fn Candidate.is_named(candidate: Candidate) -> bool { candidate.hint == .Flag || candidate.hint == .Variable }
 
-fn candidates(flag: str, places: corvi_base.Places) -> Vec<Candidate> needs { std.sys.Fs, std.sys.Process } {
+fn candidates(flag: str, places: corvi_places.Places) -> Vec<Candidate> needs { std.sys.Fs, std.sys.Process } {
     let all: Vec<Candidate> = []
     if !flag.is_empty() { add(mut all, Candidate { url: flag.clone(), hint: .Flag, patience_ms: NAMED_PROBE_MS }) }
     if places.set_variable("CORVI_URL") is .Some(url) { add(mut all, Candidate { url: url.clone(), hint: .Variable, patience_ms: NAMED_PROBE_MS }) }
@@ -32,12 +32,12 @@ fn candidates(flag: str, places: corvi_base.Places) -> Vec<Candidate> needs { st
         if name.ends_with(".json") {
             let record = std.json.Value.parse(text) ?? continue
             let url = corvi_base.text_field(record, "url") ?? continue
-            if corvi_base.is_running((corvi_base.field(record, "pid") ?? .Null).as_u64() ?? 0) {
+            if corvi_places.is_running((corvi_base.field(record, "pid") ?? .Null).as_u64() ?? 0) {
                 records.push(((corvi_base.field(record, "port") ?? .Null).as_u64() ?? 0, url))
             }
         } else if name.ends_with(".pid") {
             let port = std.num.parse_u64(name["corvi-app-".len()..name.len() - 4]) ?? continue
-            if corvi_base.is_running(std.num.parse_u64(text.trim()) ?? 0) { ports.push(port) }
+            if corvi_places.is_running(std.num.parse_u64(text.trim()) ?? 0) { ports.push(port) }
         }
     }
     records.sort()

@@ -2,7 +2,7 @@ namespace corvi_git
 
 /// Git as every computer has it, without what this one's user configured.
 fn runner() -> corvi_base.Runner {
-    corvi_base.Runner.new(corvi_base.places_of([
+    corvi_base.Runner.new(corvi_places.places_of([
         ("PATH", "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin"), ("HOME", "/nowhere"), ("GIT_CONFIG_GLOBAL", "/dev/null"), ("GIT_CONFIG_NOSYSTEM", "1")
         ("GIT_AUTHOR_NAME", "Tester"), ("GIT_AUTHOR_EMAIL", "tester@example.com"), ("GIT_COMMITTER_NAME", "Tester"), ("GIT_COMMITTER_EMAIL", "tester@example.com")
         ("GIT_CONFIG_COUNT", "1"), ("GIT_CONFIG_KEY_0", "init.defaultBranch"), ("GIT_CONFIG_VALUE_0", "main")

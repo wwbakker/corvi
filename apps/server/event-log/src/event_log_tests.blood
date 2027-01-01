@@ -77,7 +77,7 @@ fn notifying(second: u64, window: str) -> corvi_api.LoggedEvent {
 
 test "what happens while it is asked who is at Corvi is not told from the log" {
     provide { std.sys.Host } {
-        let keeper = corvi_settings.Keeper.open(corvi_base.places_of([("HOME", "/nowhere")]))
+        let keeper = corvi_settings.Keeper.open(corvi_places.places_of([("HOME", "/nowhere")]))
         defer corvi_settings.Keeper.release(move keeper)
         let events: Vec<corvi_api.LoggedEvent> = [notifying(6, ""), notifying(5, "w"), notifying(4, ""), notifying(3, "v"), notifying(2, "w"), notifying(1, "")]
         provide { corvi_settings.Kept(keeper), Logged(events), AllWaiting } {

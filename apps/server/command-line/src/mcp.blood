@@ -36,7 +36,7 @@ linear struct Work {
     pane: Pane
     tool: str
     given: std.json.Value
-    places: corvi_base.Places
+    places: corvi_places.Places
     folder: str
     stopped: std.sync.Shared<std.sync.Atomic<bool>>
     over: std.sync.Shared<std.sync.Atomic<bool>>
@@ -67,7 +67,7 @@ fn Work.do(move work: Work) needs { Asking, std.sys.Stdio } {
 /// Whoever is served, and what runs for it.
 linear struct Desk {
     pane: Pane
-    places: corvi_base.Places
+    places: corvi_places.Places
     folder: str
     every: u64
     pen: std.sync.Shared<Mutex<u64>>
@@ -75,7 +75,7 @@ linear struct Desk {
 }
 
 /// Serves until the input ends, and answers how the program ends.
-pub fn serve_tools(places: corvi_base.Places) -> u8 needs { Asking, std.sys.FsSys, std.sys.Poll, std.sys.Stdio, std.sys.Threads } {
+pub fn serve_tools(places: corvi_places.Places) -> u8 needs { Asking, std.sys.FsSys, std.sys.Poll, std.sys.Stdio, std.sys.Threads } {
     let folder = std.sys.cwd() ?? "/"
     let every = std.num.parse_u64(places.set_variable("CORVI_MCP_PROGRESS_MS") ?? "") ?? SIGN_MS
     let desk = Desk {

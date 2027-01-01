@@ -15,7 +15,7 @@ struct Context {
     /// What `--server` said.
     flag: str
     role: Role
-    places: corvi_base.Places
+    places: corvi_places.Places
     /// Where it was called: a path is seen from there.
     folder: str
     face: Face
@@ -25,7 +25,7 @@ struct Context {
 }
 
 /// Finds the server for an operation.
-fn Context.open(operation: Operation, flag: str, role: Role, places: corvi_base.Places, folder: str, face: Face, stopped: std.sync.Shared<std.sync.Atomic<bool>>) -> Context
+fn Context.open(operation: Operation, flag: str, role: Role, places: corvi_places.Places, folder: str, face: Face, stopped: std.sync.Shared<std.sync.Atomic<bool>>) -> Context
     needs { Asking } fails { Failure } {
     let change = if role is .Change { id } { if operation.is_of_change { id.clone() } else { "" } } else { "" }
     let found = find_server(candidates(flag, places), change)?
@@ -185,7 +185,7 @@ fn shown(value: std.json.Value, key: str) -> str {
 fn is_set(value: std.json.Value, key: str) -> bool { !shown(value, key).is_empty() }
 
 /// The terminal session that this runs in, for who asked or wrote something.
-fn session_of(places: corvi_base.Places) -> Option<std.json.Value> {
+fn session_of(places: corvi_places.Places) -> Option<std.json.Value> {
     let id = places.set_variable("CORVI_SESSION_ID") ?? return .None
     let number = (try std.num.parse_u64(places.set_variable("CORVI_SESSION_INCARNATION") ?? "")).ok() ?? return .None
     .Some(object([("sessionId", str_value(id)), ("incarnation", std.json.Value.from_u64(number))]))

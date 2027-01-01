@@ -4,7 +4,7 @@ namespace corvi_changes
 struct Bench { root: str, keeper: corvi_settings.Keeper, runner: corvi_base.Runner, room: corvi_base.Newsroom, writing: std.sync.Shared<std.sync.Mutex<u64>>, books: Books }
 
 fn Bench.open(root: str) -> Bench needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
-    let places = corvi_base.places_of([
+    let places = corvi_places.places_of([
         ("PATH", "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin"), ("HOME", root.clone()), ("CORVI_CONFIG", "$root/config/config.json")
         ("GIT_CONFIG_GLOBAL", "/dev/null"), ("GIT_CONFIG_NOSYSTEM", "1")
         ("GIT_AUTHOR_NAME", "Tester"), ("GIT_AUTHOR_EMAIL", "tester@example.com"), ("GIT_COMMITTER_NAME", "Tester"), ("GIT_COMMITTER_EMAIL", "tester@example.com")
