@@ -213,5 +213,5 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
         if m.bench.ask is .Outcome { outcomes, .. } && outcomes.is_empty() { cmds.focus(dialog_field("this")) }
     }
     // What a dialog did to the drawing of a workflow goes on there. After any other you type where you typed before it (`Model.find_typed`).
-    if had_bench && m.dialog() is .None && m.has_bench() { cmds.focus(m.bench_area(["graph", "canvas", "middle", "steps"])) }
+    if had_bench && m.dialog() is .None && m.has_bench() { cmds.focus(m.bench_area(DRAWING)) }
 }

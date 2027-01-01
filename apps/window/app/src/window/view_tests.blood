@@ -25,8 +25,8 @@ fn Desk.show(mut d: Desk) {
     let _ = d.w.step_with(d.m, mut d.shell, ui.OutlineText {}, draw)
     // As the window's loop does: a menu is drawn once it is known where its control is.
     let is_followed = d.m.find_cursors(mut d.w)
-    let is_on_bar = d.m.find_pad_bar(d.w)
-    let has_moved = d.m.find_bar(mut d.w) || is_followed || is_on_bar
+    let is_on_part = d.m.find_plain_part(d.w)
+    let has_moved = d.m.find_bar(mut d.w) || is_followed || is_on_part
     let has_taken = d.m.take_path(mut d.w)
     let has_tip = d.m.find_tip(d.w)
     let has_offers = d.m.find_offering(d.w)

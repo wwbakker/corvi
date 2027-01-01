@@ -68,18 +68,27 @@ fn Model.find_bar(mut m: Model, mut scene: ui.Scene<Msg>) -> bool {
     !is_same || was_moved
 }
 
-/// Find the text whose own scrollbar the pointer is over. True when it has to be drawn again.
-fn Model.find_pad_bar(mut m: Model, scene: ui.Scene<Msg>) -> bool {
-    let now = ""
-    if !(scene.eph.pointer is .Away) && scene.pick(.Control, scene.eph.pointer_x, scene.eph.pointer_y) is .Some(hit) {
-        for (name, area) in m.pads_on_screen() {
-            if area.child("pad").bits != hit.target.owner.key { continue }
-            if scene.rect_of(area.child("pad")) is .Some(r) && m.paper(name) is .Some(at) && m.papers[at].pad.is_on_bar(scene.eph.pointer_x - r.x, Room {}.grid()) { now = name.clone() }
-        }
+/// Find whether the pointer is on a part of a control that is not pressed. True when it has to be drawn again.
+fn Model.find_plain_part(mut m: Model, scene: ui.Scene<Msg>) -> bool {
+    let was = m.plain_part
+    m.plain_part = if m.has_plain_part(scene) is .Some(id) { id } else { ui.Id.none() }
+    m.plain_part != was
+}
+
+priv fn Model.has_plain_part(m: Model, scene: ui.Scene<Msg>) -> Option<ui.Id> {
+    if scene.eph.pointer is .Away { return .None }
+    let hit = scene.pick(.Control, scene.eph.pointer_x, scene.eph.pointer_y)?
+    let id = ui.Id { bits: hit.target.owner.key }
+    let r = scene.rect_of(id)?
+    let (x, y) = (scene.eph.pointer_x - r.x, scene.eph.pointer_y - r.y)
+    if m.has_bench() && id == m.bench_area(DRAWING) {
+        let flow = m.bench.flow?
+        return if m.bench.ear(flow, m.bench.shape(flow)).is_ground(x, y) { .Some(id) } else { .None }
     }
-    let is_new = now != m.pad_bar
-    m.pad_bar = now
-    is_new
+    for (name, area) in m.pads_on_screen() {
+        if area.child("pad") == id && m.papers[m.paper(name)?].pad.is_on_bar(x, Room {}.grid()) { return .Some(id) }
+    }
+    .None
 }
 
 fn bar_over(p: Palette, it: Bar, mut v: ui.View<Msg>) {

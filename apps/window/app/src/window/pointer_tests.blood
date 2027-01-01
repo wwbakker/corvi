@@ -249,8 +249,8 @@ priv fn Desk.shape_at(mut d: Desk, x: f32, y: f32) -> ui.PointerCursor {
 priv fn Desk.misshapen(mut d: Desk) -> Vec<str> {
     let out: Vec<str> = []
     let seen: Vec<u64> = []
-    // The drawing of a workflow is one group, whose steps are pressed.
-    if d.m.has_bench() { seen.push(d.m.bench_area(["graph", "canvas", "middle", "steps"]).bits) }
+    // The drawing of a workflow is one group with steps that are pressed: it has a test of its own.
+    if d.m.has_bench() { seen.push(d.m.bench_area(DRAWING).bits) }
     for row in 0..70u64 { for col in 0..107u64 {
         let (x, y) = (col.to_f32() * 12.0 + 2.0, row.to_f32() * 12.0 + 2.0)
         let Some(hit) = d.w.pick(.Control, x, y) else { continue }
