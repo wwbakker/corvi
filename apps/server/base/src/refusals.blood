@@ -17,6 +17,9 @@ pub enum Refusal {
     Stopping { message: str }
 }
 
+/// How the server begins when it has no such address. A newer `corvi` knows an older server by these words, so they stay as they are.
+pub const NO_ROUTE: str = "no such route: "
+
 pub fn wrong(message: str) -> Refusal { .Wrong { message: message.clone() } }
 
 pub fn missing(message: str) -> Refusal { .Missing { message: message.clone() } }

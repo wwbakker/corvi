@@ -18,7 +18,8 @@ test("a record of a server that is gone is swept when one starts", async () => {
 test("a path no route has is an error the client can read, and a wrong method says which are right", async () => {
   const unknown = await corvi.api.get("/api/no-such-thing");
   expect(unknown.status).toBe(404);
-  expect(unknown.body.error).toContain("/api/no-such-thing");
+  // A newer `corvi` knows by these words that the server is an older one.
+  expect(unknown.body.error).toBe("no such route: /api/no-such-thing");
   const wrong = await corvi.api.delete("/api/identity");
   expect(wrong.status).toBe(405);
 });

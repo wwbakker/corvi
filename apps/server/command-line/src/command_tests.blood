@@ -85,6 +85,16 @@ test "going back to what was proposed says what the agent was working on, and no
     std.test.assert_eq("head", unread_head([back]), "1 answer from the user. Go on from it, and redo what an answer that differs from what you were working on changes:")
 }
 
+test "a server without the address is another version, and who can do what about it is said" {
+    assert lacks_address(404, "no such route: /api/x") && lacks_address(405, "/api/x does not take PUT")
+    assert !lacks_address(404, "no change X") && !lacks_address(400, "no such route: /api/x")
+    let shell = another_version(.Shell, "GET", "/changes/A-1/checks/await?wait=240")
+    std.test.assert_eq("code", shell.code(), REFUSED)
+    std.test.assert_eq("shell", shell.message(), "the Corvi that runs does not know GET /api/changes/A-1/checks/await. Most likely Corvi was updated and still runs the version before this command: this works once you restart Corvi (Restart now in its update dialog, or Exit and open it again).")
+    let tool = another_version(.Tool, "GET", "/changes").message()
+    assert tool.starts_with("the Corvi that runs does not know GET /api/changes, so it is another version than these tools.") && tool.contains("in a shell") && tool.contains("ask the user to restart Corvi")
+}
+
 test "a time is told in words" {
     std.test.assert_eq("times", [duration(5), duration(120), duration(270)], ["5s", "2m", "4m 30s"])
     std.test.assert_eq("line", one_line("a\n\n b\tc"), "a b c")
