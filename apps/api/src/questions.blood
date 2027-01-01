@@ -34,12 +34,14 @@ pub enum Work {
     @std.Json(rename: "text") Words { text: str }
 }
 
-/// News for the agent that asked: the question as it is now.
+/// Something for an agent. Of kind "answer" it has the question as it is now, and of kind "review" the threads of a pull request
+/// that the user sent, as they were then.
 @derive(std.Json, Eq, Show)
 pub struct InboxItem {
     id: u64
     kind: str
-    question: Question
+    @std.Json(omit_empty) question: Option<Question> = .None
+    @std.Json(omit_empty) threads: Vec<ReviewThread> = []
     @std.Json(rename: "createdAt") created_at: str
     /// What the agent worked on until this. Not said when it had stopped for the answer, or when that is not known.
     @std.Json(rename: "workingOn", omit_empty) working_on: Option<Work> = .None
@@ -49,7 +51,11 @@ pub struct InboxItem {
 pub struct InboxRead { items: Vec<InboxItem> }
 
 @derive(std.Json, Eq, Show)
-pub struct InboxUnread { unread: u64 }
+pub struct InboxUnread {
+    /// How many answers.
+    unread: u64
+    @std.Json(rename: "reviewThreads", omit_empty) review_threads: Option<u64> = .None
+}
 
 /// What is typed to an agent about its inbox: `status` is "notice" with a text, or "none".
 @derive(std.Json, Eq, Show)

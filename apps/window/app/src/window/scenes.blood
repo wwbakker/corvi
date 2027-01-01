@@ -63,6 +63,8 @@ pub fn scenes() -> Vec<Scene> {
         Scene { name: "change-workflow-finish", msgs: [change(.Plan), .Bench(.Ask(.Finish { what: "Finish: approved → the end", outcome: "approved" }))] }
         Scene { name: "change-workflow-save", msgs: [change(.Workflow), .Arrange(.ViewOnly), .Bench(.Ask(.Save { step: "", steps: [] }))] }
         Scene { name: "change-dashboard", msgs: [change(.Dashboard)] }
+        Scene { name: "change-review-comments", msgs: [.Go(.Change { at: 3, view: .Dashboard })] }
+        Scene { name: "change-review-comments-sent", msgs: [.Go(.Change { at: 3, view: .Dashboard }), .Reviews(.Send(["T2"]))] }
         Scene { name: "change-files", msgs: files_with([.Arrange(.ViewOnly)]) }
         Scene { name: "change-files-folder", msgs: files_with([.Files(.Side(true))]) }
         Scene { name: "change-files-new", msgs: files_with([.Files(.Side(true)), .Files(.AskNew { dir: "example-web/docs", is_folder: false })]) }

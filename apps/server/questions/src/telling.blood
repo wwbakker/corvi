@@ -3,8 +3,11 @@
 /// An agent that works is told once it waits again. One that waits for a permission is not: what is typed would answer
 /// that.
 ///
-/// Every answer is told of once, and it is marked as told before that is done. Told twice, an agent would begin two
-/// turns; one that was not reached still finds the answer the next time it reads its inbox.
+/// What is typed is Corvi's own line, and never what is in the inbox: an agent takes a turn for the words of its user, and a
+/// review thread has those of others.
+///
+/// Everything is told of once, and it is marked as told before that is done. Told twice, an agent would begin two
+/// turns; one that was not reached still finds it the next time it reads its inbox.
 namespace corvi_questions
 
 /// An agent in a terminal of a change.
@@ -35,9 +38,12 @@ pub shareable service Bells {
     fn ring(session: str);
 }
 
-fn notice(count: u64) -> str {
-    let (answers, them) = if count == 1 { ("answer", "it") } else { ("answers", "them") }
-    "Inbox: $count unread $answers from the user. Read $them with the Corvi inbox tool's read operation (`corvi inbox read`)."
+fn notice(count: Count) -> str {
+    let parts: Vec<str> = []
+    if count.answers > 0 { parts.push("${count.answers} unread ${if count.answers == 1 { "answer" } else { "answers" }} from the user") }
+    if count.threads > 0 { parts.push("${corvi_api.threads_counted(count.threads)} that the user sent you") }
+    let them = if count.answers + count.threads == 1 { "it" } else { "them" }
+    "Inbox: ${std.text.join(parts, " and ")}. Read $them with `corvi inbox read`, or with the read operation of the Corvi inbox tool where you have it."
 }
 
 /// Rings for everyone who asked something in this change, and was not told yet that it is answered.
@@ -55,7 +61,7 @@ pub fn tell(session: str) needs { Agents, corvi_changes.Changes, std.sys.Clock, 
         if !agent.is_typed_to || !agent.is_idle { return }
         let change = corvi_changes.Changes.find(agent.change)? ?? return
         let count = claim(change, agent.asker)?
-        if count > 0 { Agents.type_turn(agent, notice(count))? }
+        if !count.is_nothing() { Agents.type_turn(agent, notice(count))? }
     }
     if told is .Err(refusal) { corvi_base.complain("telling the agent in $session about its inbox failed: ${refusal.message()}") }
 }
@@ -66,7 +72,7 @@ fn notice_now(change: corvi_changes.Change, asker: corvi_api.Asker) -> Option<st
     let agent = (Agents.find(asker.session) ?? .None) ?? return .None
     if agent.asker != asker || !agent.is_idle { return .None }
     let count = claim(change, asker)?
-    if count == 0 { .None } else { .Some(notice(count)) }
+    if count.is_nothing() { .None } else { .Some(notice(count)) }
 }
 
 /// Waits until there is a notice for this agent, or until `until`. None too when the client left.

@@ -1,0 +1,12 @@
+namespace corvi_server
+
+fn said(texts: [str]) -> corvi_api.ReviewThread {
+    let comments: Vec<corvi_api.ReviewComment> = []
+    for text in texts { comments.push(corvi_api.ReviewComment { author: "you", association: "outsider", text: text.clone(), at: "2026-01-01T00:00:00Z" }) }
+    corvi_api.ReviewThread { id: "T1", repository: "shop", pull: 7, path: "a.txt", url: "https://github.com", comments }
+}
+
+test "a thread is news again when its end is not what the agent got, whenever that was written" {
+    assert !has_news(said(["Why?", "Hm."]), said(["Why?", "Hm."]))
+    assert has_news(said(["Why?", "Hm."]), said(["Why?"])) && has_news(said(["Why not?"]), said(["Why?"]))
+}

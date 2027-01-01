@@ -253,6 +253,7 @@ pub enum Msg {
     Project(ProjectDeed)
     Insight(InsightDeed)
     Talks(TalkDeed)
+    Reviews(ReviewDeed)
     Machine(MachineDeed)
     Azure(AzureDeed)
     Setting(SettingDeed)
@@ -402,6 +403,7 @@ pub struct Model {
     office: Office = Office {}
     insights: Insights = Insights {}
     talks: Talks = Talks {}
+    reviews: Reviews = Reviews {}
     machine: Machine = Machine {}
     azure: Azure = Azure {}
     prefs: Preferences = Preferences {}
@@ -848,6 +850,7 @@ priv fn Model.do_as_told(mut m: Model, move msg: Msg) {
         .Project(deed) => m.project_deed(deed)
         .Insight(deed) => m.insight_deed(deed)
         .Talks(deed) => m.talk_deed(deed)
+        .Reviews(deed) => m.review_deed(deed)
         .Machine(deed) => m.machine_deed(deed)
         .Azure(deed) => m.azure_deed(deed)
         .Setting(deed) => m.setting_deed(deed)

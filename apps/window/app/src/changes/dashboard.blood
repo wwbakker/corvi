@@ -29,6 +29,7 @@ fn Model.follow_dashboard(mut m: Model, at: u64) {
     m.want("$of/checkouts", .Changes, .Checkouts { change: id.clone() })
     m.want("$of/completion/progress", .Soon, .Progress { change: id.clone() })
     m.want("$of/cards", .Changes, .Cards { change: id.clone() })
+    m.follow_reviews(at)
     for info in m.shelf.cards.clone() {
         if !info.per_repo { m.want("$of/cards/${info.name}", .Slow, .Card { key: card_key(id, info.name, "") }) }
         else { for spec in m.changes[at].specs.clone() { m.want("$of/cards/${info.name}/items?path=${corvi_core.escaped(spec.path)}", .Slow, .CardRows { key: card_key(id, info.name, spec.path) }) } }
@@ -181,6 +182,7 @@ fn dashboard_view(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
                 }
             }
             if m.shelf.cards_of != id { return }
+            reviews_card(m, p, at, mut v)
             for info in m.shelf.cards { integration_card(m, p, at, info, mut v) }
         }
     }

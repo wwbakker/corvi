@@ -22,6 +22,7 @@ fn paths() -> Vec<corvi_web.Path> {
     for (method, path, id) in ORCHESTRATOR_PATHS { all.push(corvi_web.Path { method: method.clone(), path: path.clone(), id }) }
     for (method, path, id) in LEFTOVER_PATHS { all.push(corvi_web.Path { method: method.clone(), path: path.clone(), id }) }
     for (method, path, id) in FEEDBACK_PATHS { all.push(corvi_web.Path { method: method.clone(), path: path.clone(), id }) }
+    for (method, path, id) in REVIEW_PATHS { all.push(corvi_web.Path { method: method.clone(), path: path.clone(), id }) }
     for (method, path, id) in QUESTION_PATHS { all.push(corvi_web.Path { method: method.clone(), path: path.clone(), id }) }
     for (method, path, id) in REMOTE_PATHS { all.push(corvi_web.Path { method: method.clone(), path: path.clone(), id }) }
     for (method, path, id) in CARD_PATHS { all.push(corvi_web.Path { method: method.clone(), path: path.clone(), id }) }
@@ -136,6 +137,7 @@ fn answer(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
     if found.id >= ORCHESTRATOR { return answer_orchestrator(found, ask)? }
     if found.id >= VOICE { return answer_machine(found, ask)? }
     if found.id >= FEEDBACK { return answer_feedback(found, ask)? }
+    if found.id >= REVIEWS { return answer_review_threads(found, ask)? }
     if found.id >= QUESTIONS { return answer_question(found, ask)? }
     if found.id >= WORKFLOW { return answer_workflow(found, ask)? }
     if found.id >= DEVICES { return answer_device(found, ask)? }

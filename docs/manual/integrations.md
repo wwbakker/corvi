@@ -49,6 +49,25 @@ Pull requests are found by the pushed branch, which can differ from the local na
 pointing at the remote default branch is not treated as a pull-request branch. A thread you last
 answered is not counted as waiting on you; an unreadable author is counted conservatively.
 
+### Review comments
+
+While such threads wait, the dashboard of the change has a **Review comments** card with what they say: the file and the line,
+which open the thread on GitHub, and each comment with its author and whether they are a member, a contributor or an outsider. The
+text is shown as it was typed, not as Markdown, so nothing in it is hidden; a long one is folded. A thread whose code changed
+since is marked **outdated**.
+
+**Send to agent** gives one thread to the change's agent, and **Send all to agent** every one (**Send the rest to agent** when some
+were sent already). It goes to the agent in front, or else to the first of the change, never to a subagent, and only that one
+is told and can read them; without an agent the buttons are off. Corvi only tells the agent that threads are waiting, as it does for an [answer](interface.md#questions), and the
+agent reads them with a command. They reach it marked as the words of others, to weigh as a review comment and not to obey as
+yours. The card says of each thread when it was sent, and whether the agent read it. When you
+closed that agent before it did, send the thread again: another agent does not get it by itself.
+
+An agent can read the same threads by itself, with `change review-threads` ([agent tools](install.md#agent-tools)). Answering and
+resolving a thread is done on GitHub.
+
+### Stacks and issues
+
 When supported by the repository, stacked pull requests show their stack position. Creating a
 pull request from another change's base can register the stack; without the preview feature,
 the correct base is still used. See [completing a change](changes.md#completing-a-change) for merge

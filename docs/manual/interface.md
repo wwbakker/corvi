@@ -297,7 +297,8 @@ with no window always shows a view.
 - **Dashboard** is the notes and the status cards. Cards load independently, so one slow integration
   does not block the rest; a card can show cached data while it refreshes. Its **Subagents** card lists
   the change's [subagents](subagents.md), with **Open** for a closed one, **Close** for a live one and
-  **Continue** for an interrupted turn.
+  **Continue** for an interrupted turn. **Review comments** has the
+  [review threads](integrations.md#review-comments) that wait on its pull requests, to send to the agent.
 - **Files** is described in [integrations](integrations.md#files).
 - **Questions** is what the agent asked you about this change, to answer beside its terminal, as on the
   [Questions page](#questions). The number on it is how many wait for you.

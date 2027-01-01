@@ -4,54 +4,60 @@ namespace corvi_trackers.github
 const CHECKS_SECONDS: u64 = 60
 
 /// What the pull request itself does not say.
-struct Details { unresolved: u64 = 0, stack: Option<Stack> = .None }
+struct Details {
+    /// The threads that wait, as GitHub tells of them, and how many there are in all, also resolved ones.
+    threads: Vec<std.json.Value> = []
+    total: u64 = 0
+    stack: Option<Stack> = .None
+}
+
+fn Details.unresolved(details: Details) -> u64 { details.threads.len() }
 
 fn details_query(with_stack: bool) -> str {
     let stack = if with_stack { " stack{number size} stackEntry{position}" } else { "" }
-    let threads = "reviewThreads(first:100){nodes{isResolved comments(last:1){nodes{author{login}}}}}"
-    "query($$owner:String!,$$name:String!,$$number:Int!){viewer{login} repository(owner:$$owner,name:$$name){pullRequest(number:$$number){$threads$stack}}}"
+    "query($$owner:String!,$$name:String!,$$number:Int!){viewer{login} repository(owner:$$owner,name:$$name){pullRequest(number:$$number){${threads_query()}$stack}}}"
 }
 
-/// The owner and the name in the address of a pull request.
-fn repository_in(url: str) -> Option<(str, str)> {
-    let start = (url.find("github.com/") ?? return .None) + "github.com/".len()
-    let rest = url[start..url.len()].clone()
-    let parts = rest.split("/")
-    if parts.len() > 3 && parts[2] == "pull" { .Some((parts[0].clone(), parts[1].clone())) } else { .None }
-}
-
-/// Threads that wait for the user: not resolved, and somebody else had the last word.
-fn waiting_threads(threads: [std.json.Value], me: str) -> u64 {
-    let count: u64 = 0
-    for thread in threads {
-        if corvi_base.flag_field(thread, "isResolved") ?? false { continue }
-        let comments = corvi_base.items_in(corvi_trackers.at(thread, ["comments", "nodes"]))
-        let last = if comments.is_empty() { "" } else { corvi_trackers.text_at(comments[comments.len() - 1], ["author", "login"]) }
-        if me.is_empty() || last != me { count += 1 }
-    }
-    count
+/// The host, the owner and the name in the address of a pull request. A company can have a GitHub of its own.
+fn repository_in(url: str) -> Option<(str, str, str)> {
+    let parts = url.split("/")
+    if parts.len() > 6 && parts[0] == "https:" && parts[5] == "pull" { .Some((parts[2].clone(), parts[3].clone(), parts[4].clone())) } else { .None }
 }
 
 fn Hub.ask_details(hub: Hub, pull: Pull) -> str needs { corvi_base.Commands, corvi_calls.Answers, std.sys.Clock } fails { corvi_base.Refusal } {
-    let (owner, name) = repository_in(pull.url) ?? return ""
+    let (host, owner, name) = repository_in(pull.url) ?? fail corvi_base.wrong("${pull.url} is no address of a pull request")
+    let complaint = ""
     // Where there are no stacks, the whole question fails.
     for with_stack in [true, false] {
-        let ran = hub.run(["api", "graphql", "-f", "query=${details_query(with_stack)}", "-F", "owner=$owner", "-F", "name=$name", "-F", "number=${pull.number}"])?
+        let ran = hub.run(["api", "graphql", "-f", "query=${details_query(with_stack)}", "-F", "owner=$owner", "-F", "name=$name", "-F", "number=${pull.number}", "--hostname", host.clone()])?
         if ran.is_ok() { return ran.out }
+        complaint = corvi_trackers.first_line(ran.complaint())
     }
-    ""
+    fail corvi_base.wrong(if complaint.is_empty() { "gh could not read the review threads of ${pull.url}" } else { complaint })
 }
 
-fn Hub.details(hub: Hub, pull: Pull) -> Details needs { corvi_base.Commands, corvi_calls.Answers, std.sys.Clock } {
-    let said = corvi_calls.Answers.remember("gh:details:${pull.url}", DETAILS_SECONDS, { => try hub.ask_details(pull) }) ?? return Details {}
+/// For a card, which says the rest all the same.
+fn Hub.details(hub: Hub, pull: Pull) -> Details needs { corvi_base.Commands, corvi_calls.Answers, std.sys.Clock } { hub.known_details(pull) ?? Details {} }
+
+fn Hub.known_details(hub: Hub, pull: Pull) -> Details needs { corvi_base.Commands, corvi_calls.Answers, std.sys.Clock } fails { corvi_base.Refusal } {
+    let key = "gh:details:${pull.url}"
+    let said = corvi_calls.Answers.remember(key, DETAILS_SECONDS, { =>
+        // What failed is not asked again at every look. Inside this, so that what was known before is still the answer.
+        if corvi_calls.Answers.known("$key failed") is .Some(why) { .Err(corvi_base.wrong(why)) } else {
+            let asked = try hub.ask_details(pull)
+            if asked is .Err(refusal) { if !is_limit(refusal) { corvi_calls.Answers.note("$key failed", refusal.message(), DETAILS_SECONDS) } }
+            asked
+        }
+    })?
     let data = corvi_trackers.at(corvi_trackers.read_json(said), ["data"])
     let found = corvi_trackers.at(data, ["repository", "pullRequest"])
     let threads = corvi_base.items_in(corvi_trackers.at(found, ["reviewThreads", "nodes"]))
+    let total = corvi_trackers.number_at(found, ["reviewThreads", "totalCount"]) ?? threads.len()
     let position = corvi_trackers.number_at(found, ["stackEntry", "position"]) ?? 0
     let stack: Option<Stack> = if position == 0 { .None } else {
         .Some(Stack { number: corvi_trackers.number_at(found, ["stack", "number"]) ?? 0, size: corvi_trackers.number_at(found, ["stack", "size"]) ?? 0, position })
     }
-    Details { unresolved: waiting_threads(threads, corvi_trackers.text_at(data, ["viewer", "login"])), stack }
+    Details { threads: waiting_threads(threads, corvi_trackers.text_at(data, ["viewer", "login"])), total, stack }
 }
 
 /// What an open pull request waits for, and in which tone that is said.
@@ -93,7 +99,7 @@ fn checks_state(pull: Pull) -> str {
 }
 
 fn pull_item(pull: Pull, found: Found, details: Details) -> corvi_api.CardItem {
-    let (text, tone): (str, str) = if pull.is_open() { waits_for(pull, details.unresolved) } else { ("", "") }
+    let (text, tone): (str, str) = if pull.is_open() { waits_for(pull, details.unresolved()) } else { ("", "") }
     let detail = corvi_trackers.joined([
         if pull.is_draft { "draft" } else if pull.is_open() { "" } else { pull.state.lower() }
         if found.head == found.branch { "" } else { "pushed as ${found.head}" }
@@ -228,7 +234,7 @@ pub fn summary(change: corvi_changes.Change, checkout: corvi_changes.Checkout) -
     if pull is .Some(pull) {
         summary.number = .Some(pull.number)
         summary.checks = checks_state(pull)
-        if pull.is_open() { summary.unresolved = hub.details(pull).unresolved }
+        if pull.is_open() { summary.unresolved = hub.details(pull).unresolved() }
     }
     if hub.refusal("graphql") is .Some(refusal) {
         summary.checks = "warn"

@@ -350,6 +350,6 @@ test("what happened is all in the events, and then the change ends", async () =>
 });
 
 test("no operation is left out", () => {
-  // The long poll of an agent's own extension is asked by the questions' tests.
-  expect(known.filter((name) => !used.has(name))).toEqual(["inbox next"]);
+  // What needs GitHub, and the long poll of an agent's own extension, are in the tests of review threads and questions.
+  expect(known.filter((name) => !used.has(name))).toEqual(["change review-threads", "inbox next"]);
 });

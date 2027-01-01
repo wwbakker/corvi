@@ -20,6 +20,7 @@ one program.
 - `event-log/`: what happened, by day, and the notices of it. `migrations/`: what an earlier Corvi left, converted once.
 - `trackers/` (`corvi_trackers`): GitHub (`.github`, with its issues), Jira (`.jira`) and Azure DevOps (`.azure`): their
   cards, the issue of a change, merging and deploying. `Linked` is what completing and cancelling a change ask of them.
+  `github_threads.blood` has the review threads that wait, and takes what cannot be seen out of their text.
 - `terminals/` (`corvi_terminals`): the windows of changes and projects. `Lead` finds and starts the terminal host
   (`packages/terminal-host`) and asks it things, over one connection; `Board` has the windows and what agents said;
   `Wall` has the screens, each kept up to date by a thread with a connection of its own. `Office` is these together,
@@ -29,7 +30,9 @@ one program.
   starts, and `sessions.blood` finds what was said. What differs per harness is a `match` on its id in these files.
 - `questions/`: what the agents of a change ask and what is answered, in `questions.json` in its folder; `sheet.blood` has
   the rules. An agent hears of an answer through `Bells`: a request that waits for it (`wait_for_notice`), or a turn that
-  is typed into its terminal (`tell`, an errand).
+  is typed into its terminal (`tell`, an errand). Review threads that the user sends go the same way, as items of the
+  inbox; a notice never has a word of theirs
+  ([why](../../docs/principles/decisions/words-of-others-are-quoted.decision.md)).
 - `feedback/`: entries with their pictures, a file each. Everything that writes one does it through `Entries`, one after
   another. `convert.blood` makes a change of one, and asks workflows and agents for the rest through `Starts`. `waiting.blood`
   says how what an entry waits for stands; that is worked out at each look and not stored.

@@ -1,4 +1,4 @@
-/// The questions of a change for its user, and what comes back. An agent asks and goes on with what it recommended. An
+/// The questions of a change for its user, and what comes back: answers, and the review threads that the user sent. An agent asks and goes on with what it recommended. An
 /// answer that differs is news, which the output of any later operation ends with until it was read. A question can
 /// also be one to stop at.
 namespace corvi_command
@@ -13,7 +13,7 @@ fn inbox_operations() -> Vec<Operation> {
             text: "questions"
         }
         Operation {
-            name: "inbox.read", words: "inbox read", tool: "inbox", summary: "the user's answers you have not read yet, which this marks read, and how many questions are still open or confirmed"
+            name: "inbox.read", words: "inbox read", tool: "inbox", summary: "the user's answers and the review threads they sent you that you have not read yet, which this marks read, and how many questions are still open or confirmed"
         }
         Operation {
             name: "inbox.questions", words: "inbox questions", tool: "inbox", summary: "every question of this change, with what to work on for each"
@@ -42,9 +42,9 @@ fn run_inbox(name: str, mut context: Context, given: Given) -> Outcome needs { A
             done(object([("questions", questions.clone())]), asked_text(corvi_base.items_in(questions)))
         }
         "inbox.read" => {
-            let items = corvi_base.field(context.send("POST", context.of_change("/inbox/read")?, .None, "")?, "items") ?? .Null
+            let items = corvi_base.field(context.send("POST", "${context.of_change("/inbox/read")?}${reader_query(context.places)}", .None, "")?, "items") ?? .Null
             let all = corvi_base.items_in(items)
-            let text = if all.is_empty() { "nothing unread" } else { "${unread_head(all)}\n\n${std.text.join(all.map { it => item_text(it) }, "\n")}" }
+            let text = if all.is_empty() { "nothing unread" } else { unread_text(all) }
             // They are marked as read already, so that this cannot be asked must not make it fail.
             let questions = corvi_base.items_field((try context.get(context.of_change("/questions")?)).ok() ?? .Null, "questions")
             let standing = questions_standing(questions, context.face.call("inbox.questions", []))
@@ -61,13 +61,19 @@ fn run_inbox(name: str, mut context: Context, given: Given) -> Outcome needs { A
             done(question, "withdrew question ${shown(question, "id")}")
         }
         "inbox.next" => {
-            let session = session_of(context.places) ?? fail .Own { why: "inbox next runs in a Corvi pane (CORVI_SESSION_ID is not set)", code: FAILED }
-            let which = query([("session", shown(session, "sessionId")), ("incarnation", shown(session, "incarnation"))])
+            let which = reader_query(context.places)
+            if which.is_empty() { fail .Own { why: "inbox next runs in a Corvi pane (CORVI_SESSION_ID is not set)", code: FAILED } }
             let answer = context.get("${context.of_change("/inbox/next")?}$which")?
             done(answer, if shown(answer, "status") == "notice" { shown(answer, "text") } else { "none" })
         }
         _ => fail unknown(name)
     }
+}
+
+/// Whose inbox it is, for the address: review threads are only for the agent that the user sent them to.
+fn reader_query(places: corvi_base.Places) -> str {
+    let session = session_of(places) ?? return ""
+    query([("session", shown(session, "sessionId")), ("incarnation", shown(session, "incarnation"))])
 }
 
 /// The change whose pane this is.
@@ -187,6 +193,19 @@ fn asked_text(questions: [std.json.Value]) -> str {
     "$asked $which for the user's answer: do not act on your recommendation, and do not go on past it. Stop now: end your turn. Corvi tells you when the user answers, even when they confirm what you proposed; read the answer with the read operation."
 }
 
+fn unread_text(items: [std.json.Value]) -> str {
+    let answers = std.slice.to_vec(items).filter { it => shown(it, "kind") != "review" }
+    let threads: Vec<std.json.Value> = []
+    for it in items { threads.append_cloned(corvi_base.items_field(it, "threads")) }
+    let parts: Vec<str> = []
+    if !answers.is_empty() { parts.push("${unread_head(answers)}\n\n${std.text.join(answers.map { it => item_text(it) }, "\n")}") }
+    if !threads.is_empty() {
+        let them = if threads.len() == 1 { "it" } else { "each" }
+        parts.push("The user sent you ${corvi_api.threads_counted(threads.len())}, as they were at that moment. Judge $them against the code: change what is right, and tell the user what you did and where you disagree.\n\n${threads_text(threads)}")
+    }
+    std.text.join(parts, "\n\n")
+}
+
 fn unread_head(items: Vec<std.json.Value>) -> str {
     let count = items.len()
     let is_one = count == 1
@@ -196,14 +215,19 @@ fn unread_head(items: Vec<std.json.Value>) -> str {
     "$count ${if is_one { "answer differs" } else { "answers differ" }} from what you were working on. Redo what ${if is_one { "it changes" } else { "they change" }}:"
 }
 
-/// What the output of an operation ends with while there are answers that the agent of this pane has not read. It is
+/// What the output of an operation ends with while there is something that the agent of this pane has not read. It is
 /// about the change of the pane, whichever the operation was about. That it cannot be asked is not worth a word.
 fn inbox_notice(operation: Operation, context: Context) -> str needs { Asking } {
     if !asks_through_corvi(context.places) || operation.tool.is_empty() || operation.name == "inbox.read" || !(context.role is .Change { .. }) { return "" }
     let own = own_change(context.places) ?? return ""
     if own.is_empty() { return "" }
-    let answer = (try context.get("/changes/${encoded(own)}/inbox")).ok() ?? return ""
-    let unread = (corvi_base.field(answer, "unread") ?? .Null).as_u64() ?? 0
-    if unread == 0 { return "" }
-    "Inbox: $unread unread ${if unread == 1 { "answer" } else { "answers" }} from the user. Read ${if unread == 1 { "it" } else { "them" }} with ${context.face.call("inbox.read", [])}."
+    let answer = (try context.get("/changes/${encoded(own)}/inbox${reader_query(context.places)}")).ok() ?? return ""
+    unread_notice((corvi_base.field(answer, "unread") ?? .Null).as_u64() ?? 0, (corvi_base.field(answer, "reviewThreads") ?? .Null).as_u64() ?? 0, context.face.call("inbox.read", []))
+}
+
+fn unread_notice(answers: u64, threads: u64, how: str) -> str {
+    let parts: Vec<str> = []
+    if answers > 0 { parts.push("$answers unread ${if answers == 1 { "answer" } else { "answers" }} from the user") }
+    if threads > 0 { parts.push("${corvi_api.threads_counted(threads)} that the user sent you") }
+    if parts.is_empty() { "" } else { "Inbox: ${std.text.join(parts, " and ")}. Read ${if answers + threads == 1 { "it" } else { "them" }} with $how." }
 }

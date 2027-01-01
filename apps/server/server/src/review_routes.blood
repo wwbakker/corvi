@@ -1,0 +1,80 @@
+/// The addresses of review threads: which of them wait on GitHub, and giving them to an agent of the change.
+namespace corvi_server
+
+const REVIEWS: u32 = 560
+const REVIEW_THREADS: u32 = 560
+const SEND_REVIEW_THREADS: u32 = 561
+
+const REVIEW_PATHS: [(str, str, u32); 2] = [
+    ("GET", "/api/changes/:id/review-threads", REVIEW_THREADS), ("POST", "/api/changes/:id/review-threads/send", SEND_REVIEW_THREADS)
+]
+
+fn answer_review_threads(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
+    needs {
+        corvi_base.Commands, corvi_base.News, corvi_calls.Answers, corvi_changes.Changes, corvi_event_log.EventLog, corvi_questions.Bells, corvi_settings.Settings, corvi_terminals.Terminals
+        std.sys.Clock, std.sys.Fs, std.sys.Stdio
+    } fails { corvi_base.Refusal } {
+    let change = corvi_changes.must_find(found.place("id") ?? "")?
+    let scope = corvi_settings.Settings.now().workspace(change.workspace).scope.clone()
+    if !scope.has_extension("github") { fail corvi_base.conflict("the workspace of ${change.id} does not use GitHub") }
+    let waiting = provide { corvi_base.InEnvironment(scope.env.clone()) } { waiting_reviews(change)? }
+    if found.id == REVIEW_THREADS { return corvi_base.answer_json(200, waiting) }
+    if change.is_finished() { fail corvi_base.conflict("${change.id} is finished") }
+    let asked = corvi_base.read_body<corvi_api.ReviewThreadsToSend>(ask)?.threads
+    if asked.is_empty() { fail corvi_base.wrong("no review threads given") }
+    let threads = waiting.threads.filter { it => asked.contains(it.id) }
+    // What the user saw is what they send: a thread that is gone is no part of that any more.
+    if asked.any({ id => !threads.any({ it => it.id == id }) }) { fail corvi_base.conflict("not all of these review threads still wait: look again at which do") }
+    let (window, agent) = agent_in_front(change)? ?? fail corvi_base.conflict("${change.id} has no agent open to send them to")
+    for thread in mut threads { thread.sent = .None }
+    corvi_questions.send_threads(change, threads, agent)?
+    corvi_base.News.announce("questions")
+    corvi_questions.Bells.ring(agent.session)
+    corvi_base.answer_json(200, corvi_api.ReviewThreadsSent { window })
+}
+
+/// The threads of all repositories of a change. One that cannot be read says so, and takes nothing from the others.
+fn waiting_reviews(change: corvi_changes.Change) -> corvi_api.ReviewThreads
+    needs { corvi_base.Commands, corvi_calls.Answers, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
+    let sent = corvi_questions.sent_threads(change)?
+    let all = corvi_api.ReviewThreads { threads: [] }
+    for checkout in change.checkouts {
+        match (try corvi_trackers.github.review_threads(change, checkout)) {
+            .Ok((threads, more)) => {
+                for thread in threads {
+                    let one = thread.clone()
+                    if sent.lookup(one.id) is .Some(it) { if !has_news(one, it.thread) { one.sent = .Some(it.sent.clone()) } }
+                    all.threads.push(one)
+                }
+                if !more.is_empty() { all.problems.push(more.clone()) }
+            }
+            .Err(refusal) => all.problems.push("${checkout.name()}: ${refusal.message()}")
+        }
+    }
+    all
+}
+
+/// Whether its end is not what was sent of it. That copy can be older than the moment of sending, so the time says nothing.
+fn has_news(thread: corvi_api.ReviewThread, sent: corvi_api.ReviewThread) -> bool {
+    if thread.comments.is_empty() || sent.comments.is_empty() { return thread.comments.len() != sent.comments.len() }
+    thread.comments[thread.comments.len() - 1] != sent.comments[sent.comments.len() - 1]
+}
+
+/// The agent in the window that is in front, or else in the first window that has one. A subagent only hears from who started it.
+fn agent_in_front(change: corvi_changes.Change) -> Option<(str, corvi_api.Asker)> needs { corvi_settings.Settings, corvi_terminals.Terminals } fails { corvi_base.Refusal } {
+    let place = place_of_change(change)
+    let key = place.owner.key()
+    let windows = corvi_terminals.Terminals.windows(place)?.filter { it => it.agent }
+    let sessions = corvi_terminals.Terminals.sessions()?.filter { it => it.owner_key() == key && it.is_alive() && it.fact(corvi_terminals.SUBAGENT).is_none() }
+    for is_front in [true, false] {
+        for window in windows {
+            if window.active != is_front { continue }
+            for session in sessions {
+                if session.window() != window.id { continue }
+                if session.fact(corvi_terminals.AGENT).is_none() && corvi_terminals.Terminals.status_of(session).is_none() { continue }
+                return .Some((window.label.clone(), corvi_api.Asker { session: session.id.clone(), incarnation: session.incarnation }))
+            }
+        }
+    }
+    .None
+}

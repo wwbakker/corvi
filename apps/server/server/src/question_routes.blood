@@ -49,13 +49,23 @@ fn answer_question(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answ
             corvi_base.News.announce("questions")
             corvi_base.answer_json(200, withdrawn)
         }
-        INBOX => corvi_base.answer_json(200, corvi_api.InboxUnread { unread: corvi_questions.standing(change)?.unread })
+        INBOX => {
+            let unread = corvi_questions.unread_in(change, reader_of(ask))?
+            corvi_base.answer_json(200, corvi_api.InboxUnread { unread: unread.answers, review_threads: if unread.threads > 0 { .Some(unread.threads) } else { .None } })
+        }
         _ => {
-            let items = corvi_questions.read_inbox(change)?
+            let items = corvi_questions.read_inbox(change, reader_of(ask))?
             if !items.is_empty() { corvi_base.News.announce("questions") }
             corvi_base.answer_json(200, corvi_api.InboxRead { items })
         }
     }
+}
+
+/// The agent that asks for its inbox, as its terminal calls it; none when who asks did not say.
+fn reader_of(ask: corvi_web.Ask) -> Option<corvi_api.Asker> {
+    let session = ask.query_value("session") ?? ""
+    let incarnation = std.num.parse_u64(ask.query_value("incarnation") ?? "") ?? return .None
+    if session.is_empty() { .None } else { .Some(corvi_api.Asker { session, incarnation }) }
 }
 
 /// Where the questions of a change's agents go, as its workflow says now.
@@ -105,12 +115,10 @@ fn attend_agent(mut visit: corvi_web.Visit, found: corvi_web.Found) -> corvi_web
     needs { corvi_changes.Changes, corvi_questions.Agents, corvi_questions.Bells, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Net, std.sys.Poll } {
     let answer: Result<corvi_web.Answer, corvi_base.Refusal> = try {
         let change = corvi_changes.must_find(found.place("id") ?? "")?
-        let session = visit.ask.query_value("session") ?? ""
-        let incarnation = std.num.parse_u64(visit.ask.query_value("incarnation") ?? "") ?? fail corvi_base.wrong("inbox next needs session and incarnation")
-        if session.is_empty() { fail corvi_base.wrong("inbox next needs session and incarnation") }
+        let asker = reader_of(visit.ask) ?? fail corvi_base.wrong("inbox next needs session and incarnation")
         let asked = std.num.parse_u64(corvi_settings.Settings.places().set_variable("CORVI_INBOX_POLL_MS") ?? "") ?? 0
         let until = corvi_web.now_ms() + (if asked == 0 { WAIT_MS } else { std.num.min(asked, WAIT_MS) })
-        let notice = corvi_questions.wait_for_notice(mut visit, change, corvi_api.Asker { session, incarnation }, until)?
+        let notice = corvi_questions.wait_for_notice(mut visit, change, asker, until)?
         corvi_base.answer_json(200, if notice is .Some(text) { corvi_api.InboxNext { status: "notice", text } } else { corvi_api.InboxNext { status: "none" } })
     }
     .Answer { answer: match answer { .Ok(it) => it, .Err(refusal) => refusal.answer() } }

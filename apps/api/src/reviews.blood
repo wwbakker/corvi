@@ -1,0 +1,51 @@
+/// What reviewers wrote at the lines of a pull request. Whoever can comment there wrote it: it is never the word of the user.
+namespace corvi_api
+
+@derive(std.Json, Eq, Show)
+pub struct ReviewComment {
+    /// A login; empty when that account is gone.
+    author: str
+    /// What the author is to the repository, in words: "member", "outsider", …
+    association: str
+    text: str
+    at: str
+}
+
+/// That the user sent a thread to an agent.
+@derive(std.Json, Eq, Show)
+pub struct SentThread { at: str, @std.Json(rename: "isRead") is_read: bool }
+
+/// A thread that waits: it is not resolved, and somebody else than the user had the last word.
+@derive(std.Json, Eq, Show)
+pub struct ReviewThread {
+    id: str
+    /// The name of the repository in the change, and the number of its pull request.
+    repository: str
+    pull: u64
+    path: str
+    /// None for a thread about the whole file.
+    @std.Json(omit_empty) line: Option<u64> = .None
+    /// The code at that line changed since; the line is that of the earlier code.
+    @std.Json(rename: "isOutdated") is_outdated: bool = false
+    url: str
+    /// The oldest first.
+    comments: Vec<ReviewComment>
+    /// How many comments came before these.
+    @std.Json(omit_empty) earlier: Option<u64> = .None
+    /// None as well when somebody wrote in it since it was sent.
+    @std.Json(omit_empty) sent: Option<SentThread> = .None
+}
+
+/// The threads of a change that wait, and what could not be read.
+@derive(std.Json, Eq, Show)
+pub struct ReviewThreads { threads: Vec<ReviewThread>, problems: Vec<str> = [] }
+
+/// Their ids.
+@derive(std.Json, Eq, Show)
+pub struct ReviewThreadsToSend { threads: Vec<str> }
+
+/// The name of the window whose agent they are for.
+@derive(std.Json, Eq, Show)
+pub struct ReviewThreadsSent { window: str }
+
+pub fn threads_counted(count: u64) -> str { "$count review thread${if count == 1 { "" } else { "s" }}" }

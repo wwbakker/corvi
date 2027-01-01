@@ -14,6 +14,8 @@ pub struct Sample {
     /// Those of its first project.
     schedules: Vec<corvi_api.Schedule> = []
     files: Vec<MadeFile> = []
+    /// The review threads that were sent to an agent.
+    reviews_sent: Vec<str> = []
     /// How many things were made.
     count: u64 = 0
     /// What was read and is not in here.
@@ -198,6 +200,7 @@ priv fn Sample.read_change(s: Sample, q: Query) -> Option<str> {
             if q.part(3) == corvi_core.JIRA { return .Some(std.json.encode(sample_ticket(one))) }
             .Some(std.json.encode(corvi_api.Card { integration: q.part(3), title: "", state: "", summary: "", items: [] }))
         }
+        "review-threads" => .Some(std.json.encode(sample_reviews(one, s.reviews_sent.view_of())))
         "transcripts" => .Some("[]")
         "scripts" => .Some(std.json.encode(sample_scripts()))
         "prompts" => .Some(std.json.encode(sample_prompts()))
@@ -318,6 +321,10 @@ priv fn Sample.change(mut s: Sample, method: str, q: Query, body: str) -> Option
                 } else { .None }
                 "plan" => s.keep_file(folder_of(q.part(1), ""), "PLAN.md", ((try std.json.decode<corvi_api.PlanEdit>(body)).ok() ?? return .None).text)
                 "questions/answers" => s.take_answers(q.part(1), body)
+                "review-threads/send" => {
+                    s.reviews_sent.append_cloned(((try std.json.decode<corvi_api.ReviewThreadsToSend>(body)).ok() ?? return .None).threads)
+                    .Some(std.json.encode(corvi_api.ReviewThreadsSent { window: "Claude Code" }))
+                }
                 "workflow/operations" => s.operate(at, body)
                 "terminal/windows" => s.act(q.part(1), body)
                 "harness-window" => s.start_agent(q.part(1), body)
