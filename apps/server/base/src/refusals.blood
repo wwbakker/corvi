@@ -13,6 +13,8 @@ pub enum Refusal {
     TooOften { message: str, wait: u64 }
     /// Something here failed.
     Broken { message: str }
+    /// Corvi stops before there was an answer, which says nothing about what was asked.
+    Stopping { message: str }
 }
 
 pub fn wrong(message: str) -> Refusal { .Wrong { message: message.clone() } }
@@ -23,11 +25,13 @@ pub fn conflict(message: str) -> Refusal { .Conflict { message: message.clone() 
 
 pub fn broken(message: str) -> Refusal { .Broken { message: message.clone() } }
 
+pub fn stopping(message: str) -> Refusal { .Stopping { message: message.clone() } }
+
 pub fn io_failure(error: std.sys.IoError) -> str { if error.path.is_empty() { error.kind.message() } else { "${error.path}: ${error.kind.message()}" } }
 
 pub fn Refusal.message(refusal: Refusal) -> str {
     match refusal {
-        .Missing { message } | .Wrong { message } | .Conflict { message } | .Broken { message } => message.clone()
+        .Missing { message } | .Wrong { message } | .Conflict { message } | .Broken { message } | .Stopping { message } => message.clone()
         .TooOften { message, .. } => message.clone()
     }
 }
@@ -43,6 +47,7 @@ pub fn Refusal.answer(refusal: Refusal) -> corvi_web.Answer {
         .Conflict { .. } => answer_json(409, said)
         .TooOften { wait, .. } => answer_json(429, said).with("retry-after", "$wait")
         .Broken { .. } => answer_json(500, said)
+        .Stopping { .. } => answer_json(503, said)
     }
 }
 

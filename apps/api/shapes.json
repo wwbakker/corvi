@@ -1237,6 +1237,8 @@
       "latest?": { "hash": "string", "subject": "string", "at": "string" },
       "uncommitted": "number",
       "problem?": "string",
+      "leftOut?": ["string"],
+      "leftOutProblem?": "string",
       "remote?": "ProjectRemote",
       "unknown?": "boolean"
     },

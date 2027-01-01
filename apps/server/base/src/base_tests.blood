@@ -61,7 +61,7 @@ test "a name stays in its folder" {
 }
 
 test "each refusal has its status" {
-    for (refusal, status) in [(missing("x"), 404u16), (wrong("x"), 400), (conflict("x"), 409), (broken("x"), 500), (Refusal.TooOften { message: "x", wait: 3 }, 429)] {
+    for (refusal, status) in [(missing("x"), 404u16), (wrong("x"), 400), (conflict("x"), 409), (broken("x"), 500), (stopping("x"), 503), (Refusal.TooOften { message: "x", wait: 3 }, 429)] {
         assert refusal.answer().status == status
     }
 }

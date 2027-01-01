@@ -201,7 +201,9 @@ pub fn run_query(workspace: str, project: str, id: str) needs { corvi_base.News,
     }
     let outcome = Outcome { key, revision, at: corvi_base.now_text() }
     match (try run_on(bench, query, lens, project.folder)) {
-        .Ok(ended) => {
+        // What it said before stays and is old, so it runs again. The page is not told: it would ask for that at once.
+        .Ok(.None) => fail corvi_base.stopping("it was cut off before it was done (code 143)")
+        .Ok(.Some(ended)) => {
             outcome.state = ended.state
             outcome.problem = ended.problem
             outcome.points = ended.points
@@ -219,9 +221,9 @@ pub fn run_query(workspace: str, project: str, id: str) needs { corvi_base.News,
 @derive(Eq, Show)
 struct Ended { state: str, problem: str = "", points: Vec<corvi_api.InsightPoint> = [] }
 
-/// Runs the script on the records. A program gets no input from Corvi, so a shell gives it the file.
+/// Runs the script on the records; none when it was cut off, which Corvi does when it stops. A program gets no input from Corvi, so a shell gives it the file.
 /// One that writes too much is told so (`XFSZ` is ignored): the signal would leave a crash for the system to report.
-fn run_on(bench: str, query: corvi_configuration.Query, lens: Lens, folder: str) -> Ended needs { Looking } fails { std.sys.IoError } {
+fn run_on(bench: str, query: corvi_configuration.Query, lens: Lens, folder: str) -> Option<Ended> needs { Looking } fails { std.sys.IoError } {
     corvi_base.make_private_folder(bench)?
     let lines = std.bytes.Bytes.new()
     for record in records_for(folder_of(corvi_settings.Settings.places()), query.input, lens, from_days(query.days))? {
@@ -236,12 +238,13 @@ fn run_on(bench: str, query: corvi_configuration.Query, lens: Lens, folder: str)
     let ran = provide { corvi_base.InEnvironment(corvi_settings.Settings.now().workspace(lens.workspace).scope.env.clone()) } {
         corvi_base.Commands.run(corvi_base.Order { words: all, folder: folder.clone(), seconds: .Some(RUN_SECONDS), may_be_cut_off: true })
     }
-    if ran.code == 124 { return Ended { state: "slow", problem: "It was not done within $RUN_SECONDS seconds: it takes too long, or other programs in the folder of the project do not end." } }
+    if ran.is_cut_off() { return .None }
+    if ran.code == 124 { return .Some(Ended { state: "slow", problem: "It was not done within $RUN_SECONDS seconds: it takes too long, or other programs in the folder of the project do not end." }) }
     if !ran.is_ok() {
         let said = last_lines(corvi_base.read_if_there("$bench/errors")? ?? "")
-        return Ended { state: "failed", problem: "It ended with code ${ran.code}.${if said.is_empty() { "" } else { "\n$said" }}" }
+        return .Some(Ended { state: "failed", problem: "It ended with code ${ran.code}.${if said.is_empty() { "" } else { "\n$said" }}" })
     }
-    points_in(corvi_base.read_if_there("$bench/results")? ?? "", query.show)
+    .Some(points_in(corvi_base.read_if_there("$bench/results")? ?? "", query.show))
 }
 
 /// What runs a script: the program in its first line, and otherwise the shell.

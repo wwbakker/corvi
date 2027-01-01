@@ -56,6 +56,58 @@ test "a view that read what a query said before a run ended does not have it run
     }
 }
 
+/// Nobody runs what is asked for: the test does that itself.
+layer LeftToTheTest: Looks {
+    fn at_sessions() {}
+    fn at_runs() {}
+    fn at_query(workspace: str, project: str, id: str) {}
+}
+
+/// The user saved the text of a query of a project, and approved it.
+fn write_approved(project: corvi_projects.Project, id: str, text: str) needs { Looking, Looks } fails { corvi_base.Refusal } {
+    let file = id.replace("project:", "")
+    if (try std.sys.Fs.write("${project.folder}/$file", std.bytes.of_str(text))) is .Err(error) { fail corvi_base.broken(corvi_base.io_failure(error)) }
+    let _ = approve_query(project, id, corvi_changes.revision_of(text))?
+}
+
+test "a query that is cut off because Corvi stops leaves what it said before, and runs again" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-insights")?
+        defer folder.close_quiet()
+        let root = folder.path()
+        let places = corvi_places.places_of([("PATH", "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin"), ("HOME", root.clone()), ("CORVI_CONFIG", "$root/config/config.json"), ("CORVI_PROJECTS", "$root/projects")])
+        let keeper = corvi_settings.Keeper.open(places)
+        defer corvi_settings.Keeper.release(move keeper)
+        let running = corvi_base.Runner.new(places)
+        defer corvi_base.Runner.release(move running)
+        let stopped = corvi_base.Runner.new(places)
+        defer corvi_base.Runner.release(move stopped)
+        stopped.close()
+        let books = corvi_changes.Books.new()
+        defer corvi_changes.Books.release(move books)
+        let room = corvi_base.Newsroom.new()
+        defer corvi_base.Newsroom.release(move room)
+        provide { corvi_settings.Kept(keeper), corvi_base.Running(running), corvi_changes.OnDisk(books), corvi_base.Telling(room), LeftToTheTest } {
+            let at = "$root/projects/default/shop"
+            std.sys.Fs.make_dir_all(at)?
+            std.sys.Fs.write("$at/PROJECT.md", std.bytes.of_str("---\ntitle: Shop\n---\n"))?
+            let project = corvi_projects.must_find("default", "shop")?
+            let id = "project:counted.query.md"
+            let ran = "$root/ran"
+            write_approved(project, id, script_saying("one", ran))?
+            run_query("default", "shop", id)?
+            let kept = "${bench_of(project, must_be_asked(project, id)?)}/outcome.json"
+            let before = std.sys.Fs.read_text(kept)?
+            write_approved(project, id, script_saying("two", ran))?
+            let refused = provide { corvi_base.Running(stopped) } { try run_query("default", "shop", id) }
+            assert refused is .Err(.Stopping { .. })
+            std.test.assert_eq("kept", std.sys.Fs.read_text(kept)?, before)
+            run_query("default", "shop", id)?
+            std.test.assert_eq("ran", std.sys.Fs.read_text(ran)?, "one\ntwo\n")
+        }
+    }
+}
+
 test "what a query said is old when it ran on something else, but the same text waits a minute" {
     provide { std.sys.Host } {
         let young = Outcome { key: "k", revision: "r", at: corvi_base.now_text() }

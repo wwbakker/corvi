@@ -154,7 +154,7 @@ fn sample_projects() -> Vec<corvi_api.ProjectRecord> {
         out.push(corvi_api.ProjectRecord {
             id: id.clone(), workspace: workspace.clone(), path: "~/corvi/projects/$workspace/$id", title: title.clone(), repository_info: repositories, is_closed: id == "yearly-report", approvals: .Some(0), revision: "1"
             workflow: if id == "the-interface" { "workspace:daily" } else { "" }
-            history: .Some(corvi_api.ProjectHistory { latest: .Some(corvi_api.ProjectCommit { hash: "4be12f0", subject: "Update notes/themes.md", at: "2026-11-20T09:00:00Z" }), uncommitted: 1, remote })
+            history: .Some(corvi_api.ProjectHistory { latest: .Some(corvi_api.ProjectCommit { hash: "4be12f0", subject: "Update notes/themes.md", at: "2026-11-20T09:00:00Z" }), uncommitted: 1, left_out: if id == "the-interface" { ["PLAN.md", "notes/.DS_Store"] } else { [] }, remote })
         })
     }
     out

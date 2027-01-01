@@ -158,6 +158,12 @@ fn remote_text(remote: std.json.Value) -> str {
     if parts.is_empty() { shown(remote, "url") } else { "${shown(remote, "url")} (${std.text.join(parts, "; ")})" }
 }
 
+/// An agent reads this from the tool too, which has no `--json`: so it has the whole command.
+fn left_out_text(paths: [str], project: std.json.Value) -> str {
+    let all = if paths.len() > MOST_NAMED { " (all: corvi project show ${shown(project, "id")} --workspace ${shown(project, "workspace")} --json)" } else { "" }
+    "${some_named(paths)}$all; the user's own git ignore file names them, and not the project's"
+}
+
 fn project_text(project: std.json.Value) -> str {
     let history = corvi_base.field(project, "history") ?? .Null
     let changed = shown(history, "uncommitted")
@@ -172,6 +178,9 @@ fn project_text(project: std.json.Value) -> str {
     if is_true(history, "unknown") { lines.push("last commit:  not known: ${shown(history, "problem")}") } else {
         lines.push("last commit:  $latest$waiting")
         if corvi_base.text_field(history, "problem") is .Some(problem) { lines.push("not committed: $problem") }
+        let left_out = corvi_base.texts_in(corvi_base.field(history, "leftOut") ?? .Null)
+        if corvi_base.text_field(history, "leftOutProblem") is .Some(problem) { lines.push("left out:     not known: $problem") }
+        if !left_out.is_empty() { lines.push("left out:     ${left_out_text(left_out, project)}") }
     }
     if corvi_base.field(history, "remote") is .Some(remote) { lines.push("remote:       ${remote_text(remote)}") }
     if corvi_base.text_field(project, "problem") is .Some(problem) { lines.push("problem:      $problem") }

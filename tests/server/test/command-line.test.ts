@@ -292,6 +292,25 @@ test("a project is made, listed and shown, and a change is made in it", async ()
   expect(made.code).toBe(EXIT.ok);
   expect((await run(["project", "list"])).out).toContain("The Shop");
   expect((await run(["project", "show", "the-shop"])).out).toContain(join(corvi.root(), "projects"));
+  // What the user's own ignore file keeps out of its history.
+  const folder = JSON.parse(made.out).path as string;
+  const ignore = join(corvi.root(), "own-ignore");
+  await Bun.write(ignore, "*.tmp\n");
+  await git(folder, "config", "core.excludesFile", ignore);
+  expect((await run(["project", "show", "the-shop"])).out).not.toContain("left out:");
+  for (const name of [1, 2, 3, 4, 5, 6, 7, 8, 9]) await Bun.write(join(folder, `${name}.tmp`), "");
+  expect((await run(["project", "show", "the-shop"])).out).toMatch(
+    /^left out: {5}1\.tmp, 2\.tmp, .*, 8\.tmp, 1 more \(all: corvi project show the-shop --workspace main --json\); the user's own git ignore file/m,
+  );
+  // Git does not say what is left out, and all the rest.
+  await standIn(
+    corvi.root(),
+    "git",
+    `case "$*" in *--ignored=matching*) kill -9 $$ ;; esac\nexec "${Bun.which("git")}" "$@"`,
+  );
+  const half = (await run(["project", "show", "the-shop"])).out;
+  expect(half).toMatch(/^left out: {5}not known: .*git/m);
+  expect(half).toContain("Create The Shop");
   // Git gives no answer: nothing is said of what is committed.
   await standIn(corvi.root(), "git", "kill -9 $$");
   try {
