@@ -8,7 +8,8 @@ from:
 context: >
   Five conversions existed, each its own way: a flag in the config file, or code in the path of every
   read. Corvi changes its files often, and several branches add conversions at the same time.
-reviewed: 2026-12-22
+  Later 1.2 GB of homes of a sandbox and of containers was still there, long after both features were gone.
+reviewed: 2027-01-01
 ---
 
 A migration is named by its date and what it does, not numbered, so two branches do not claim the same
@@ -17,6 +18,9 @@ refuses to open over one file it could not convert is worse than one that does n
 
 There is no way back, no checksum and no dry run: `config.json.bak` is the config file from before, and
 a migration never discards what it cannot convert.
+
+The exception is what only an earlier Corvi read. It is removed, by its name: no code of today knows it, so nothing else ever
+would. Where it can hold work, the user is asked before such a migration is made, and told on each computer what it deleted.
 
 ## Trade-off
 

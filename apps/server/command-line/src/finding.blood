@@ -25,25 +25,16 @@ fn candidates(flag: str, places: corvi_places.Places) -> Vec<Candidate> needs { 
     if !flag.is_empty() { add(mut all, Candidate { url: flag.clone(), hint: .Flag, patience_ms: NAMED_PROBE_MS }) }
     if places.set_variable("CORVI_URL") is .Some(url) { add(mut all, Candidate { url: url.clone(), hint: .Variable, patience_ms: NAMED_PROBE_MS }) }
     let records: Vec<(u64, str)> = []
-    let ports: Vec<u64> = []
     for name in corvi_base.names_in(places.state) ?? [] {
-        if !name.starts_with("corvi-app-") { continue }
-        let text = (corvi_base.read_if_there("${places.state}/$name") ?? .None) ?? continue
-        if name.ends_with(".json") {
-            let record = std.json.Value.parse(text) ?? continue
-            let url = corvi_base.text_field(record, "url") ?? continue
-            if corvi_places.is_running((corvi_base.field(record, "pid") ?? .Null).as_u64() ?? 0) {
-                records.push(((corvi_base.field(record, "port") ?? .Null).as_u64() ?? 0, url))
-            }
-        } else if name.ends_with(".pid") {
-            let port = std.num.parse_u64(name["corvi-app-".len()..name.len() - 4]) ?? continue
-            if corvi_places.is_running(std.num.parse_u64(text.trim()) ?? 0) { ports.push(port) }
+        if !name.starts_with("corvi-app-") || !name.ends_with(".json") { continue }
+        let record = std.json.Value.parse((corvi_base.read_if_there("${places.state}/$name") ?? .None) ?? "") ?? continue
+        let url = corvi_base.text_field(record, "url") ?? continue
+        if corvi_places.is_running((corvi_base.field(record, "pid") ?? .Null).as_u64() ?? 0) {
+            records.push(((corvi_base.field(record, "port") ?? .Null).as_u64() ?? 0, url))
         }
     }
     records.sort()
-    ports.sort()
     for (_, url) in records { add(mut all, Candidate { url: url.clone(), hint: .Record, patience_ms: PATIENT_PROBE_MS }) }
-    for port in ports { add(mut all, Candidate { url: "http://127.0.0.1:$port", hint: .Record }) }
     let usual = std.num.parse_u64(places.set_variable("CORVI_PORT") ?? "") ?? USUAL_PORT
     add(mut all, Candidate { url: "http://127.0.0.1:$usual", hint: .Usual })
     all

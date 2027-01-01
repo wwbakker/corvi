@@ -3,6 +3,7 @@ namespace corvi_api
 
 @derive(std.Json, Eq, Show)
 pub struct LeftoverEntry {
+    /// What is directly in the folder has its name. A checkout deeper in it has its path from the folder, with slashes.
     name: str
     directory: bool
     /// "worktree" or "repository": something to think about twice.

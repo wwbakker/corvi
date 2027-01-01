@@ -1,7 +1,7 @@
 /** What lies in the folder of the changes and belongs to none: found, and deleted without losing work. */
 import { beforeAll, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { chmod, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readFile, rm, rmdir, symlink, writeFile } from "node:fs/promises";
 import { join, relative } from "node:path";
 import type { Answer } from "../src/api.ts";
 import { changeWith, commit, worktree } from "../src/checkouts.ts";
@@ -18,7 +18,8 @@ beforeAll(async () => {
 
 const LIST = "/api/ext/leftovers/list";
 const at = (...path: string[]): string => join(corvi.root(), "changes", ...path);
-type Leftover = { name: string; path: string; kilobytes: number; entries: object[] };
+type Entry = { name: string; directory: boolean; git?: string };
+type Leftover = { name: string; path: string; kilobytes: number; entries: Entry[] };
 const list = async (): Promise<Leftover[]> => (await api.get(LIST)).body;
 const names = async (): Promise<string[]> => (await list()).map(({ name }) => name);
 const remove = (name: string): Promise<Answer> => api.delete(`${LIST}/${encodeURIComponent(name)}`);
@@ -81,6 +82,23 @@ test.skipIf(process.platform === "darwin")(
   },
 );
 
+// macOS has no such names.
+test.skipIf(process.platform === "darwin")(
+  "a folder that cannot be named is not passed over: a checkout can be in it",
+  async () => {
+    await mkdir(at("UNNAMED", "home"), { recursive: true });
+    const odd = Buffer.concat([Buffer.from(`${at("UNNAMED", "home")}/caf`), Buffer.from([0xe9])]);
+    await mkdir(odd);
+    const refused = await remove("UNNAMED");
+    expect([refused.status, JSON.stringify(refused.body)]).toEqual([
+      400,
+      expect.stringContaining("not UTF-8"),
+    ]);
+    await rmdir(odd);
+    expect((await remove("UNNAMED")).status).toBe(200);
+  },
+);
+
 test("a finished change leaves nothing over", async () => {
   await changeWith(api, "DONE", worktree(shop));
   expect((await api.post("/api/changes/DONE/cancel", {})).status).toBe(200);
@@ -89,8 +107,14 @@ test("a finished change leaves nothing over", async () => {
 
 test("a change is not deleted this way, nor anything outside the folder of the changes", async () => {
   await corvi.write("outside/kept.txt", "x");
-  for (const name of ["ALIVE", "../outside", "ALIVE/../../outside"])
+  const clone = join(corvi.root(), "outside", "clone");
+  await git(corvi.root(), "clone", "--quiet", shop, clone);
+  await git(clone, "config", "corvi.source", shop);
+  await symlink(join(corvi.root(), "outside"), at("LINK"));
+  for (const name of ["ALIVE", "../outside", "ALIVE/../../outside", "LINK"])
     expect([name, (await remove(name)).status]).toEqual([name, 400]);
+  expect(existsSync(clone)).toBe(true);
+  await rm(at("LINK"));
   expect(existsSync(at("ALIVE", "shop"))).toBe(true);
   expect(existsSync(join(corvi.root(), "outside", "kept.txt"))).toBe(true);
 });
@@ -116,6 +140,126 @@ test("a clone in it gives its commits to its repository before it goes", async (
   expect((await remove("CLONE")).status).toBe(200);
   expect(existsSync(at("CLONE"))).toBe(false);
   expect(await git(shop, "log", "-1", "--format=%s", "CLONE")).toBe("only in the clone");
+});
+
+test("a checkout deep in a folder is named and taken care of as one at its top", async () => {
+  const site = await repository(corvi.root(), "deep-site");
+  const clone = at("DEEP", "home", "work", "clone");
+  await git(corvi.root(), "clone", "--quiet", shop, clone);
+  await git(clone, "config", "corvi.source", shop);
+  await git(clone, "switch", "--quiet", "--create", "in-the-deep");
+  await commit(clone, { "work.txt": "work\n" }, "deep in the folder");
+  const tree = at("DEEP", "home", "work", "tree");
+  await git(site, "worktree", "add", "--quiet", "--detach", tree);
+  // What a link leads to is not in the folder.
+  await symlink(shop, at("DEEP", "home", "link"));
+  const [left] = await list();
+  expect(left?.entries).toEqual([
+    { name: "home", directory: true },
+    { name: "home/work/clone", directory: true, git: "repository" },
+    { name: "home/work/tree", directory: true, git: "worktree" },
+  ]);
+
+  await git(clone, "config", "corvi.source", join(corvi.root(), "nowhere"));
+  expect((await remove("DEEP")).status).toBe(400);
+  expect(existsSync(join(clone, "work.txt"))).toBe(true);
+  // As root everything can be read.
+  if (process.getuid?.() !== 0) {
+    const closed = at("DEEP", "home", "closed");
+    await mkdir(closed, { mode: 0o000 });
+    const refused = await remove("DEEP");
+    expect([refused.status, JSON.stringify(refused.body)]).toEqual([400, expect.stringContaining(closed)]);
+    await rmdir(closed);
+  }
+
+  await git(clone, "config", "corvi.source", shop);
+  expect((await remove("DEEP")).status).toBe(200);
+  expect(existsSync(at("DEEP"))).toBe(false);
+  expect(await git(shop, "log", "-1", "--format=%s", "in-the-deep")).toBe("deep in the folder");
+  expect(await git(site, "worktree", "list")).not.toContain("DEEP");
+});
+
+test("a checkout inside another one is named, and gives its commits away before that one goes", async () => {
+  const own = await repository(corvi.root(), "nested-own");
+  const outer = at("NESTED", "outer");
+  const inner = join(outer, "tools", "inner");
+  for (const [folder, branch] of [
+    [outer, "in-the-outer"],
+    [inner, "in-the-nested"],
+  ] as const) {
+    await git(corvi.root(), "clone", "--quiet", own, folder);
+    await git(folder, "config", "corvi.source", own);
+    await git(folder, "switch", "--quiet", "--create", branch);
+    await commit(folder, { "work.txt": "work\n" }, branch);
+  }
+  // Of the clone beside it, which has to be there still when this one's commit is kept.
+  const tree = at("NESTED", "a-tree");
+  await git(outer, "worktree", "add", "--quiet", "--detach", tree);
+  await commit(tree, { "loose.txt": "work\n" }, "loose beside its clone");
+  const loose = await git(tree, "rev-parse", "HEAD");
+  // A submodule is part of the checkout that it is in.
+  await git(outer, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", own, "part");
+  const [left] = await list();
+  expect(left?.entries).toEqual([
+    { name: "a-tree", directory: true, git: "worktree" },
+    { name: "outer", directory: true, git: "repository" },
+    { name: "outer/tools/inner", directory: true, git: "repository" },
+  ]);
+
+  await git(inner, "config", "corvi.source", join(corvi.root(), "nowhere"));
+  expect((await remove("NESTED")).status).toBe(400);
+  for (const folder of [outer, inner]) expect(existsSync(join(folder, "work.txt"))).toBe(true);
+
+  await git(inner, "config", "corvi.source", own);
+  expect((await remove("NESTED")).status).toBe(200);
+  expect(existsSync(at("NESTED"))).toBe(false);
+  for (const branch of ["in-the-outer", "in-the-nested"])
+    expect(await git(own, "log", "-1", "--format=%s", branch)).toBe(branch);
+  expect(await git(own, "branch", "--contains", loose, "--format=%(refname:short)")).toBe(
+    `corvi-kept/detached-${loose.slice(0, 8)}`,
+  );
+});
+
+test("the commits of a submodule go with the worktree that it is in, so it is named as a repository", async () => {
+  const site = await repository(corvi.root(), "with-part");
+  await git(site, "-c", "protocol.file.allow=always", "submodule", "--quiet", "add", shop, "part");
+  await git(site, "commit", "--quiet", "--message", "a submodule");
+  const tree = at("PARTS", "tree");
+  await git(site, "worktree", "add", "--quiet", "--detach", tree);
+  await git(tree, "-c", "protocol.file.allow=always", "submodule", "--quiet", "update", "--init");
+  const [left] = await list();
+  expect(left?.entries).toEqual([
+    { name: "tree", directory: true, git: "worktree" },
+    { name: "tree/part", directory: true, git: "repository" },
+  ]);
+  expect((await remove("PARTS")).status).toBe(200);
+  expect(existsSync(at("PARTS"))).toBe(false);
+});
+
+test("a folder that is a checkout itself is taken care of as one in it", async () => {
+  const site = await repository(corvi.root(), "site-itself");
+  await git(site, "worktree", "add", "--quiet", "--detach", at("ITSELF"));
+  await commit(at("ITSELF"), { "loose.txt": "work\n" }, "loose in the folder itself");
+  // Some tools make an empty one as a mark. It is no repository.
+  await mkdir(at("ITSELF", "marked", ".git"), { recursive: true });
+  const [left] = await list();
+  expect(left?.entries.filter(({ git }) => git !== undefined)).toEqual([
+    { name: ".git", directory: false, git: "worktree" },
+  ]);
+  expect((await remove("ITSELF")).status).toBe(200);
+  const kept = await git(site, "branch", "--list", "corvi-kept/*", "--format=%(contents:subject)");
+  expect(kept).toBe("loose in the folder itself");
+  expect(await git(site, "worktree", "list")).not.toContain("ITSELF");
+
+  await git(corvi.root(), "clone", "--quiet", site, at("ITSELF"));
+  await git(at("ITSELF"), "config", "corvi.source", site);
+  await git(at("ITSELF"), "switch", "--quiet", "--create", "in-the-folder");
+  await commit(at("ITSELF"), { "work.txt": "work\n" }, "of the folder itself");
+  await git(shop, "worktree", "add", "--quiet", "--detach", at("ITSELF", "tree"));
+  expect((await remove("ITSELF")).status).toBe(200);
+  // The clone took the folder along, and the repository of the worktree in it forgets that all the same.
+  expect(await git(shop, "worktree", "list")).not.toContain("ITSELF");
+  expect(await git(site, "log", "-1", "--format=%s", "in-the-folder")).toBe("of the folder itself");
 });
 
 test("a clone that cannot give its commits away stops it, and nothing is deleted", async () => {

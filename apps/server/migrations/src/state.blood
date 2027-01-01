@@ -1,0 +1,57 @@
+/// What older versions left in the state folder.
+namespace corvi_migrations
+
+/// What nothing reads any more and holds nothing of the user: the built client of the browser and of Electron, its colour, the screens from before
+/// `terminal-screens`, and what was known of other computers.
+const OF_OLDER_VERSIONS: [str; 6] = ["client", "client-chunks", "app-dev", "theme-bg", "terminal-snapshots.json", "machine-pools.json"]
+/// The homes of sandboxes and of containers. They have copies of logins and can hold work. The user chose that they go unasked.
+const HOMES: [str; 2] = ["sandboxes", "containers"]
+/// The images for containers that were to be removed once.
+const UNUSED_IMAGES: str = "unused-images.json"
+
+/// `corvi-app-4000.pid`, by which a server was found before it wrote a record.
+fn is_old_record(name: str) -> bool {
+    if !name.starts_with("corvi-app-") || !name.ends_with(".pid") { return false }
+    let port: Option<u64> = try std.num.parse_u64(name["corvi-app-".len()..name.len() - ".pid".len()])
+    port.is_some()
+}
+
+/// Takes what older versions left out of the state folder. What can hold work is told of.
+fn clean_state(state: str, mut reports: Vec<Report>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    for name in OF_OLDER_VERSIONS { std.sys.Fs.remove_tree("$state/$name")? }
+    for name in corvi_base.names_in(state)? { if is_old_record(name) { std.sys.Fs.remove_tree("$state/$name")? } }
+    for name in HOMES { if kind_at("$state/$name")?.is_some() { reports.push(without_homes("$state/$name")) } }
+    let text = corvi_base.read_if_there("$state/$UNUSED_IMAGES")? ?? return
+    let images: Vec<str> = corvi_base.fields_of(std.json.Value.parse(text) ?? .Null).map { it => it.0.clone() }
+    std.sys.Fs.remove("$state/$UNUSED_IMAGES")?
+    if images.is_empty() { return }
+    reports.push(Report {
+        title: "Images of when Corvi ran work in containers can still be on this computer"
+        detail: "Nothing uses them any more. Remove them with podman, or with docker when that is what you had: podman rmi ${std.text.join(images, " ")}"
+    })
+}
+
+/// Deletes the homes in `all`, and says which. What cannot be deleted would fail at each start, and keep later migrations from
+/// running: it stays, for the user. So does what a link leads to.
+fn without_homes(all: str) -> Report needs { std.sys.Fs } {
+    let target = try std.sys.Fs.read_link(all)
+    let names = if target is .Ok(_) { [] } else { corvi_base.names_in(all) ?? [] }
+    let had = "It had ${if names.is_empty() { "nothing" } else { std.text.join(names, ", ") }}"
+    match (try std.sys.Fs.remove_tree(all)) {
+        .Ok(_) => if target is .Ok(it) {
+            Report {
+                title: "A link to homes of sandboxes or containers of an older Corvi was removed"
+                detail: "$all led to $it, which is still there. Corvi has no sandboxes and containers any more, and these homes can have copies of your logins. Delete them by hand."
+            }
+        } else {
+            Report {
+                title: "Homes of sandboxes or containers of an older Corvi were deleted"
+                detail: "$all is gone. $had. Corvi has no sandboxes and containers any more, and these homes could have copies of your logins."
+            }
+        }
+        .Err(error) => Report {
+            title: "Homes of sandboxes or containers of an older Corvi could not all be deleted"
+            detail: "$all: ${corvi_base.io_failure(error)}. $had. Left: ${std.text.join(corvi_base.names_in(all) ?? names, ", ")}. Corvi has no sandboxes and containers any more, and what is left can have copies of your logins. Delete it by hand."
+        }
+    }
+}
