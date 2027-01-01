@@ -39,8 +39,8 @@ has keys of its own, in `window/tree_keys.blood`. Tests hold every
 control on screen to having a key, and the keys to the order on screen.
 
 `src/` is the TypeScript around it: `build.ts` builds, checks, tests, draws pictures and opens the window to try it (`--try`), `parts.ts` puts all of Corvi's
-programs in one folder for the installer, `drive.ts` uses a real window for a test by hand, and `wgpu.ts` gets the library
-that draws on Linux.
+programs in one folder for the installer, `drive.ts` uses a real window for a test by hand, `measure.ts` measures how long Corvi takes to open and its memory (by the pictures that
+`settling.ts` compares), `desktop.ts` is the desktop that nobody sees for both, and `wgpu.ts` gets the library that draws on Linux.
 
 ## Does not own
 

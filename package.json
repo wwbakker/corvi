@@ -44,6 +44,7 @@
     "app:uninstall": "bun apps/desktop/src/install.ts uninstall",
     "app:run": "bun apps/window/src/build.ts --run",
     "app:try": "bun apps/window/src/build.ts --try",
+    "measure": "bun apps/window/src/measure.ts",
     "build:host": "bun packages/terminal-host/src/node/build.ts",
     "build:corvi": "bun apps/server/src/beside.ts"
   },
