@@ -167,12 +167,14 @@ fn disk_view(m: Model, p: Palette, of: Layer, height: f32, mut v: ui.View<Msg>) 
     v.stack("tree", ui.Box { w: .Fill, h: .Fixed(height), style: st }) { mut v =>
         v.scroll("scroll", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             v.col("rows", ui.Box { pad: ui.Insets.all(TREE_EDGE) }) { mut v =>
+                v.cursor(.Pointer)
                 if rows.is_empty() { say(mut v, "none", if m.disk(of).top.is_empty() && m.disk(of).problem.is_empty() { "Reading…" } else if m.disk(of).filter.trim().is_empty() { "No directories in it." } else { "No open folder has this in its name." }, 12.5, ui.FACE_REGULAR, p.muted) }
                 for i in 0..rows.len() { disk_row(m, p, of, rows[i], i, mut v) }
             }
         }
     }
     v.on_input { move e => heard_by_disk(e) }
+    v.cursor(.Default)
 }
 
 priv fn heard_by_disk(e: ui.InputEvent) -> ui.Reply<Msg> { heard_by_tree(e, false, false, { key, mods => Msg.Disk(.Key { key, mods }) }, { text => Msg.Disk(.Typed(text.clone())) }) }

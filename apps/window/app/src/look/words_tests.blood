@@ -36,6 +36,8 @@ test "a drag selects from letter to letter, over texts and blocks, and Ctrl+C co
     let (d, of) = Desk.reading("Take **one** of `two`?\n\n- first\n- second\n\n```\na\n  b\n```")
     let (start, end) = (d.spot(of, "Take"), d.spot(of, "two"))
     assert start.2 > 0.0 && end.2 > 0.0
+    d.send(.Move { x: start.0 + 2.0, y: start.1 })
+    assert d.w.cursor() == .Text
     d.drag_over((start.0, start.1), (end.2 + 2.0, end.1))
     std.test.assert_eq("a line", d.m.selected.text, "Take one of two")
     assert d.m.copied is .None && d.m.selected.areas.len() == 4 && d.is_there_at(of.child("over"))

@@ -36,7 +36,9 @@ test "a field and then its value are written from what is offered while typing" 
     let (d, name) = on_prompt("---\nlabel: A\n|\n---\nHello\n")
     for letter in ["t", "a", "r"] { d.send(.Commit { text: letter.clone() }) }
     std.test.assert_eq("names", d.is_offered(), "target start")
-    assert d.w.rect_of(under("offers/panel")) is .Some(_)
+    let .Some(panel) = d.w.rect_of(under("offers/panel")) else { assert false; return }
+    d.send(.Move { x: panel.x + 20.0, y: panel.y + 14.0 })
+    assert d.w.cursor() == .Pointer
     d.hit(.Enter)
     assert d.m.words(name) == "---\nlabel: A\ntarget: \n---\nHello\n"
     std.test.assert_eq("values", d.is_offered(), "active agent new")

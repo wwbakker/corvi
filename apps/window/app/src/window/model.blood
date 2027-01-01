@@ -295,6 +295,8 @@ pub struct Model {
     blink: Blink = Blink {}
     /// The scrollbar of what the pointer is over, and where it was dragged to.
     bar: Option<Bar> = Option.None
+    /// The text whose own scrollbar the pointer is over.
+    pad_bar: str = ""
     /// What has to be scrolled, and how far down.
     push: Option<(ui.Id, f32)> = Option.None
     /// What had the keyboard before it opened.

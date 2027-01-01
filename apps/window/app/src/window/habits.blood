@@ -112,6 +112,7 @@ fn Model.widen(mut m: Model, edge: Edge, to: f32) {
 
 /// An edge between two parts of the window.
 fn edge_to_drag(mut v: ui.View<Msg>, edge: Edge, label: str) {
+    v.cursor(if edge is .Catalogue { .ResizeNS } else { .ResizeEW })
     v.on_drag { e => if e.kind is .Start || e.kind is .Move { .Some(.Habit(.Drag { edge, by: if edge is .Catalogue { e.dy } else { e.dx }, is_start: e.kind is .Start })) } else { .None } }
     v.describe(0, label)
 }

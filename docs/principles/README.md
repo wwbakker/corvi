@@ -8,6 +8,7 @@ Each line: name — summary; principles are in bold, and `also:` names a decisio
 
 - **[simplicity](simplicity.principle.md)** — Simpler systems are easier to understand, have fewer bugs, compose better, and are a joy to work on — this wins when principles trade off.
   - [built-ins-are-copied-in](decisions/built-ins-are-copied-in.decision.md) — What Corvi ships of configuration is only copied from: a workspace uses its own files, and a harness runs without any. (also: plain-files-on-disk)
+  - [controls-say-their-pointer](decisions/controls-say-their-pointer.decision.md) — A control says what the pointer looks like over it, where it is drawn, and Blood shows that; the window never sets the pointer itself. (also: local-reasoning)
   - [functional-style-programming](decisions/functional-style-programming.decision.md) — Prefer functional style programming (prefer pure functions and immutable data) (also: local-reasoning)
   - [library-gaps-wait-for-blood](decisions/library-gaps-wait-for-blood.decision.md) — What Blood's UI library cannot do yet waits for Blood; Corvi keeps no patched copy of it. (also: corvi-in-blood)
   - [modular-application](decisions/modular-application.decision.md) — Modularize the code, be explicit with internal dependencies. (also: innovation)

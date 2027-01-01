@@ -498,8 +498,12 @@ test "the catalogue stays over the properties, and the edge between them is drag
     let x = edge.x + 20.0
     let y = edge.y + edge.h / 2.0
     d.send(.Move { x, y })
-    assert d.m.pointer_shape(d.w) == .ResizeNS
+    assert d.w.cursor() == .ResizeNS
     d.send(.Down { x, y })
+    d.send(.Move { x, y: y + 60.0 })
+    // Also where the edge is not under it.
+    d.send(.Move { x: 10.0, y: y + 60.0 })
+    assert d.w.cursor() == .ResizeNS
     d.send(.Move { x, y: y + 60.0 })
     d.send(.Up { x, y: y + 60.0 })
     let .Some(after) = d.w.rect_of(place_of("$SIDE/catalogue")) else { assert false; return }

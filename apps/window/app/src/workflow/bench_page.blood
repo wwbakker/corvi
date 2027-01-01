@@ -56,6 +56,7 @@ priv fn zoom_over(p: Palette, map: BenchMap, mut v: ui.View<Msg>) {
     v.col("tools", ui.Box { w: .Fill, h: .Fill, justify: .End, align: .End, style: layer }) { mut v =>
         let st = v.style(ui.Style { overlay: true, blocks_input: true, bg: .Some(p.panel), border_w: 1.0, border: .Some(p.line), radius: 7.0, pad: ui.Insets.all(2.0) })
         v.row("zoom", ui.Box { w: .Hug, h: .Hug, gap: 2.0, align: .Center, style: st }) { mut v =>
+            v.cursor(.Pointer)
             button(mut v, p, "smaller", "−", .Quiet, .Bench(.Zoom { larger: false }))
             say(mut v, "now", "${(map.zoom * 100.0).round().to_u64()}%", 11.5, ui.FACE_REGULAR, p.muted)
             button(mut v, p, "larger", "+", .Quiet, .Bench(.Zoom { larger: true }))

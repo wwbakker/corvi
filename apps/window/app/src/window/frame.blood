@@ -5,6 +5,8 @@ pub fn draw(m: Model, mut v: ui.View<Msg>) {
     let p = Palette { caret: if m.blink.is_off { .Some(ui.Color.clear()) } else { .None }, ..m.palette() }
     let base = v.style(ui.Style { bg: .Some(p.bg) })
     v.stack("window", ui.Box { w: .Fill, h: .Fill, style: base }) { mut v =>
+        // Of every control in it that says nothing else. What lies over the window does not get this, and says it itself.
+        v.cursor(.Pointer)
         backdrop(m.look, m.hues(), mut v)
         let above = if m.lost_source() is .Some(_) { LOST_LINE } else { 0.0f32 }
         v.row("body", ui.Box { w: m.body_width(), h: .Fill, pad: ui.Insets { left: 0.0, top: above, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
@@ -76,7 +78,10 @@ fn toast(p: Palette, key: str, mut v: ui.View<Msg>, body: |mut ui.View<Msg>| -> 
             pad: ui.Insets { left: 14.0, top: 8.0, right: 8.0, bottom: 8.0, specified: true }
             shadow_blur: 18.0, shadow_dy: 6.0, shadow_alpha: 0.5
         })
-        v.row("toast", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center, style: st }) { mut v => body(mut v) }
+        v.row("toast", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center, style: st }) { mut v =>
+            v.cursor(.Pointer)
+            body(mut v)
+        }
     }
 }
 
