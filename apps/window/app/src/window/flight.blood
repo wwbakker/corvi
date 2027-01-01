@@ -1,12 +1,15 @@
-/// How Corvi opens: the raven flies in from close by and lands on its icon, and the column and the page come in while it
-/// lands. It goes over the wait for the server. A click or Escape ends it, and so does a key that does something, which it then
+/// How Corvi opens: the raven flies in from close by and lands on its icon, and the column and the page come in all the while.
+/// It goes over the wait for the server. A click or Escape ends it, and so does a key that does something, which it then
 /// does.
 namespace corvi_desktop
 
 /// How long all of it takes, unless you set another length, and at most.
-const OPENING_MS: u64 = 1000
+const OPENING_MS: u64 = 500
 const LONGEST_OPENING_MS: u64 = 10_000
-/// The times here are those of a flight of one second, in milliseconds since the first frame. A longer one goes slower as a whole.
+/// The last stop of the slider that sets it: 0 is none, up to 10 they are tenths of a second, and after that whole seconds.
+const LAST_OPENING_STOP: u64 = 19
+/// The times here are those of a flight of one second, in milliseconds since the first frame. Another length is the same flight,
+/// faster or slower as a whole.
 const FLIGHT_MS: f32 = 1000.0
 /// The flight, moment by moment. Between two of these lines it goes smoothly from the one to the other, and never past one.
 /// They are for a window of 1400 by 900 with its icon of 26 points at 27, 26; `raven_at` fits them to another.
@@ -27,10 +30,9 @@ priv const FLIGHT: [[f32; 7]; 9] = [
 ]
 priv const LAST: u64 = FLIGHT.len() - 1
 
-/// From when until when each part comes into sight.
+/// From when until when the raven comes into sight, and the column and the page.
 const RAVEN_MS: (f32, f32) = (0.0, 40.0)
-const COLUMN_MS: (f32, f32) = (750.0, 900.0)
-const PAGE_MS: (f32, f32) = (780.0, 980.0)
+const PARTS_MS: (f32, f32) = (0.0, 950.0)
 
 @derive(Copy)
 struct Flight {
@@ -40,6 +42,12 @@ struct Flight {
     /// The icon that the raven lands on, as the last frame had it.
     nest: Option<Area> = Option.None
 }
+
+/// The stop of the slider that is nearest to this length.
+fn opening_stop(ms: u64) -> u64 { if ms <= 1000 { (ms + 50) / 100 } else { 9 + (within_whole(ms, 0, LONGEST_OPENING_MS) + 500) / 1000 } }
+
+/// How long the flight takes at a stop, in milliseconds.
+fn opening_length(stop: u64) -> u64 { if stop <= 10 { stop * 100 } else { (within_whole(stop, 0, LAST_OPENING_STOP) - 9) * 1000 } }
 
 /// How much of a part's time has gone, from 0 to 1.
 priv fn passed(ms: f32, part: (f32, f32)) -> f32 {
@@ -66,11 +74,8 @@ fn Model.fly(mut m: Model, scene: ui.Scene<Msg>) -> bool {
     true
 }
 
-/// How visible a part is that waits for the raven.
-priv fn Model.shown_in(m: Model, part: (f32, f32)) -> f32 { if m.flight is .Some(flight) { smooth(passed(flight.ms, part)) } else { 1.0 } }
-
-fn Model.column_shown(m: Model) -> f32 { m.shown_in(COLUMN_MS) }
-fn Model.page_shown(m: Model) -> f32 { m.shown_in(PAGE_MS) }
+/// How visible the column and the page are: more all the time, and wholly when the raven has landed.
+fn Model.parts_shown(m: Model) -> f32 { if m.flight is .Some(flight) { smooth(passed(flight.ms, PARTS_MS)) } else { 1.0 } }
 
 /// The raven's icon, or only its place while the raven is on its way there.
 fn icon_or_nest(m: Model, mut v: ui.View<Msg>, key: str, size: f32) {
@@ -131,7 +136,7 @@ priv fn slope_at_end(near: f32, far: f32, rate: f32, next: f32) -> f32 {
 priv fn gap(at: u64) -> f32 { FLIGHT[at + 1][0] - FLIGHT[at][0] }
 priv fn rate(at: u64, part: u64) -> f32 { (moment(at + 1, part) - moment(at, part)) / gap(at) }
 
-/// Over the column and the page: the raven, and what a click lands on. Nothing under it is pressed before it can be seen.
+/// Over the column and the page: the raven, and what a click lands on. Nothing under it is pressed before it is all there.
 fn flight_over(m: Model, mut v: ui.View<Msg>) {
     let Some(flight) = m.flight else { return }
     // A layer that blocks what is under it holds back the keys too. The box in it takes the clicks.

@@ -14,7 +14,7 @@ pub enum HabitDeed {
     FoldInTree(str)
     OpenCalled
     DropCalled
-    /// How long the raven flies in when Corvi opens, in milliseconds; and see it now.
+    /// How long the raven flies in when Corvi opens, in milliseconds, of which the nearest stop is taken; and see it now.
     Opening(u64)
     PlayOpening
 }
@@ -94,7 +94,7 @@ fn Model.habit_deed(mut m: Model, deed: HabitDeed) {
             m.show_called(it)
         }
         .DropCalled => m.habits.called = .None
-        .Opening(ms) => m.habits.opening_ms = within_whole(ms, 0, LONGEST_OPENING_MS)
+        .Opening(ms) => m.habits.opening_ms = opening_length(opening_stop(ms))
         .PlayOpening => m.take_off()
     }
 }
