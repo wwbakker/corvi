@@ -82,7 +82,7 @@ fn Hub.run(hub: Hub, words: [str]) -> corvi_base.Ran needs { corvi_base.Commands
     if hub.refusal(budget) is .Some(refusal) { fail refusal }
     let ran = hub.run_now(words)
     if ran.is_ok() { return ran }
-    if ran.is_cut_off() { fail corvi_base.broken("gh was cut off, as Corvi stops") }
+    if ran.is_cut_off() { fail corvi_base.stopping("gh was cut off, as Corvi stops") }
     let limit = limit_in("${ran.err}\n${ran.out}", budget) ?? return ran
     hub.stop_asking(limit)
     fail hub.refusal(budget) ?? corvi_base.wrong(ran.complaint())
