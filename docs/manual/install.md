@@ -74,6 +74,9 @@ These wait for [Blood's UI library](../principles/decisions/library-gaps-wait-fo
 
 - Dropping a file on a terminal does nothing. Copy and paste it, or type the path.
 - On Linux, Chinese, Japanese and Korean show as boxes.
+- On Linux, an emoji font of outlines (COLRv1), such as Fedora's, leaves some emoji blank: in a terminal flags, keycaps and
+  symbols such as `❤️` and `⚠️`, and elsewhere all of them. With Noto Color Emoji as pictures (`NotoColorEmoji.ttf`) in its
+  place they show.
 - Screen readers do not see it on Linux, and input methods do not work under Wayland.
 
 Emoji in a terminal on Linux have their colours when a font with pictures of them is installed, such as Noto Color Emoji. Without
