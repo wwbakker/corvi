@@ -55,23 +55,49 @@ test "a timer draws the window, and what anybody did is looked at once it was dr
     for msg in [Msg.Touched, .CloseMenu, .Press(.OpenFind), .Go(.NewIdea)] { assert asked_by(msg) == AGAIN }
 }
 
-test "the loop wakes by itself only for what waits for a time, each under its own name" {
+/// A window over a server that does nothing, at this time.
+priv fn left_alone(now_ns: u64) -> Session {
     let s = Session { live: Live { m: Model.empty() }, presence: Presence { id: "w" } }
-    s.live.m.now_ns = 1_000
+    s.live.m.now_ns = now_ns
+    s
+}
+
+test "the loop wakes for what it only has to look at without drawing the window" {
+    let s = left_alone(1_000)
     // A window that is left alone still reads anew what the server does not tell of.
-    let poll = ("poll", s.live.m.next_poll() ?? 0)
-    assert s.wakes() == [poll.clone()]
+    let only = [("poll", s.live.m.next_poll() ?? 0)]
+    assert s.wakes() == only
+    assert s.sleeps() == ui.app.DEFAULT_IDLE_WAIT_MS
+    let ms: u64 = 1_000_000
+    // Each is sooner than those before it.
+    s.again_ns = .Some(1_000 + 900 * ms)
+    assert s.sleeps() == 900
+    s.renew_ns = .Some(1_000 + 800 * ms)
+    assert s.sleeps() == 800
+    s.listen_ns = .Some(1_000 + 700 * ms)
+    assert s.sleeps() == 700
+    s.keep_ns = .Some(1_000 + 600 * ms)
+    assert s.sleeps() == 600
+    s.ask_ns = .Some(1_000 + 500 * ms)
+    assert s.sleeps() == 500
+    s.next_ns = .Some(1_000 + 400 * ms)
+    assert s.sleeps() == 400
     s.live.is_behind = true
-    assert s.wakes() == [poll.clone(), ("server", 1_000 + RETRY_NS)]
-    s.live.is_behind = false
-    s.listen_ns = .Some(1)
-    s.again_ns = .Some(2)
-    s.keep_ns = .Some(3)
-    s.ask_ns = .Some(4)
-    s.renew_ns = .Some(5)
-    s.next_ns = .Some(6)
-    // Those that have passed hide none of those after them.
-    assert s.wakes() == [move poll, ("news", 1), ("again", 2), ("memory", 3), ("desktop", 4), ("renew", 5), ("next", 6)]
+    assert s.sleeps() == RETRY_NS / ms
+    assert s.wakes() == only
+}
+
+test "the loop sleeps a moment also for a time that has passed, and never longer than the library would" {
+    let s = left_alone(5_000_000_000)
+    for passed in [1u64, 5_000_000_000, 5_000_000_001] {
+        s.next_ns = .Some(passed)
+        assert s.sleeps() == RETRY_NS / 1_000_000
+    }
+    // Not a moment early: it would find nothing to do, and come again at once.
+    s.next_ns = .Some(5_020_000_001)
+    assert s.sleeps() == 21
+    s.next_ns = .Some(5_000_000_000 + 3_600_000_000_000)
+    assert s.sleeps() == ui.app.DEFAULT_IDLE_WAIT_MS
 }
 
 test "the loop wakes for the cursors, for a tip, and to connect a terminal again" {

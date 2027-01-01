@@ -30,17 +30,32 @@ const RENEW_NS: u64 = 3_000_000_000
 /// How long after a read of another server failed it is read once more, at most: what fails meanwhile goes along.
 const AGAIN_NS: u64 = 15_000_000_000
 
-/// When the loop wakes by itself, if nothing else wakes it before. Each has a name of its own: the library lets a time that has passed wake
-/// it once, and one that stays, such as that of a tip whose icon went away, would otherwise hide those that come later.
+/// When the page is to be drawn again by itself. Each has a name of its own: the library lets a time that has passed wake the loop once, and
+/// one that stays, such as that of a tip whose icon went away, would otherwise hide those that come later.
 fn Session.wakes(s: Session) -> Vec<(str, u64)> {
     let all: Vec<(str, u64)> = []
     let now = s.live.m.now_ns
     for (name, at) in [
         ("terminal", s.live.m.next_tick()), ("cursor", s.live.m.blink.next(now)), ("tip", s.live.m.next_tip()), ("poll", s.live.m.next_poll())
-        ("news", s.listen_ns), ("again", s.again_ns), ("memory", s.keep_ns), ("desktop", s.ask_ns), ("renew", s.renew_ns), ("next", s.next_ns)
-        ("server", if s.live.is_behind { .Some(now + RETRY_NS) } else { .None })
     ] { if at is .Some(deadline) { all.push((name.clone(), deadline)) } }
     all
+}
+
+/// How many milliseconds the loop sleeps at most, for what it only has to look at: a message would draw the whole window for that. A time
+/// that has passed stays when the turn could not do what was due, as without a window: also then the loop sleeps a moment, and does not spin.
+fn Session.sleeps(s: Session) -> u64 {
+    let now = s.live.m.now_ns
+    let most = ui.app.DEFAULT_IDLE_WAIT_MS
+    for at in [s.listen_ns, s.again_ns, s.keep_ns, s.ask_ns, s.renew_ns, s.next_ns, if s.live.is_behind { .Some(now + RETRY_NS) } else { .None }] {
+        if at is .Some(deadline) { most = ui.Wakeup.wait_ms(.At { deadline_ns: deadline }, now, most) }
+    }
+    std.num.max<u64>(most, RETRY_NS / 1_000_000)
+}
+
+/// End a turn: have the loop do what it needs, and sleep no longer than it may.
+priv fn Session.rest(s: Session, need: Need, mut r: ui.app.Runner<ui.app.Main, Msg>) {
+    need.ask_of(mut r)
+    r.set_idle_wait_ms(s.sleeps())
 }
 
 /// Carry out what the core asks for.
@@ -443,7 +458,7 @@ pub fn run_served(title: str, move m: Model, move served: Served, memory: str) -
         let .Some(at) = r.find_slot(ui.app.MAIN) else {
             // Without a window there is nothing to look at yet, and the next turn still has to.
             s.live.asked = decide(needs)
-            s.live.asked.ask_of(mut r)
+            s.rest(s.live.asked, mut r)
             continue
         }
         let .Some(slot) = r.take_slot(at) else { continue }
@@ -461,7 +476,7 @@ pub fn run_served(title: str, move m: Model, move served: Served, memory: str) -
         handles.append_move(icon.handles())
         let is_watching = watch_all(mut watches, mut r, handles)
         s.live.is_behind = !is_watching || calls.is_behind() || feeds.is_behind()
-        decide(needs).ask_of(mut r)
+        s.rest(decide(needs), mut r)
     }
     // What changed in the last moment is kept too.
     s.finish(mut calls, mut feeds)
