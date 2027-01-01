@@ -156,6 +156,8 @@ fails, or another wrapper sets `CLAUDE_CONFIG_DIR` only when it runs `claude`, t
   screenshot) and no text, the paste uploads it and pastes its path instead; text wins when both
   are there. Files that were copied in a file manager are pasted as their paths. Plain Ctrl-V is not a paste: it reaches the program as `^V`, which is how pi reads the
   clipboard of the machine it runs on by itself.
+- When nothing on the clipboard can be pasted, the window says so. On Linux that is also what you see for a text over 4 MiB, which
+  is too large to paste.
 - A paste belongs to the terminal it was made on, also when you switch away before the picture is stored.
 - Dropping a file on a terminal does nothing yet: copy and paste it.
 - Pictures are stored in the change's directory, in `.attachments/` beside its checkouts and never

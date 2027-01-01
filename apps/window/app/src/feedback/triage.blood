@@ -333,6 +333,12 @@ fn Triage.send_mark(mut t: Triage, workflow: str, mut out: Vec<WindowAsk>) {
     out.push(sent("PATCH", entry_path(t.made, t.made_in, "", ""), std.json.encode(edit), .EntryMarked))
 }
 
+/// A picture was found for what was pasted: the text that asked for it gets nothing, and the next to ask may be no text at all.
+fn Triage.forget_paste(mut t: Triage) {
+    t.unsure = ""
+    t.unsure_on = ""
+}
+
 /// The files among these that are pictures.
 fn picture_files(paths: [str]) -> Vec<str> {
     let out: Vec<str> = []

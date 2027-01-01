@@ -4,23 +4,30 @@ namespace corvi_desktop
 @derive(std.Json)
 struct Attached { path: str }
 
-/// The clipboard was looked at once more: paste the files that are on it, or else the text.
-fn Model.paste_found(mut m: Model, files: [str], is_bare: bool) {
-    if files.is_empty() && !is_bare { return }
+/// The clipboard was looked at once more: paste the files that are on it, or else the text. With neither, say so.
+fn Model.paste_found(mut m: Model, files: [str], is_bare: bool) -> Need {
+    if files.is_empty() && !is_bare { return NOTHING }
     let text = std.mem.take(mut m.unsure)
-    if !files.is_empty() { m.press(.Paste(pasted_paths(files))) } else if !text.is_empty() { m.press(.Paste(text)) }
+    if files.is_empty() && text.is_empty() {
+        m.notice = NOTHING_TO_PASTE
+        return DRAW
+    }
+    m.press(.Paste(if files.is_empty() { text } else { pasted_paths(files) }))
+    NOTHING
 }
 
 /// There is no picture on the clipboard after all: what was taken for the name of one is text.
 fn Model.paste_no_picture(mut m: Model) {
     let text = std.mem.take(mut m.triage.unsure)
     let name = std.mem.take(mut m.triage.unsure_on)
-    if text.is_empty() { m.triage.problem = "There is no picture on the clipboard." } else { m.write_on(name, .Paste(text), Room {}) }
+    if !text.is_empty() { m.write_on(name, .Paste(text), Room {}) }
+    else { m.triage.problem = if name.is_empty() { "There is no picture on the clipboard." } else { NOTHING_TO_PASTE } }
 }
 
 /// Give a picture to the server, for the terminal in front.
 fn Model.attach(mut m: Model, move picture: Vec<u8>) {
     if std.mem.take(mut m.triage.is_awaiting) {
+        m.triage.forget_paste()
         m.take_entry_picture("paste-${m.shelf.zone.stamp(m.shelf.now)}.png", picture)
         return
     }
