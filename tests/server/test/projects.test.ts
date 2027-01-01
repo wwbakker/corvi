@@ -82,6 +82,46 @@ test("what was edited in its folder is counted until the history has it", async 
   expect(await history()).toMatchObject({ uncommitted: 0, latest: { subject: "By hand" } });
 });
 
+test("what the user's own ignore file keeps out of the history is told, until the project takes it back", async () => {
+  const { path } = (await api.post("/api/projects", { title: "Left out" })).body;
+  const history = async (): Promise<object> => (await api.get("/api/projects/left-out")).body.history;
+  // In the configuration of this repository alone: the other tests share the server's home.
+  const ignore = join(corvi.root(), "own-ignore");
+  await Bun.write(ignore, "PLAN.md\n");
+  await git(path, "config", "core.excludesFile", ignore);
+  expect(await history()).not.toHaveProperty("leftOut");
+  await Bun.write(join(path, "PLAN.md"), "One.\n");
+  await Bun.write(join(path, "notes", "PLAN.md"), "Two.\n");
+  expect(await history()).toMatchObject({ uncommitted: 0, leftOut: ["PLAN.md", "notes/PLAN.md"] });
+  await Bun.write(join(path, ".gitignore"), "!PLAN.md\n");
+  expect(await history()).not.toHaveProperty("leftOut");
+  expect((await save("alpha", "left-out", "PLAN.md", "Three.\n")).status).toBe(200);
+  await waitFor(
+    "the commit",
+    async () => (await git(path, "ls-files")).split("\n").includes("PLAN.md"),
+    budget(10_000),
+  );
+});
+
+test("what is not committed is told also when git does not say what is left out", async () => {
+  const { path } = (await api.post("/api/projects", { title: "Half told" })).body;
+  await Bun.write(join(path, "notes.md"), "One.\n");
+  await standIn(
+    corvi.root(),
+    "git",
+    `case "$PWD $* " in "${path} "*" --ignored=matching "*) kill -9 $$ ;; esac
+exec "${Bun.which("git")}" "$@"`,
+  );
+  try {
+    const { history } = (await api.get("/api/projects/half-told")).body;
+    expect(history).toMatchObject({ uncommitted: 1, leftOutProblem: expect.stringContaining("status") });
+    expect(history).not.toHaveProperty("leftOut");
+    expect(history).not.toHaveProperty("problem");
+  } finally {
+    await rm(join(corvi.root(), "bin", "git"));
+  }
+});
+
 test("several who ask for a new folder at once do not get in each other's way", async () => {
   for (let made = 1; made <= 20; made++) {
     await corvi.write(`projects/alpha/at-once-${made}/PROJECT.md`, "---\ntitle: At once\n---\n");

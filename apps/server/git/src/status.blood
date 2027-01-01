@@ -124,6 +124,24 @@ pub fn is_ignored(folder: str, path: str) -> bool needs { corvi_base.Commands } 
     answers(folder, ["check-ignore", "-q", "--", path.clone()])?
 }
 
+/// What git would add if the user's own ignore file (`core.excludesFile`) did not name it: paths, and folders with a slash at
+/// their end in which there is such a file. Nothing in the repository shows this.
+pub fn left_out_by_user(folder: str) -> Vec<str> needs { corvi_base.Commands } fails { corvi_base.Refusal } {
+    let ignored = paths_of(must(folder, ["status", "--porcelain=v2", "-z", "--untracked-files=all", "--ignored=matching"])?, .Ignored)
+    if ignored.is_empty() { return [] }
+    let addable = paths_of(must(folder, ["-c", "core.excludesFile=/dev/null", "status", "--porcelain=v2", "-z", "--untracked-files=all"])?, .Untracked)
+    let left_out: Vec<str> = []
+    let at: u64 = 0
+    // Both are sorted, and what is in a folder comes right after its name. There can be very many files in one.
+    for path in ignored {
+        while at < addable.len() && addable[at] < path { at += 1 }
+        if at < addable.len() && (addable[at] == path || (path.ends_with("/") && addable[at].starts_with(path))) { left_out.push(path.clone()) }
+    }
+    left_out
+}
+
+fn paths_of(said: str, kind: Kind) -> Vec<str> { status_in(said).entries.filter({ it => it.kind == kind }).map { it => it.path.clone() } }
+
 /// What of a path is only in the working tree, and would be lost with it: the path, and why.
 pub fn unrecoverable(folder: str, under: str) -> Vec<(str, str)> needs { corvi_base.Commands } fails { corvi_base.Refusal } {
     let said = must(folder, ["status", "--porcelain=v2", "-z", "--untracked-files=all", "--ignored=matching", "--", ":(literal)$under"])?

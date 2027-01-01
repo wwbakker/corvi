@@ -401,6 +401,9 @@ is committed at once. The history stays on this computer, unless you share the p
 - The history keeps what was in a file after you delete it, a password you pasted too.
 - A repository you clone into the folder would be recorded as a link, not as its files: add it to the
   project's `.gitignore`.
+- What your own git ignore file names (`~/.config/git/ignore`, or your `core.excludesFile`) stays out of the history too. The
+  Overview names them, or the first five and how many more there are. To keep one after all, add it to the project's
+  `.gitignore` with a `!` before it: `!PLAN.md`.
 - When git does not say within 10 seconds which files there are, **Files** lists what Corvi can read on disk, also
   what git ignores, and says why. **Try again** reads them again. **Delete** then warns that all of it may be
   lost. A change's checkouts do the same.
