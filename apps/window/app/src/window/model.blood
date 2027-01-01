@@ -574,7 +574,7 @@ pub fn Model.open_questions(m: Model) -> u64 {
 }
 
 /// Whether quitting has something to ask first.
-fn Model.asks_to_quit(m: Model) -> bool { !m.unsaved().is_empty() || m.live_terminals() > 0 }
+fn Model.asks_to_quit(m: Model) -> bool { !m.unsaved().is_empty() || !m.drafts().is_empty() || m.live_terminals() > 0 }
 
 /// Whether this is a view of files, which takes the whole page.
 priv fn Screen.is_files(s: Screen) -> bool { s is .Change { view: .Files, .. } }
@@ -943,6 +943,7 @@ pub fn Model.idea_name(m: Model) -> str {
 
 fn Model.clear_idea(mut m: Model) {
     m.repos[0] = []
+    m.office.idea_given = []
     m.idea_issues = []
     m.office.idea_waits = ""
     // The form reads its template again.

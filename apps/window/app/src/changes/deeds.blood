@@ -411,11 +411,13 @@ fn usual_workflow(wizard: corvi_api.Wizard) -> u64 {
     0
 }
 
+/// Whether the idea's plan is empty or what its template made it, and nothing that you wrote.
+fn Model.has_given_plan(m: Model) -> bool { m.idea_plan().trim().is_empty() || m.idea_plan() == m.shelf.wizard.plan.replace("\r\n", "\n") }
+
 /// The form's template fills a plan that has nothing in it, and its workflow is picked.
 fn Model.take_wizard(mut m: Model, move wizard: corvi_api.Wizard) {
     if m.paper("idea") is .Some(at) {
-        let is_untouched = m.papers[at].pad.text.trim().is_empty() || m.papers[at].pad.text == m.shelf.wizard.plan
-        if is_untouched && m.papers[at].pad.text != wizard.plan {
+        if m.has_given_plan() && m.papers[at].pad.text != wizard.plan {
             m.papers[at].pad.put(wizard.plan)
             // You start where its heading ends.
             let end = m.papers[at].pad.line(0).len()

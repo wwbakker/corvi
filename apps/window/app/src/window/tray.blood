@@ -111,7 +111,7 @@ fn Model.put_away(mut m: Model) {
 }
 
 /// Whether the window can begin again as the version that was installed meanwhile, and nobody misses anything.
-fn Model.loses_nothing(m: Model) -> bool { m.unsaved().is_empty() && m.dialog is .None && !m.has_idea_begun() && !m.has_feedback_begun() }
+fn Model.loses_nothing(m: Model) -> bool { m.unsaved().is_empty() && m.dialog is .None && m.drafts().is_empty() }
 
 /// Brings the window of a Corvi that runs already to the user, from the tray or from behind others. True when it did, and there is
 /// nothing to start. Where the desktop cannot bring one forward, only a window in the tray comes. A window that does not answer yet is

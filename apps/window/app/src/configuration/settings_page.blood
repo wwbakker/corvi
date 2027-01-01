@@ -573,6 +573,7 @@ priv fn devices_page(m: Model, p: Palette, mut v: ui.View<Msg>) {
 
 /// What happens to the edits, asked before a page is left.
 fn unsaved_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    if m.unsaved().is_empty() && !m.drafts().is_empty() { return drafts_dialog(m, p, mut v) }
     title(mut v, p, m.unsaved())
     prose(mut v, "help", "The edits are not in the file yet. Save them on the way out, leave them behind, or stay here.", 13.0, p.muted)
     v.row("actions", ui.Box { gap: 8.0 }) { mut v =>
