@@ -1,8 +1,6 @@
 /// The dialogs about files: a name, what deleting loses, going to a file, a commit and a shelf.
 namespace corvi_desktop
 
-priv fn trouble(p: Palette, problem: str, mut v: ui.View<Msg>) { if !problem.is_empty() { prose(mut v, "trouble", problem, 13.0, p.error) } }
-
 /// Whether the dialog for a name asks what kind of file it is too.
 fn Model.asks_kind(m: Model) -> bool { m.config.child_of is .None && m.takes_new("") }
 

@@ -12,7 +12,7 @@ priv fn Desk.typing(keys: str) -> Desk {
 priv fn Desk.with_power(mut d: Desk) {
     assert d.click("$FOOT/power")
     d.settle_caps()
-    assert d.m.dialog == .Some(.Power) && d.w.focused().is_none()
+    assert d.m.dialog() == .Some(.Power) && d.w.focused().is_none()
 }
 
 test "what you typed in has the keyboard again after a dialog, however that is closed" {
@@ -28,12 +28,12 @@ test "what you typed in has the keyboard again after a dialog, however that is c
                 2 => d.click_at(3.0, 3.0)
                 // As when the server answers: no message closes it.
                 _ => {
-                    d.m.dialog = .None
+                    d.m.close_dialog()
                     d.show()
                 }
             }
             d.settle_caps()
-            assert d.m.dialog is .None && d.w.focused() == typed
+            assert d.m.dialog() is .None && d.w.focused() == typed
         }
     }
 }
@@ -49,14 +49,14 @@ test "a dialog over a page where you typed in nothing leaves it so, and one that
     away.w.input_with(mut away.m, .Key { key: .Escape }, draw) { mut m, move _msg, move cmds => answer(mut m, .Go(.Workspace { at: 0, view: .Files }), move cmds) }
     away.show()
     away.settle_caps()
-    assert away.m.dialog is .None && away.w.focused() == away.m.tree_keys()
+    assert away.m.dialog() is .None && away.w.focused() == away.m.tree_keys()
 }
 
 test "the keys stay up after a dialog when you typed in nothing before it" {
     let d = Desk.opened([.Go(.Archive)])
     d.lead_with("c")
     d.lead_with("1")
-    assert d.m.dialog is .None && d.m.leader.is_on
+    assert d.m.dialog() is .None && d.m.leader.is_on
 }
 
 /// The plan of a change is typed in, and there is a server that has its terminals.
@@ -75,10 +75,10 @@ test "a new terminal has the keyboard, however it is started, and not what you t
     for key in [ui.Input.Commit { text: "1" }, .Key { key: .Enter }] {
         let d = Desk.typing_beside_shells()
         d.lead_with("s")
-        assert d.m.dialog == .Some(.NewTerminal) && d.w.focused() == new_choices()
+        assert d.m.dialog() == .Some(.NewTerminal) && d.w.focused() == new_choices()
         d.send(key.clone())
         d.settle_caps()
-        assert d.m.dialog is .None && d.w.focused() == d.m.pane_area()
+        assert d.m.dialog() is .None && d.w.focused() == d.m.pane_area()
         // Also after the next dialog, when nothing was typed in between.
         d.with_power()
         d.stroke(.Escape)
@@ -97,7 +97,7 @@ test "what is typed while the first terminal is on its way does not go into the 
     d.lead_with("s")
     d.send(.Commit { text: "1" })
     d.settle_caps()
-    assert d.m.dialog is .None && d.w.focused() != plan
+    assert d.m.dialog() is .None && d.w.focused() != plan
 }
 
 test "the agent that the tray leads to has the keyboard, also when its page was there already" {
@@ -176,8 +176,8 @@ test "a dialog over a page with a browser of the disk gives the keyboard back to
     d.settle_caps()
     assert d.click("$FOOT/feedback")
     d.settle_caps()
-    assert d.m.dialog == .Some(.NewFeedback) && d.w.focused() == scrolled_field("description")
+    assert d.m.dialog() == .Some(.NewFeedback) && d.w.focused() == scrolled_field("description")
     d.stroke(.Escape)
     d.settle_caps()
-    assert d.m.dialog is .None && d.m.is_looking(.Page) && d.w.focused() == plan
+    assert d.m.dialog() is .None && d.m.is_looking(.Page) && d.w.focused() == plan
 }

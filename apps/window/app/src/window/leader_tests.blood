@@ -47,7 +47,7 @@ fn Desk.lead_with(mut d: Desk, keys: str) {
 }
 
 /// What a key and a click have to leave the same.
-priv fn Desk.told(d: Desk) -> str { "${d.m.screen} ${d.m.menu_open()} ${d.m.dialog} ${d.m.split} ${d.m.terminal} ${d.m.has(.HideList)} ${d.m.notice}" }
+priv fn Desk.told(d: Desk) -> str { "${d.m.screen} ${d.m.menu_open()} ${d.m.dialog()} ${d.m.split} ${d.m.terminal} ${d.m.has(.HideList)} ${d.m.notice}" }
 
 priv fn led_scenes() -> Vec<Vec<Msg>> {
     // The scene of this tab has a menu open over it.
@@ -58,7 +58,7 @@ priv fn led_scenes() -> Vec<Vec<Msg>> {
     ]
     for scene in scenes() {
         let d = Desk.opened(scene.msgs)
-        if d.m.dialog is .None && d.m.hung is .None { all.push(scene.msgs.clone()) }
+        if d.m.dialog() is .None && d.m.hung is .None { all.push(scene.msgs.clone()) }
     }
     all
 }
@@ -187,7 +187,7 @@ test "the mode ends when the pointer is pressed, and when something else opens" 
     assert d.click("$PAGES/events")
     assert d.m.screen is .Events && !d.m.leader.is_on
     d.lead_with("x")
-    assert d.m.dialog == .Some(.NewFeedback) && !d.m.leader.is_on
+    assert d.m.dialog() == .Some(.NewFeedback) && !d.m.leader.is_on
 }
 
 test "it starts from a text that is typed in, which has the keyboard again after it" {
@@ -287,7 +287,7 @@ test "every control has a key, also in a dialog, and every one of a page has a p
         d.send(.Resize { width: 1280.0, height: 3000.0 })
         d.lead_with("")
         let reached: Vec<ui.Id> = d.m.leader.items_of(DIALOG_PART).map({ one => one.id })
-        if d.m.dialog is .None {
+        if d.m.dialog() is .None {
             for one in d.m.caps() { if one.deed is .Number(items) { for item in items { reached.push(item.id) } } else { reached.push(one.id) } }
             for item in d.m.leader.items_of(REST_KEY) {
                 if d.is_within(item.id, under("body/page")) { missing.push("${scene.name}, under $REST_KEY: ${item.deed}") }
@@ -395,13 +395,13 @@ test "the arrows go through a long group and bring it in sight, and the numbers 
 test "a dialog is used with its numbers" {
     let d = Desk.opened([.Go(.Archive)])
     d.lead_with("c")
-    assert d.m.dialog == .Some(.Power) && !d.m.leader.is_on && d.m.machine.power_problem.is_empty()
+    assert d.m.dialog() == .Some(.Power) && !d.m.leader.is_on && d.m.machine.power_problem.is_empty()
     d.lead_with("2")
-    assert d.m.dialog == .Some(.Power) && d.m.leader.is_on
+    assert d.m.dialog() == .Some(.Power) && d.m.leader.is_on
     // The made-up Corvi says at once that it does not do this.
     assert !d.m.machine.power_problem.is_empty()
     d.keys("1")
-    assert d.m.dialog is .None && d.m.screen == .Archive
+    assert d.m.dialog() is .None && d.m.screen == .Archive
 }
 
 test "the tab of a terminal has its menu under Shift+F10" {
@@ -411,7 +411,7 @@ test "the tab of a terminal has its menu under Shift+F10" {
     d.stroke(.F { n: 10 }, ui.Mods { shift: true })
     assert d.m.hung is .Some(_) && d.m.leader.is_on
     d.keys("1")
-    assert d.m.dialog == .Some(.RenameTerminal) && !d.m.leader.is_on
+    assert d.m.dialog() == .Some(.RenameTerminal) && !d.m.leader.is_on
     assert d.w.focused() == dialog_field("name")
 }
 
@@ -426,7 +426,7 @@ test "the menu of the only terminal opens too, as does that of the one in front"
     d.lead_with("")
     d.stroke(.F { n: 10 }, ui.Mods { shift: true })
     d.keys("1")
-    assert d.m.dialog == .Some(.RenameTerminal)
+    assert d.m.dialog() == .Some(.RenameTerminal)
 }
 
 test "what waited is drawn, also when no control moved" {
@@ -443,12 +443,12 @@ test "the numbers of a dialog stay on when it was opened from where you type" {
         if !key.is_empty() { d.lead_with(key) }
         assert !d.m.leader.is_on && d.w.focused() != ui.Id.none()
         d.lead_with("c")
-        assert d.m.dialog == .Some(.Power) && !d.m.leader.is_on
+        assert d.m.dialog() == .Some(.Power) && !d.m.leader.is_on
         d.lead_with("2")
-        assert d.m.dialog == .Some(.Power) && d.m.leader.is_on
+        assert d.m.dialog() == .Some(.Power) && d.m.leader.is_on
         let typed = d.m.typed.at
         d.keys("1")
-        assert d.m.dialog is .None && !d.m.leader.is_on && d.w.focused() == typed
+        assert d.m.dialog() is .None && !d.m.leader.is_on && d.w.focused() == typed
     }
 }
 

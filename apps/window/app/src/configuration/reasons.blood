@@ -88,7 +88,7 @@ fn Model.reason_deed(mut m: Model, deed: ReasonDeed) {
     let .Some(b) = m.browse() else { return }
     match deed {
         .Fold(key) => if m.config.folded.contains(key) { m.config.folded.retain({ one => one != key }) } else { m.config.folded.push(key.clone()) }
-        .Fields(is_on) => m.flags[Flag.FieldsBeside.slot()] = is_on
+        .Fields(is_on) => m.flags.insert(.FieldsBeside, is_on)
         .Open(key) => {
             for one in m.config.grounds.clone() {
                 if one.key != key { continue }

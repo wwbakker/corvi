@@ -43,7 +43,7 @@ fn Model.clip_field(mut m: Model, mut scene: ui.Scene<Msg>) -> bool {
     let is_field = scene.field_route(of) is .Some(route) && route.kind is .SingleLine
     if clip is .All && !is_field {
         // The dialog is not drawn yet, or has not got the keyboard.
-        if m.dialog is .Some(_) { m.field_clip = .Some(.All) }
+        if m.dialog() is .Some(_) { m.field_clip = .Some(.All) }
         return false
     }
     // The keyboard went to a terminal after the key: Ctrl+C would end what runs there.

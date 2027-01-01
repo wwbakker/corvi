@@ -171,11 +171,11 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     let pad: Option<ui.Id> = match msg {
         .PadMenu { name, .. } => .Some(m.words_place(name, "pad")), .Words(.Menu { key, .. }) => m.keys_of_words(key), _ => .None
     }
-    let had_dialog = m.dialog is .Some(_)
+    let had_dialog = m.dialog() is .Some(_)
     let is_carried = msg is .Carry(_)
-    let had_bench = m.dialog == .Some(.Bench)
+    let had_bench = m.dialog() == .Some(.Bench)
     // Coming to a page is not for its repositories alone.
-    let was_browsing = [m.is_browsing(.Page), m.is_browsing(.Dialog)]
+    let (page_browsed, dialog_browsed) = (m.is_browsing(.Page), m.is_browsing(.Dialog))
     let is_coming = msg is .Go(_) | .NewIdeaIn(_) | .NewIdeaOf(_) | .NewIdeaHere | .Carry(.NewChange) | .Back | .Forward
     let is_to_agent = msg is .Machine(.ShowWaiting) && m.waiting().questions == 0 && m.waiting().agents > 0
     // A row that was clicked may go away; the tree it is in stays.
@@ -185,16 +185,17 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     // A button of the bar gives the keyboard back to its field.
     let finds = msg is .Press(.OpenFind) | .Pointed(.Find) | .Find(.Go { .. } | .Case)
     m.update(move msg)
-    if is_starting && m.dialog == .Some(.NewTerminal) { cmds.focus(new_choices()) }
-    if is_starting && m.dialog is .None && m.runs() {
+    if is_starting && m.dialog() == .Some(.NewTerminal) { cmds.focus(new_choices()) }
+    if is_starting && m.dialog() is .None && m.runs() {
         // The first one is not there yet, and what is typed meanwhile is not for the text you came from.
         m.typed.at = m.pane_area()
         cmds.focus(m.pane_area())
     }
-    if (is_going || is_to_agent && m.dialog is .None) && m.runs() && m.shows_terminal() { cmds.focus(m.pane_area()) }
+    if (is_going || is_to_agent && m.dialog() is .None) && m.runs() && m.shows_terminal() { cmds.focus(m.pane_area()) }
     if is_in_files || (is_at_files && !m.shows_terminal()) { cmds.focus(m.tree_keys()) }
     let front = m.top_layer()
-    if is_on_disk || (!is_coming && !was_browsing[front.slot()] && m.is_browsing(front)) { cmds.focus(m.disk_keys(front)) }
+    let has_browsed = if front is .Page { page_browsed } else { dialog_browsed }
+    if is_on_disk || (!is_coming && !has_browsed && m.is_browsing(front)) { cmds.focus(m.disk_keys(front)) }
     if finds && m.finds() { cmds.focus(m.find_field()) }
     if m.hung is .Some(it) && it.menu.key != hung {
         if pad is .Some(id) { m.hung_was = id } else if hung.is_empty() { m.hung_was = m.before_menu() }
@@ -202,15 +203,15 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     }
     // The question had the keyboard, and Enter sends what was pasted.
     if asked && !m.asks_to_paste() { cmds.focus(m.pane_area()) }
-    if !had_dialog && m.dialog == .Some(.NewTerminal) { cmds.focus(new_choices()) }
+    if !had_dialog && m.dialog() == .Some(.NewTerminal) { cmds.focus(new_choices()) }
     // Without a dialog you go on where you were.
-    if is_carried && !had_dialog && m.dialog is .Some(_) { cmds.focus(dialog_field("name")) }
-    if !had_dialog && m.dialog == .Some(.Issues) { cmds.focus(dialog_field("filters")) }
-    if !had_dialog && m.dialog == .Some(.Bench) {
+    if is_carried && !had_dialog && m.dialog() is .Some(_) { cmds.focus(dialog_field("name")) }
+    if !had_dialog && m.dialog() == .Some(.Issues) { cmds.focus(dialog_field("filters")) }
+    if !had_dialog && m.dialog() == .Some(.Bench) {
         if m.bench.ask is .Finish { .. } { cmds.focus(paper_area(["dialog", "middle", "panel", "message"]).child("pad")) }
         if m.bench.ask is .Save { .. } { cmds.focus(dialog_field("id")) }
         if m.bench.ask is .Outcome { outcomes, .. } && outcomes.is_empty() { cmds.focus(dialog_field("this")) }
     }
     // What a dialog did to the drawing of a workflow goes on there. After any other you type where you typed before it (`Model.find_typed`).
-    if had_bench && m.dialog is .None && m.has_bench() { cmds.focus(m.bench_area(["graph", "canvas", "middle", "steps"])) }
+    if had_bench && m.dialog() is .None && m.has_bench() { cmds.focus(m.bench_area(["graph", "canvas", "middle", "steps"])) }
 }

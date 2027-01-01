@@ -15,12 +15,12 @@ priv fn on_idea() -> Model {
 test "an issue names the idea that has no name yet, and goes with it" {
     let m = on_idea()
     m.update(.Issue(.Ask { tracker: "jira", is_idea: true }))
-    assert m.sent() == "GET /ext/jira/issues?workspace=default \n" && m.dialog == .Some(.Issues)
+    assert m.sent() == "GET /ext/jira/issues?workspace=default \n" && m.dialog() == .Some(.Issues)
     m.granted(.Issues(.Board), 200, BOARD)
     assert !m.tracking.is_changed()
     m.update(.Issue(.Choose(from_ticket(m.tracking.board.issues[0]))))
     m.update(.Issue(.Use))
-    assert m.dialog is .None && m.idea_name() == "Faster search" && m.idea_id() == "P-7" && m.idea_branch() == "P-7-faster-search"
+    assert m.dialog() is .None && m.idea_name() == "Faster search" && m.idea_id() == "P-7" && m.idea_branch() == "P-7-faster-search"
     // Nobody typed them, so the server may put a number behind them.
     assert m.text(.IdeaId) == "" && m.text(.IdeaBranch) == ""
     m.update(.CreateIdea)
@@ -80,10 +80,10 @@ test "a card links its change to another issue, and a refusal stays in the dialo
     m.update(.Issue(.Use))
     assert m.sent() == "PUT /ext/jira/changes/a/link {\"key\":\"P-7\"}\n"
     m.granted(.Issues(.Linked { change: "a" }), 400, "{\"error\":\"It is finished.\"}")
-    assert m.tracking.problem == "It is finished." && m.dialog == .Some(.Issues)
+    assert m.tracking.problem == "It is finished." && m.dialog() == .Some(.Issues)
     m.update(.Issue(.Use))
     m.granted(.Issues(.Linked { change: "a" }), 200, "{}")
-    assert m.dialog is .None
+    assert m.dialog() is .None
 }
 
 test "a branch that is there is offered from the repository's own, and only one in place stays where it is" {
@@ -93,14 +93,14 @@ test "a branch that is there is offered from the repository's own, and only one 
     assert m.sent().contains("GET /repos/branches?path=%2Fr%2Fweb \n")
     m.granted(.Branches { path: "/repos/branches?path=%2Fr%2Fweb" }, 200, "{\"branches\":[\"origin/main\",\"origin/next\"],\"default\":\"origin/main\"}")
     m.update(.Branching(.Kind { at: 0, kind: "existing" }))
-    assert m.repos[0][0].branch.name == "origin/main"
+    assert m.idea_repositories[0].branch.name == "origin/main"
     m.update(.Branching(.Name { at: 0, name: "origin/next" }))
     m.update(.Branching(.Target { at: 0, name: "origin/main" }))
-    assert m.repos[0][0].branch.name == "origin/next" && m.repos[0][0].target == "origin/main"
+    assert m.idea_repositories[0].branch.name == "origin/next" && m.idea_repositories[0].target == "origin/main"
     m.update(.PlaceRepository { at: 0, place: 2 })
     m.update(.Branching(.Kind { at: 0, kind: "current" }))
     m.update(.PlaceRepository { at: 0, place: 1 })
-    assert m.repos[0][0].branch == corvi_api.CheckoutBranch {} && m.repos[0][0].kind == "clone"
+    assert m.idea_repositories[0].branch == corvi_api.CheckoutBranch {} && m.idea_repositories[0].kind == "clone"
 }
 
 test "reading the form again keeps the workflow and the profile you picked" {
@@ -125,7 +125,7 @@ test "a new GitHub issue is made with the account of the workspace" {
 test "the description of a new issue has room on its pad" {
     let m = on_idea()
     m.tracking = Tracking { tracker: "github-issues", workspace: "client", repo: "/r/web" }
-    m.dialog = .Some(.Issues)
+    m.open_dialog(.Issues)
     m.update(.Issue(.New(true)))
     let d = Desk { m: move m, w: ui.Scene.open<Msg>(4096, 1280.0, 840.0), shell: ui.FakeShell {} }
     d.show()

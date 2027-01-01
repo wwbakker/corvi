@@ -34,6 +34,9 @@ pub enum TalkDeed {
     Turn(u64)
     Call { id: str, call: AgentCall }
     KeepProfiles
+    /// Which profile the shells of the change start in, and which its new subagents, by the place in the list.
+    Shells(u64)
+    Subagents(u64)
 }
 
 @derive(Eq, Show)
@@ -91,26 +94,21 @@ fn Model.talk_deed(mut m: Model, deed: TalkDeed) {
             }
             m.wishes.push(Wish { request: move request, then: .Talks(.Called(call)) })
         }
+        .Shells(at) => {
+            m.notice = ""
+            m.over.profiles.shells = at
+        }
+        .Subagents(at) => {
+            m.notice = ""
+            m.over.profiles.subagents = at
+        }
         .KeepProfiles => {
-            m.dialog = .None
+            let form = m.over.profiles.clone()
+            m.close_dialog()
             let .Some(at) = m.open_change() else { return }
-            let body = std.json.encode(corvi_api.ChangePatch { shells: .Some(m.profile_of(.ShellProfile)), subagents: .Some(m.profile_of(.SubagentProfile)) })
+            let body = std.json.encode(corvi_api.ChangePatch { shells: .Some(form.key_at(form.shells)), subagents: .Some(form.key_at(form.subagents)) })
             m.wishes.push(Wish { request: corvi_core.Request { method: "PATCH", path: change_path(m.changes[at].id), body }, then: .Told })
         }
-    }
-}
-
-priv fn Model.profile_of(m: Model, choice: Choice) -> Option<str> {
-    let n = m.picked(choice)
-    if n > 0 && n <= m.profiles.all.len() { .Some(m.profiles.all[n - 1].key.clone()) } else { .None }
-}
-
-/// The harness profiles of the change were read: what it has now is what is picked.
-fn Model.pick_profiles(mut m: Model) {
-    let .Some(at) = m.open_change() else { return }
-    for (choice, key) in [(Choice.ShellProfile, m.changes[at].shell_profile.clone()), (.SubagentProfile, m.changes[at].subagent_profile.clone())] {
-        m.picks[choice.slot()] = 0
-        for i in 0..m.profiles.all.len() { if m.profiles.all[i].key == key { m.picks[choice.slot()] = i + 1 } }
     }
 }
 
@@ -264,14 +262,15 @@ fn subagents_card(m: Model, p: Palette, change: str, mut v: ui.View<Msg>) {
 fn change_profiles(m: Model, p: Palette, mut v: ui.View<Msg>) {
     title(mut v, p, "Harness profiles")
     prose(mut v, "help", "What a new terminal of this change starts in. Default follows Settings for this workspace; a choice here is for this change alone. A shell that runs already stays as it is.", 13.0, p.muted)
-    let chosen = m.profiles.selection.clone()
-    for (choice, key, label, fallback, note) in [
-        (Choice.ShellProfile, "shells", "Shells", chosen.user_default.clone(), chosen.user_note.clone())
-        (.SubagentProfile, "subagents", "New subagents", chosen.subagent_default.clone(), chosen.subagent_note.clone())
+    let form = m.over.profiles.clone()
+    let chosen = form.profiles.selection.clone()
+    for (at, key, label, fallback, note) in [
+        (form.shells, "shells", "Shells", chosen.user_default.clone(), chosen.user_note.clone())
+        (form.subagents, "subagents", "New subagents", chosen.subagent_default.clone(), chosen.subagent_note.clone())
     ] {
         let names: Vec<str> = ["Default ($fallback)"]
-        for one in m.profiles.all { names.push(corvi_core.profile_told(one)) }
-        labelled(mut v, p, key, label, if note.is_empty() { "" } else { "$note." }) { mut v => select(m, mut v, p, choice, .Fill, names.view_of()) }
+        for one in form.profiles.all { names.push(corvi_core.profile_told(one)) }
+        labelled(mut v, p, key, label, if note.is_empty() { "" } else { "$note." }) { mut v => select_of(m, mut v, p, "$key-choice", option_at(names.view_of(), at), names.view_of(), .Some(at)) { i => if key == "shells" { Msg.Talks(.Shells(i)) } else { .Talks(.Subagents(i)) } } }
     }
-    actions(m, mut v, p, "OK", if m.profiles.all.len() == 0 { .Off } else { .Primary }, .Talks(.KeepProfiles))
+    actions(m, mut v, p, "OK", if form.profiles.all.is_empty() { .Off } else { .Primary }, .Talks(.KeepProfiles))
 }

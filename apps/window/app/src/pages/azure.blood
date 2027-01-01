@@ -177,9 +177,9 @@ fn Model.azure_deed(mut m: Model, deed: AzureDeed) {
                 service: service.clone(), target: corvi_core.deploy_target_of(listing, service), environments: listing.environments.clone(), environment: at
                 version: version.clone(), offered: version.clone(), offered_on: move on
             }
-            m.picks[Choice.PipelineBranch.slot()] = 0
+            m.picks.insert(.PipelineBranch, 0)
             m.write(.PipelineBranch, "")
-            m.dialog = .Some(.Deploy)
+            m.open_dialog(.Deploy)
         }
         .Environment(at) => m.azure.deploying.environment = at
         .Version(version) => m.azure.deploying.version = version.clone()
@@ -262,7 +262,7 @@ fn Model.azure_heard(mut m: Model, errand: AzureErrand, status: u64, body: str) 
             m.azure.deploying.is_busy = false
             m.azure.deploying.problem = trouble
             if !is_good { return }
-            if m.dialog == .Some(.Deploy) { m.dialog = .None }
+            if m.dialog() == .Some(.Deploy) { m.close_dialog() }
             m.notice = told.clone()
             // What it changes is seen at once.
             m.shelf.asked.retain({ one => !one.path.starts_with("$AZURE/${corvi_core.escaped(service)}/deployments") })

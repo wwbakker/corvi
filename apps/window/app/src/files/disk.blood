@@ -1,5 +1,5 @@
-/// The folders of the computer as a tree, to find a repository or a folder in. It changes nothing there. It knows no window:
-/// what is to be done with a folder that was picked is answered as a `DiskWish`.
+/// Finding a repository or a folder: the folders of the computer as a tree, or a path that is typed. It changes nothing there. It knows
+/// no window: what is to be done with a folder that was picked is answered as a `DiskWish`.
 namespace corvi_desktop
 
 /// What is looked for, and so where it goes.
@@ -15,6 +15,8 @@ pub enum DiskDeed {
     Go(str)
     /// To the folder over the one that is selected.
     Up
+    /// The path or the address of a repository is typed, where no tree is open.
+    Repository(str)
     /// A path is typed over the tree: go there, or add it as a repository.
     Path(str)
     GoTyped
@@ -90,6 +92,16 @@ pub struct Disk {
     /// What was asked before this counts no more.
     round: u64 = 0
 }
+
+/// Where a repository is looked for. The page has one and the dialog over it another, each gone with what it is in.
+pub struct Finder {
+    disk: Disk = Disk {}
+    /// The path or the address that is typed where no tree is open.
+    typed: str = ""
+}
+
+/// A new one in the place of this one. It goes on counting, so that an answer for the old one is never taken for its own.
+fn Finder.next(f: Finder) -> Finder { Finder { disk: Disk { round: f.disk.round + 1 } } }
 
 fn Disk.begin(mut d: Disk, layer: Layer, of: str, destination: Destination, from: str, workspace: str, mut asks: Vec<WindowAsk>) {
     d = Disk { layer, destination: .Some(destination.clone()), of: of.clone(), workspace: workspace.clone(), round: d.round + 1 }

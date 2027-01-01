@@ -62,7 +62,7 @@ priv fn down_from(rows: [Branch], of: Option<Branch>) -> Option<Branch> {
     at
 }
 
-fn Model.is_in_tree(m: Model) -> bool { m.leader.is_on && m.leader.group == TREE_KEY && m.hung is .None && m.dialog is .None }
+fn Model.is_in_tree(m: Model) -> bool { m.leader.is_on && m.leader.group == TREE_KEY && m.hung is .None && m.dialog() is .None }
 
 /// The row that is selected; none while that is all of the tree, or when it is gone.
 fn Model.selected_in(m: Model, rows: [Branch]) -> Option<Branch> {

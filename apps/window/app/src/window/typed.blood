@@ -21,7 +21,7 @@ fn is_typed_in(scene: ui.Scene<Msg>, id: ui.Id) -> bool {
 
 /// What you type in on this page, when there is such a thing that needs no choice.
 fn Model.typed_here(m: Model, scene: ui.Scene<Msg>) -> ui.Id {
-    if m.dialog is .Some(_) { return ui.Id.none() }
+    if m.dialog() is .Some(_) { return ui.Id.none() }
     for one in [m.pane_area(), m.tree_keys(), m.disk_keys(.Page)] { if scene.rect_of(one) is .Some(_) { return one } }
     ui.Id.none()
 }
@@ -39,9 +39,9 @@ fn Model.find_typed(mut m: Model, scene: ui.Scene<Msg>) {
         m.typed.is_due = focused.is_none() || m.leader.is_on
         if m.typed.is_due { return }
     }
-    if m.dialog is .None && m.hung is .None && !m.leader.is_on && focused != leader_layer() && focused != hung_keys() && is_typed_in(scene, focused) { m.typed.at = focused }
+    if m.dialog() is .None && m.hung is .None && !m.leader.is_on && focused != leader_layer() && focused != hung_keys() && is_typed_in(scene, focused) { m.typed.at = focused }
 }
 
 /// What gets the keyboard when the menu that opens now closes: what you typed in, when only the press on the menu's button took it from
 /// that. What a dialog lies over is not typed in while that is there.
-fn Model.before_menu(m: Model) -> ui.Id { if m.typed.is_taken && m.dialog is .None && !m.typed.at.is_none() { m.typed.at } else { m.leader.was } }
+fn Model.before_menu(m: Model) -> ui.Id { if m.typed.is_taken && m.dialog() is .None && !m.typed.at.is_none() { m.typed.at } else { m.leader.was } }

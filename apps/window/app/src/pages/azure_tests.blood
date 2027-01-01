@@ -93,9 +93,9 @@ test "a deploy goes where the version was proved before it" {
     m.update(.Azure(.Start))
     assert m.asked_of("/deploy?") == ["POST /ext/azure-devops/services/api/deploy?workspace=oss {\"version\":\"v3\",\"environment\":\"accept\",\"target\":{\"organization\":\"o\",\"project\":\"p q\",\"pipelineId\":4},\"branch\":\"try\"}"]
     m.granted(.Azure(.Started { service: "api", told: "Deploying." }), 409, "{\"error\":\"the project changed\"}")
-    assert m.dialog == .Some(.Deploy) && m.azure.deploying.problem == "the project changed"
+    assert m.dialog() == .Some(.Deploy) && m.azure.deploying.problem == "the project changed"
     m.granted(.Azure(.Started { service: "api", told: "Deploying." }), 200, "{\"runId\":1}")
-    assert m.dialog is .None && m.notice == "Deploying."
+    assert m.dialog() is .None && m.notice == "Deploying."
 }
 
 test "what a change left behind is deleted after a question that names its git" {

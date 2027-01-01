@@ -94,11 +94,11 @@ test "a change has harness profiles of its own, and one that is off is offered o
     m.update(.Go(.Change { at: 0, view: .Plan }))
     m.update(.Carry(.Profiles))
     assert m.sent().contains("GET /changes/a/harness-profiles?views=0 ")
-    m.granted(.Profiles { whose: m.opening.asked.clone() }, 200, "{\"harnessProfiles\":[{\"key\":\"harness:claude\",\"label\":\"Claude\",\"enabled\":false},{\"key\":\"harness:pi\",\"label\":\"Pi\",\"enabled\":false},{\"key\":\"w:mine\",\"label\":\"Mine\"}],\"selection\":{\"userDefault\":\"w:mine\",\"subagentDefault\":\"w:mine\"}}")
-    assert m.profiles.all.len() == 2 && corvi_core.profile_told(m.profiles.all[0]) == "Pi (off)"
-    assert m.picked(.ShellProfile) == 0 && m.picked(.SubagentProfile) == 1
-    m.update(.Pick { choice: .ShellProfile, option: 2 })
-    m.update(.Pick { choice: .SubagentProfile, option: 0 })
+    m.granted(.Profiles { turn: m.over.turn }, 200, "{\"harnessProfiles\":[{\"key\":\"harness:claude\",\"label\":\"Claude\",\"enabled\":false},{\"key\":\"harness:pi\",\"label\":\"Pi\",\"enabled\":false},{\"key\":\"w:mine\",\"label\":\"Mine\"}],\"selection\":{\"userDefault\":\"w:mine\",\"subagentDefault\":\"w:mine\"}}")
+    assert m.over.profiles.profiles.all.len() == 2 && corvi_core.profile_told(m.over.profiles.profiles.all[0]) == "Pi (off)"
+    assert m.over.profiles.shells == 0 && m.over.profiles.subagents == 1
+    m.update(.Talks(.Shells(2)))
+    m.update(.Talks(.Subagents(0)))
     m.update(.Talks(.KeepProfiles))
     assert m.sent() == "PATCH /changes/a {\"userHarnessProfile\":\"w:mine\",\"subagentHarnessProfile\":null}\n"
 }

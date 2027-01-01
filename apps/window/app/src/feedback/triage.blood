@@ -2,20 +2,21 @@
 /// with a new one. It knows no window: what it wants done outside itself is a `WindowAsk`.
 namespace corvi_desktop
 
-/// What you can edit of an entry. `EntryPart.slot` is its place in the form.
-@derive(Copy, Eq, Show)
+/// What you can edit of an entry.
+@derive(Copy, Eq, Hash, Show)
 pub enum EntryPart { Description, Kind, Tags, Details, Pickup, Machine, Change, Harness, Agent, Session, Repositories, WaitsFor }
 
-const ENTRY_PARTS: [(EntryPart, str); 12] = [
-    (.Description, "Description"), (.Kind, "Kind"), (.Tags, "Tags"), (.Details, "Details"), (.Pickup, "Automated pickup"), (.Machine, "Machine"), (.Change, "Change")
-    (.Harness, "Harness"), (.Agent, "Agent"), (.Session, "Session"), (.Repositories, "Repositories"), (.WaitsFor, "Waits for")
-]
+const ENTRY_PARTS: [EntryPart; 12] = [.Description, .Kind, .Tags, .Details, .Pickup, .Machine, .Change, .Harness, .Agent, .Session, .Repositories, .WaitsFor]
 
-fn EntryPart.slot(part: EntryPart) -> u64 {
+fn EntryPart.label(part: EntryPart) -> str {
     match part {
-        .Description => 0, .Kind => 1, .Tags => 2, .Details => 3, .Pickup => 4, .Machine => 5, .Change => 6, .Harness => 7, .Agent => 8, .Session => 9, .Repositories => 10, .WaitsFor => 11
+        .Description => "Description", .Kind => "Kind", .Tags => "Tags", .Details => "Details", .Pickup => "Automated pickup", .Machine => "Machine", .Change => "Change"
+        .Harness => "Harness", .Agent => "Agent", .Session => "Session", .Repositories => "Repositories", .WaitsFor => "Waits for"
     }
 }
+
+/// What a form says of each part, or what the entry said. A part that is not in it says nothing.
+fn part_in(texts: Map<EntryPart, str>, part: EntryPart) -> view str from { texts } { if texts.get_view(part) is .Some(text) { text } else { "" } }
 
 @derive(Eq, Show)
 pub enum TriageDeed {
@@ -56,8 +57,8 @@ pub struct Triage {
     /// The entry the form is of.
     of: str = ""
     /// What the form says, and what the entry said when it was taken over.
-    form: Vec<str> = []
-    base: Vec<str> = []
+    form: Map<EntryPart, str> = Map.new()
+    base: Map<EntryPart, str> = Map.new()
     sent: Vec<(EntryPart, str)> = []
     /// The workflow stays known while the mark is off.
     workflow: str = ""
@@ -65,6 +66,9 @@ pub struct Triage {
     is_busy: bool = false
     tag: str = ""
     merging: Vec<str> = []
+    /// The repositories picked for the entry, and for a new one.
+    repositories: Vec<corvi_api.CheckoutSpec> = []
+    new_repositories: Vec<corvi_api.CheckoutSpec> = []
     /// What goes with the new entry; and that entry with its workspace, once it is there and the rest is not.
     enclosed: Vec<Enclosed> = []
     made: str = ""
@@ -133,7 +137,8 @@ fn value_of(e: corvi_api.FeedbackEntry, part: EntryPart) -> str {
 /// What the form says that the entry waits for, by their ids: one on each line.
 fn Triage.waits(t: Triage) -> Vec<str> {
     let out: Vec<str> = []
-    if EntryPart.WaitsFor.slot() < t.form.len() { for id in t.form[EntryPart.WaitsFor.slot()].split("\n") { if !id.is_empty() { out.push(id.clone()) } } }
+    let text = part_in(t.form, .WaitsFor).to_owned()
+    for id in text.split("\n") { if !id.is_empty() { out.push(id.clone()) } }
     out
 }
 
@@ -149,66 +154,66 @@ priv fn stored(part: EntryPart, text: str) -> str { if part is .Tags { std.text.
 /// Start the form with what the entry says.
 fn Triage.begin(mut t: Triage, one: corvi_api.FeedbackEntry) {
     t.of = one.id.clone()
-    t.form = []
-    t.base = []
+    t.form = Map.new()
+    t.base = Map.new()
     t.sent = []
+    t.repositories = one.metadata.repositories.clone()
     t.workflow = if one.pickup is .Some(it) { it.workflow.clone() } else { "" }
-    for (part, _) in ENTRY_PARTS {
-        t.form.push(value_of(one, part))
-        t.base.push(value_of(one, part))
+    for part in ENTRY_PARTS {
+        t.form.insert(part, value_of(one, part))
+        t.base.insert(part, value_of(one, part))
     }
 }
 
 /// Bring the form up to what the entry says now, but for what was edited in it. `typed` is every part as it is on screen; the
 /// answer is which parts say something else than the form knows.
-fn Triage.catch_up(mut t: Triage, one: corvi_api.FeedbackEntry, typed: [str]) -> Vec<EntryPart> {
+fn Triage.catch_up(mut t: Triage, one: corvi_api.FeedbackEntry, typed: Map<EntryPart, str>) -> Vec<EntryPart> {
     let out: Vec<EntryPart> = []
-    for (part, _) in ENTRY_PARTS {
-        let at = part.slot()
+    for part in ENTRY_PARTS {
         let now = value_of(one, part)
-        if now == t.base[at] { continue }
-        let own = stored(part, typed[at])
+        if now == part_in(t.base, part) { continue }
+        let own = stored(part, part_in(typed, part))
         let is_now = own == stored(part, now)
-        if !is_now && own != stored(part, t.base[at]) { continue }
+        if !is_now && own != stored(part, part_in(t.base, part)) { continue }
         if !is_now { out.push(part) }
-        t.base[at] = now
+        t.base.insert(part, now)
     }
     out
 }
 
 /// The parts a save writes: those that say something else than the entry does now.
-fn Triage.unsaved(t: Triage, one: corvi_api.FeedbackEntry, typed: [str]) -> Vec<EntryPart> {
+fn Triage.unsaved(t: Triage, one: corvi_api.FeedbackEntry, typed: Map<EntryPart, str>) -> Vec<EntryPart> {
     let out: Vec<EntryPart> = []
     if t.of != one.id { return out }
-    for (part, _) in ENTRY_PARTS {
+    for part in ENTRY_PARTS {
         // The mark is settled once the entry is a change, and so is what it waits for, or when it is in another one.
         if part is .Pickup && !one.converted_to.is_empty() { continue }
         if part is .WaitsFor && !corvi_core.can_merge_entry(one) { continue }
-        if stored(part, typed[part.slot()]) != stored(part, value_of(one, part)) { out.push(part) }
+        if stored(part, part_in(typed, part)) != stored(part, value_of(one, part)) { out.push(part) }
     }
     out
 }
 
 /// Those of them that changed elsewhere since you began.
-fn Triage.conflicts(t: Triage, one: corvi_api.FeedbackEntry, typed: [str]) -> Vec<EntryPart> {
+fn Triage.conflicts(t: Triage, one: corvi_api.FeedbackEntry, typed: Map<EntryPart, str>) -> Vec<EntryPart> {
     let out: Vec<EntryPart> = []
-    for part in t.unsaved(one, typed) { if t.base[part.slot()] != value_of(one, part) { out.push(part) } }
+    for part in t.unsaved(one, typed) { if part_in(t.base, part) != value_of(one, part) { out.push(part) } }
     out
 }
 
 fn Triage.write(mut t: Triage, part: EntryPart, move text: str) {
-    if part.slot() >= t.form.len() { return }
+    if t.of.is_empty() { return }
     if part is .Pickup {
         t.workflow = text.clone()
-        t.form[part.slot()] = "+$text"
-    } else { t.form[part.slot()] = move text }
+        t.form.insert(part, "+$text")
+    } else { t.form.insert(part, move text) }
 }
 
 /// Mark it for automated pickup, or not. It proposes the workflow of the last time, while that is still there.
 fn Triage.mark(mut t: Triage, on: bool, last: str, workflows: [corvi_api.WorkflowChoice]) {
-    if t.form.is_empty() { return }
+    if t.of.is_empty() { return }
     if on && t.workflow.is_empty() && has_workflow(workflows, last) { t.workflow = last.clone() }
-    t.form[EntryPart.Pickup.slot()] = if on { "+${t.workflow}" } else { "" }
+    t.form.insert(.Pickup, if on { "+${t.workflow}" } else { "" })
 }
 
 fn has_workflow(workflows: [corvi_api.WorkflowChoice], key: str) -> bool { workflows.any({ it => it.key == key }) }
@@ -223,24 +228,24 @@ fn pickup_problem(workflow: str, has_repository: bool) -> str {
 priv fn or_out(text: str) -> Option<Option<str>> { if text.is_empty() { .Some(.None) } else { .Some(.Some(text.clone())) } }
 
 /// Why it cannot be saved as it is; empty when it can.
-priv fn save_problem(typed: [str], has_repository: bool) -> str {
-    let pickup = typed[EntryPart.Pickup.slot()].clone()
-    if typed[EntryPart.Description.slot()].trim().is_empty() { "An entry needs a description." }
+priv fn save_problem(typed: Map<EntryPart, str>, has_repository: bool) -> str {
+    let pickup = part_in(typed, .Pickup).to_owned()
+    if part_in(typed, .Description).trim().is_empty() { "An entry needs a description." }
     else if pickup.is_empty() { "" }
     else { pickup_problem(pickup[1..pickup.len()], has_repository) }
 }
 
 /// Send what was edited.
-fn Triage.save(mut t: Triage, one: corvi_api.FeedbackEntry, typed: [str], repositories: Vec<corvi_api.CheckoutSpec>, mut out: Vec<WindowAsk>) {
+fn Triage.save(mut t: Triage, one: corvi_api.FeedbackEntry, typed: Map<EntryPart, str>, mut out: Vec<WindowAsk>) {
     let unsaved = t.unsaved(one, typed)
     if unsaved.is_empty() || t.is_busy { return }
-    t.problem = save_problem(typed, !repositories.is_empty())
+    t.problem = save_problem(typed, !t.repositories.is_empty())
     if !t.problem.is_empty() { return }
     let edit = corvi_api.FeedbackPatch {}
     let origin = corvi_api.FeedbackOriginPatch {}
     let parts: Vec<(EntryPart, str)> = []
     for part in unsaved {
-        let raw = typed[part.slot()].clone()
+        let raw = part_in(typed, part).to_owned()
         let text: str = stored(part, raw)
         match part {
             .Description => edit.description = .Some(text.clone())
@@ -253,7 +258,7 @@ fn Triage.save(mut t: Triage, one: corvi_api.FeedbackEntry, typed: [str], reposi
             .Harness => origin.harness = or_out(text)
             .Agent => origin.agent = or_out(text)
             .Session => origin.session = or_out(text)
-            .Repositories => origin.repositories = .Some(repositories.clone())
+            .Repositories => origin.repositories = .Some(t.repositories.clone())
             .WaitsFor => edit.waits_for = .Some(t.waits())
         }
         parts.push((part, raw))
@@ -264,12 +269,12 @@ fn Triage.save(mut t: Triage, one: corvi_api.FeedbackEntry, typed: [str], reposi
 }
 
 /// It is saved. What you typed meanwhile starts from what was stored; the answer is which parts take that over.
-fn Triage.saved(mut t: Triage, one: corvi_api.FeedbackEntry, typed: [str]) -> Vec<EntryPart> {
+fn Triage.saved(mut t: Triage, one: corvi_api.FeedbackEntry, typed: Map<EntryPart, str>) -> Vec<EntryPart> {
     let out: Vec<EntryPart> = []
     if t.of != one.id { return out }
     for (part, raw) in std.mem.take(mut t.sent) {
-        t.base[part.slot()] = value_of(one, part)
-        if typed[part.slot()] == raw { out.push(part) }
+        t.base.insert(part, value_of(one, part))
+        if part_in(typed, part) == raw { out.push(part) }
     }
     out
 }

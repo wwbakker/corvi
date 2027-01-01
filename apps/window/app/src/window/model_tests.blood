@@ -13,7 +13,7 @@ test "every screen is one message away" {
         // What was imported is shown.
         if scene.msgs.any({ msg => msg == .Project(.Import) }) { to = .Project { at: 2, view: .Overview } }
         // Unsaved edits hold it up, and ask.
-        assert after(scene.msgs).screen == to || after(scene.msgs).dialog == .Some(.Unsaved)
+        assert after(scene.msgs).screen == to || after(scene.msgs).dialog() == .Some(.Unsaved)
     }
 }
 
@@ -68,7 +68,7 @@ test "going somewhere closes what was open over the page" {
     assert m.hung is .None
     m.update(.Show(.Power))
     m.update(.Go(.Questions))
-    assert m.dialog is .None
+    assert m.dialog() is .None
 }
 
 test "a menu opens, closes, and gives way to another" {
@@ -83,9 +83,9 @@ test "a menu opens, closes, and gives way to another" {
 test "escape closes a dialog's menu before the dialog" {
     let m = after([.Show(.NewFeedback), .Hang(Hung { key: "kind", from: .Pointer { x: 0.0, y: 0.0 }, items: [item("Issue", .CloseMenu)] }), .CloseDialog])
     assert m.hung is .None
-    assert m.dialog == .Some(.NewFeedback)
+    assert m.dialog() == .Some(.NewFeedback)
     m.update(.CloseDialog)
-    assert m.dialog is .None
+    assert m.dialog() is .None
 }
 
 test "New change on Change archive starts in the project that was used last" {
@@ -104,7 +104,7 @@ test "New change on Change archive starts in the project that was used last" {
     for to in [Screen.Change { at: change, view: .Plan }, .Archive] { m.update(.Go(to)) }
     m.update(.NewIdeaHere)
     assert m.idea_workspace() == "default" && m.idea_project() == "the-interface"
-    assert m.repos[0].map({ one => one.path.clone() }) == m.projects[web].repositories.map({ one => one.path.clone() })
+    assert m.idea_repositories.map({ one => one.path.clone() }) == m.projects[web].repositories.map({ one => one.path.clone() })
     // One that was begun stays where it is.
     m.update(.Type { field: .IdeaTitle, text: "Search" })
     for to in [Screen.Project { at: tests, view: .Overview }, .Archive] { m.update(.Go(to)) }
@@ -137,7 +137,7 @@ test "a change brings its own terminal to the front" {
 
 test "a started terminal is in front, and closing it returns to the one before" {
     let m = after([.Go(.Change { at: 2, view: .Plan }), .Show(.NewTerminal), .StartTerminal])
-    assert m.dialog is .None
+    assert m.dialog() is .None
     let own = m.terminals_of(.Change(2))
     assert own.len() == 3 && m.terminal == own[2]
     m.update(.CloseTerminal(m.terminal))

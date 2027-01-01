@@ -44,7 +44,7 @@ test "several are moved one after the other, and it stops at the one that fails"
 test "deleting several says what all of them lose, and does it in turn" {
     let m = with_two()
     m.update(.Files(.AskDelete("web/a.ts")))
-    assert m.dialog == .Some(.DeleteFile) && m.cabinet.work.deleting.len() == 2
+    assert m.dialog() == .Some(.DeleteFile) && m.cabinet.work.deleting.len() == 2
     let _ = m.sent()
     m.update(.Files(.Delete))
     assert m.sent().is_empty()
@@ -58,7 +58,7 @@ test "deleting several says what all of them lose, and does it in turn" {
     m.granted(.Removed { path: "web/a.ts" }, 200, "{}")
     assert m.sent().contains("revision=r2")
     m.granted(.Removed { path: "PLAN.md" }, 200, "{}")
-    assert m.dialog is .None && m.notice == "2 entries are deleted."
+    assert m.dialog() is .None && m.notice == "2 entries are deleted."
 }
 
 test "chosen files are dragged together, also when one of them is there already" {
@@ -89,7 +89,7 @@ test "after a click on a row the keys go through the tree" {
     d.send(.Key { key: .Up, mods: ui.Mods {} })
     assert d.m.cabinet.picked.len() == 0
     d.send(.Key { key: .Delete, mods: ui.Mods {} })
-    assert d.m.dialog == .Some(.DeleteFile) || d.m.cabinet.browses[b].is_locked(d.m.cabinet.browses[b].cursor)
+    assert d.m.dialog() == .Some(.DeleteFile) || d.m.cabinet.browses[b].is_locked(d.m.cabinet.browses[b].cursor)
 }
 
 test "an answer about what was asked before does not count for this" {

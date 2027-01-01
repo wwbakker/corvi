@@ -92,9 +92,9 @@ fn deed_of(heard: corvi_tray.Heard) -> Option<Msg> {
 /// After what was pressed was done: the window comes to the foreground when that was asked, and when it has a question.
 fn Model.comes_forward(m: Model, heard: corvi_tray.Heard) -> bool {
     match heard {
-        .Pressed(RESTART_HOST_ROW) => m.dialog == .Some(.RestartHost)
+        .Pressed(RESTART_HOST_ROW) => m.dialog() == .Some(.RestartHost)
         .Pressed(RESTART_SERVER_ROW) => false
-        .Pressed(EXIT_ROW) => m.dialog == .Some(.Exit) || m.dialog == .Some(.Unsaved)
+        .Pressed(EXIT_ROW) => m.dialog() == .Some(.Exit) || m.dialog() == .Some(.Unsaved)
         _ => true
     }
 }
@@ -106,12 +106,12 @@ fn Model.put_away(mut m: Model) {
         return
     }
     // Closing the window answers whether to exit too.
-    if m.dialog == .Some(.Exit) { m.dialog = .None }
+    if m.dialog() == .Some(.Exit) { m.close_dialog() }
     m.is_away = true
 }
 
 /// Whether the window can begin again as the version that was installed meanwhile, and nobody misses anything.
-fn Model.loses_nothing(m: Model) -> bool { m.unsaved().is_empty() && m.dialog is .None && m.drafts().is_empty() }
+fn Model.loses_nothing(m: Model) -> bool { m.unsaved().is_empty() && m.dialog() is .None && m.drafts().is_empty() }
 
 /// Brings the window of a Corvi that runs already to the user, from the tray or from behind others. True when it did, and there is
 /// nothing to start. Where the desktop cannot bring one forward, only a window in the tray comes. A window that does not answer yet is

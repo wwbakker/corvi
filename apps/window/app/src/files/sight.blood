@@ -25,7 +25,7 @@ fn Model.find_cursors(mut m: Model, mut scene: ui.Scene<Msg>) -> bool {
     }
     for of in LAYERS {
         if m.is_browsing(of) && m.disk(of).is_moved && row_at(m.disk(of).rows(), m.disk(of).cursor) is .Some(at) {
-            m.disks[of.slot()].is_moved = false
+            m.edit_finder(of) { mut it => it.disk.is_moved = false }
             if bring_in_sight(mut scene, m.disk_keys(of), at, m.now_ns) { is_new = true }
         }
     }
@@ -60,7 +60,7 @@ fn Model.take_path(mut m: Model, mut scene: ui.Scene<Msg>) -> bool {
             is_new = true
         }
         if rect.w != was.width || has_keyboard != was.has_keyboard { is_new = true }
-        m.disks[of.slot()].field = PathField { width: rect.w, has_keyboard, is_dragged, is_taken }
+        m.edit_finder(of) { mut it => it.disk.field = PathField { width: rect.w, has_keyboard, is_dragged, is_taken } }
     }
     is_new
 }

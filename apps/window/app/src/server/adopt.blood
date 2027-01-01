@@ -60,9 +60,9 @@ priv fn Model.name_picked(m: Model, choice: Choice) -> str {
 /// Pick it again where it is now. One that is gone leaves none picked.
 priv fn Model.pick_again(mut m: Model, choice: Choice, name: str) {
     if name.is_empty() { return }
-    m.picks[choice.slot()] = 0
+    m.picks.insert(choice, 0)
     let names = m.names_in(choice)
-    for i in 0..names.len() { if names[i] == name { m.picks[choice.slot()] = i + 1 } }
+    for i in 0..names.len() { if names[i] == name { m.picks.insert(choice, i + 1) } }
 }
 
 priv fn Model.hold(m: Model) -> Held {

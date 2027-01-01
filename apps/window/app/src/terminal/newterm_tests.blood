@@ -9,8 +9,8 @@ priv fn opened_dialog() -> Model {
     m.terminals = [Terminal { owner: .Change(0), name: "one", agent: false, serial: 1, window: "w1", cwd: "/here" }, Terminal { owner: .Change(0), name: "First", agent: true, serial: 2, window: "w2", sessions: [corvi_api.OpenAgentSession { pane: "p2", harness: "claude", session: "s2" }] }]
     m.terminal = 0
     m.update(.Show(.NewTerminal))
-    m.granted(.Profiles { whose: m.opening.asked.clone() }, 200, PROFILES)
-    m.granted(.Sessions { whose: m.opening.asked.clone() }, 200, SESSIONS)
+    m.granted(.Profiles { turn: m.over.turn }, 200, PROFILES)
+    m.granted(.Sessions { turn: m.over.turn }, 200, SESSIONS)
     let _ = m.sent()
     m
 }
@@ -19,46 +19,46 @@ test "an agent starts with the profile that was picked, or the change's own" {
     let m = opened_dialog()
     m.update(.Opening(.Kind(.Agent)))
     m.update(.StartTerminal)
-    assert m.dialog is .None && m.sent().ends_with("/harness-window {\"harnessProfile\":\"harness:pi\",\"directory\":\"current\"}\n")
+    assert m.dialog() is .None && m.sent().ends_with("/harness-window {\"harnessProfile\":\"harness:pi\",\"directory\":\"current\"}\n")
     m.update(.Show(.NewTerminal))
-    m.granted(.Profiles { whose: m.opening.asked.clone() }, 200, PROFILES)
+    m.granted(.Profiles { turn: m.over.turn }, 200, PROFILES)
     let _ = m.sent()
-    m.update(.Pick { choice: .TerminalKind, option: 2 })
-    m.update(.Pick { choice: .TerminalPlace, option: 1 })
+    m.update(.Opening(.Profile(2)))
+    m.update(.Opening(.Place(1)))
     m.update(.StartTerminal)
     assert m.sent().ends_with("/harness-window {\"harnessProfile\":\"harness:claude\",\"directory\":\"change\"}\n")
     // One that cannot run starts nothing.
     m.update(.Show(.NewTerminal))
-    m.granted(.Profiles { whose: m.opening.asked.clone() }, 200, PROFILES)
-    m.update(.Pick { choice: .TerminalKind, option: 3 })
+    m.granted(.Profiles { turn: m.over.turn }, 200, PROFILES)
+    m.update(.Opening(.Profile(3)))
     let _ = m.sent()
     m.update(.StartTerminal)
-    assert m.sent() == "" && m.dialog == .Some(.NewTerminal)
+    assert m.sent() == "" && m.dialog() == .Some(.NewTerminal)
 }
 
 test "a session goes on where it ran, with a profile of its own program" {
     let m = opened_dialog()
     m.update(.Opening(.Session(1)))
-    assert m.opening.kind is .Agent && m.picked(.TerminalKind) == 2
+    assert m.over.terminal.kind is .Agent && m.over.terminal.profile == 2
     // Another program's cannot be picked for it.
-    m.update(.Pick { choice: .TerminalKind, option: 1 })
-    assert m.picked(.TerminalKind) == 2
+    m.update(.Opening(.Profile(1)))
+    assert m.over.terminal.profile == 2
     m.update(.StartTerminal)
     assert m.sent().ends_with("{\"harnessProfile\":\"harness:claude\",\"directory\":\"/x\",\"resume\":{\"harness\":\"claude\",\"sessionId\":\"s1\"}}\n")
     assert m.habits.terminal_kind.is_empty()
     let n = opened_dialog()
     n.update(.Opening(.Session(3)))
-    assert n.opening.problem == "No harness profile runs agy."
+    assert n.over.terminal.problem == "No harness profile runs agy."
     n.update(.StartTerminal)
     assert n.sent() == ""
     n.update(.Opening(.Kind(.Shell)))
-    assert n.picked(.TerminalSession) == 0 && n.opening.problem.is_empty()
+    assert n.over.terminal.session == 0 && n.over.terminal.problem.is_empty()
 }
 
 test "a session that is open is shown instead of opened twice" {
     let m = opened_dialog()
     m.update(.Opening(.StartSession(2)))
-    assert m.dialog is .None && m.terminal == 1
+    assert m.dialog() is .None && m.terminal == 1
     assert m.sent().ends_with("/terminal/windows {\"action\":\"focus-pane\",\"window\":\"w2\",\"pane\":\"p2\"}\n")
 }
 
@@ -67,19 +67,19 @@ test "the keys of the dialog walk its kinds and its sessions" {
     let before = d.m.terminals.len()
     assert d.click("dialog/middle/panel/choices/Shell")
     d.send(.Key { key: .Down, mods: ui.Mods {} })
-    assert d.m.opening.kind is .Agent
+    assert d.m.over.terminal.kind is .Agent
     d.send(.Key { key: .Down, mods: ui.Mods {} })
-    assert d.m.opening.kind is .Shell
+    assert d.m.over.terminal.kind is .Shell
     d.show()
     assert d.click_on(under("dialog/middle/panel/sessions/rows").index(1))
-    assert d.m.picked(.TerminalSession) == 1 && d.m.opening.kind is .Agent
+    assert d.m.over.terminal.session == 1 && d.m.over.terminal.kind is .Agent
     d.send(.Key { key: .Down, mods: ui.Mods {} })
-    assert d.m.picked(.TerminalSession) == 2
+    assert d.m.over.terminal.session == 2
     d.send(.Key { key: .Up, mods: ui.Mods {} })
     d.send(.Key { key: .Up, mods: ui.Mods {} })
     d.send(.Key { key: .Up, mods: ui.Mods {} })
-    assert d.m.picked(.TerminalSession) == 0
+    assert d.m.over.terminal.session == 0
     assert d.click("dialog/middle/panel/choices/Shell")
     d.send(.Commit { text: "2" })
-    assert d.m.dialog is .None && d.m.terminals.len() == before + 1 && d.m.terminals[before].agent
+    assert d.m.dialog() is .None && d.m.terminals.len() == before + 1 && d.m.terminals[before].agent
 }

@@ -9,10 +9,10 @@ pub struct Wish { request: corvi_core.Request, then: Then }
 pub enum Then {
     /// The windows of a change or a project after an action on them, which is not always news.
     Windows { whose: str }
-    /// The harness profiles of a change or a project, for the dialog of a new terminal, by whose they are.
-    Profiles { whose: str }
-    /// Its agent sessions that can go on.
-    Sessions { whose: str }
+    /// The harness profiles of a change or a project, for the dialog of this turn: of a new terminal, or of the profiles of a change.
+    Profiles { turn: u64 }
+    /// The agent sessions that can go on there, for the dialog of a new terminal.
+    Sessions { turn: u64 }
     Plan { change: str }
     /// A text was kept, by the name of its paper.
     Kept { name: str }
@@ -170,12 +170,12 @@ fn Model.close_window(mut m: Model, at: u64) {
     if m.terminals[at].busy {
         m.settle()
         m.ending = m.terminals[at].window.clone()
-        m.dialog = .Some(.EndTerminal)
+        m.open_dialog(.EndTerminal)
     } else { m.end_window(m.terminals[at].window.clone()) }
 }
 
 fn Model.end_window(mut m: Model, window: str) {
-    m.dialog = .None
+    m.close_dialog()
     for t in m.terminals.clone() {
         if t.window == window { m.act(t.owner, corvi_api.WindowAction { action: "close", window: window.clone() }) }
     }
@@ -219,8 +219,9 @@ fn Model.granted(mut m: Model, then: Then, status: u64, body: str) {
 priv fn Model.take_in(mut m: Model, then: Then, status: u64, body: str) {
     let is_good = status >= 200 && status < 300
     match then {
-        // Another project was picked since.
-        .Profiles { whose } | .Sessions { whose } => if whose == m.opening.asked { m.offered(then, is_good, body) }
+        // Another dialog was opened since.
+        .Profiles { turn } => if turn == m.over.turn { m.profiles_heard(is_good, body) }
+        .Sessions { turn } => if turn == m.over.turn { m.sessions_heard(is_good, body) }
         .Plan { change } => {
             let Ok(doc) = try std.json.decode<corvi_api.PlanDoc>(body) else {
                 if status != 0 { m.notice = corvi_core.refusal_of(status, body) }

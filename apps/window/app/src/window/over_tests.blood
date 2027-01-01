@@ -1,0 +1,74 @@
+namespace corvi_desktop
+
+/// Fill in everything that a dialog can keep.
+priv fn OpenDialog.fill(mut d: OpenDialog) {
+    d.finder.typed = "/half"
+    d.finder.disk.destination = .Some(.Repository)
+    d.finder.disk.cursor = "/r"
+    d.picked = [corvi_api.CheckoutSpec { path: "/r/web" }]
+    d.schedule.title = "Weekly"
+    d.schedule.is_busy = true
+    d.schedule.problem = "no"
+    d.terminal.session = 3
+    d.terminal.sessions = [corvi_api.HarnessSession { harness: "claude", id: "s", cwd: "", where_: "", updated_at: "" }]
+    d.terminal.by_key = true
+    d.profiles.shells = 2
+}
+
+priv fn OpenDialog.is_new(d: OpenDialog) -> bool {
+    d.finder.typed.is_empty() && d.finder.disk.destination is .None && d.finder.disk.cursor.is_empty() && d.picked.is_empty() && d.schedule.title.is_empty() && !d.schedule.is_busy
+        && d.schedule.problem.is_empty() && d.terminal.session == 0 && d.terminal.sessions.is_empty() && !d.terminal.by_key && d.profiles.shells == 0
+}
+
+test "nothing of a dialog is left when it closes, or when another opens in its place" {
+    let m = Model.opened()
+    m.open_dialog(.NewProject)
+    m.over.fill()
+    assert !m.over.is_new()
+    m.update(.CloseDialog)
+    assert m.dialog() is .None && m.over.is_new()
+    for next in [Dialog.Schedule, .DeleteSchedule, .NewTerminal, .ChangeProfiles, .Repositories, .ChooseDirectory, .NewProject] {
+        m.open_dialog(.NewProject)
+        m.over.fill()
+        let turn = m.over.turn
+        m.open_dialog(next)
+        assert m.dialog() == .Some(next) && m.over.is_new() && m.over.turn > turn
+    }
+}
+
+test "what a dialog asked for is not taken by the next one" {
+    let m = Model.opened()
+    m.sample = .None
+    m.update(.Go(.Change { at: 0, view: .Plan }))
+    m.update(.Show(.NewTerminal))
+    let turn = m.over.turn
+    m.update(.Show(.NewTerminal))
+    let all = "{\"harnessProfiles\":[{\"key\":\"harness:pi\",\"label\":\"Pi\",\"harness\":\"pi\"}],\"selection\":{}}"
+    m.granted(.Profiles { turn }, 200, all)
+    m.granted(.Sessions { turn }, 500, "")
+    assert m.over.terminal.profiles.all.is_empty() && !m.over.terminal.is_read
+    m.granted(.Profiles { turn: m.over.turn }, 200, all)
+    m.granted(.Sessions { turn: m.over.turn }, 500, "")
+    assert m.over.terminal.profiles.all.len() == 1 && m.over.terminal.is_bad
+}
+
+/// The menus that these selects of the dialog open.
+priv fn menus_of(msgs: [Msg], selects: [str]) -> Vec<str> {
+    let d = Desk.opened(msgs)
+    let keys: Vec<str> = []
+    for select in selects {
+        let _ = d.click("dialog/middle/panel/$select/button")
+        if d.m.hung is .Some(it) { keys.push(it.menu.key.clone()) }
+        d.m.let_down()
+        d.show()
+    }
+    keys
+}
+
+test "two selects of one dialog are two menus" {
+    let on_change = Msg.Go(.Change { at: 2, view: .Plan })
+    let schedule = menus_of([.Go(.Project { at: 1, view: .Schedules }), .Project(.AskSchedule("update-dependencies"))], ["fields/inside/when/repeat/repeats", "fields/inside/when/day/weekdays"])
+    let profiles = menus_of([on_change.clone(), .Carry(.Profiles)], ["shells/shells-choice", "subagents/subagents-choice"])
+    let terminal = menus_of([on_change.clone(), .Show(.NewTerminal), .Opening(.Kind(.Agent))], ["where/place/places", "where/kind/profiles"])
+    for keys in [schedule, profiles, terminal] { assert keys.len() == 2 && keys[0] != keys[1] }
+}

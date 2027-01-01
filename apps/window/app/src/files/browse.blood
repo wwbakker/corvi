@@ -415,7 +415,7 @@ fn Model.ask_about_files(mut m: Model, dialog: Dialog) {
     m.settle()
     m.cabinet.git.begin()
     m.cabinet.work.begin()
-    m.dialog = .Some(dialog)
+    m.open_dialog(dialog)
 }
 
 priv fn Model.focus_on(mut m: Model, b: u64, move focus: Focus) {
@@ -554,10 +554,10 @@ priv fn Model.placed_one(mut m: Model, from: str, kind: Placing, status: u64, bo
     m.cabinet.work.is_busy = false
     let Ok(it) = try std.json.decode<corvi_api.FilePlaced>(body) else {
         let why = corvi_core.refusal_of(status, body)
-        if m.dialog == .Some(.NameFile) { m.cabinet.work.problem = why } else { m.notice = m.cabinet.work.bring_failed(why) }
+        if m.dialog() == .Some(.NameFile) { m.cabinet.work.problem = why } else { m.notice = m.cabinet.work.bring_failed(why) }
         return
     }
-    if m.dialog == .Some(.NameFile) { m.settle() }
+    if m.dialog() == .Some(.NameFile) { m.settle() }
     m.outdate(.Files)
     m.outdate(.Local)
     let Some(b) = m.tree_at_work() else { return }

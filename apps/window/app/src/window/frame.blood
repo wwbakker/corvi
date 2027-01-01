@@ -18,7 +18,7 @@ pub fn draw(m: Model, mut v: ui.View<Msg>) {
         flight_over(m, mut v)
         // What Corvi has to tell can be read, and pressed, during the flight too.
         lost_banner(m, p, mut v)
-        if m.dialog is .Some(dialog) { dialog_over(m, p, dialog, mut v) }
+        if m.dialog() is .Some(dialog) { dialog_over(m, p, dialog, mut v) }
         if !m.notice.is_empty() { notice(m, p, mut v) } else if m.reach is .Away { away(p, mut v) } else if m.habits.called is .Some(call) { called_notice(m, p, call, mut v) } else { update_notice(m, p, mut v) }
         offers_over(m, p, mut v)
         hung_menu(m, p, mut v)

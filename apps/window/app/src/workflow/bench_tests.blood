@@ -80,16 +80,16 @@ test "a way out drawn from a step's dot asks which it is, when the step has anot
     let m = on_flow()
     m.update(.Bench(.Press { under: .Knob("c"), at: Spot { x: 0.0, y: 0.0 }, many: false, is_right: false }))
     m.update(.Bench(.Release { under: .Step("a"), at: Spot { x: 0.0, y: 0.0 } }))
-    assert m.ways_drawn() == "a-->b b--> c-->a " && m.dialog is .None
+    assert m.ways_drawn() == "a-->b b--> c-->a " && m.dialog() is .None
     m.update(.Bench(.Press { under: .Knob("a"), at: Spot { x: 0.0, y: 0.0 }, many: false, is_right: false }))
     m.update(.Bench(.Release { under: .Step("c"), at: Spot { x: 0.0, y: 0.0 } }))
-    assert m.dialog == .Some(.Bench)
+    assert m.dialog() == .Some(.Bench)
     m.update(.Bench(.TypeOutcome { text: "again", is_other: false }))
     m.update(.Bench(.Do))
-    assert m.dialog == .Some(.Bench)
+    assert m.dialog() == .Some(.Bench)
     m.update(.Bench(.TypeOutcome { text: "good", is_other: true }))
     m.update(.Bench(.Do))
-    assert m.dialog is .None && m.ways_drawn().contains("a-good->b") && m.ways_drawn().contains("a-again->c")
+    assert m.dialog() is .None && m.ways_drawn().contains("a-good->b") && m.ways_drawn().contains("a-again->c")
     // From Start it is the step to begin with.
     m.update(.Bench(.Press { under: .Knob(""), at: Spot { x: 0.0, y: 0.0 }, many: false, is_right: false }))
     m.update(.Bench(.Release { under: .Step("c"), at: Spot { x: 0.0, y: 0.0 } }))
@@ -100,12 +100,12 @@ test "a delete asks first, and never takes the step the workflow is at" {
     let m = on_flow()
     m.update(.Bench(.Choose(.Steps(["a"]))))
     m.update(.Bench(.Key(.Delete)))
-    assert m.dialog is .None && m.bench.refusal.contains("jump to another step first")
+    assert m.dialog() is .None && m.bench.refusal.contains("jump to another step first")
     m.update(.Bench(.Choose(.Steps(["b"]))))
     m.update(.Bench(.Key(.Delete)))
-    assert m.dialog == .Some(.Bench) && m.ways_drawn() == "a-->b b--> "
+    assert m.dialog() == .Some(.Bench) && m.ways_drawn() == "a-->b b--> "
     m.update(.Bench(.Do))
-    assert m.dialog is .None && m.ways_drawn() == "" && m.bench.chosen is .Nothing
+    assert m.dialog() is .None && m.ways_drawn() == "" && m.bench.chosen is .Nothing
 }
 
 test "a step's new id waits for the end of the typing, and must be free" {
@@ -146,7 +146,7 @@ test "a file that does not read is told, and can be let go of" {
     assert m.sent().contains("POST /changes/a/workflow/agent {\"waiting\":\"start\"}")
     m.update(.Bench(.Ask(.Cut(.All))))
     m.update(.Bench(.Do))
-    assert m.sent().contains("DELETE /changes/a/workflow") && m.dialog is .None
+    assert m.sent().contains("DELETE /changes/a/workflow") && m.dialog() is .None
 }
 
 /// What can be added to a workflow, as the server says it: one step.
@@ -208,11 +208,11 @@ priv fn on_saving_elsewhere() -> Model {
 test "a workflow that is saved for others closes its dialog, and what can be added is as it is then" {
     let m = on_saving()
     m.granted(.Bench(.Saved { change: "a" }), 200, saved_with("newer"))
-    assert m.dialog is .None && !m.bench.is_busy && m.notice == "Saved as workspace:mine."
+    assert m.dialog() is .None && !m.bench.is_busy && m.notice == "Saved as workspace:mine."
     assert m.can_add() == "new workspace:newer | workspace:newer"
     let n = on_saving()
     n.granted(.Bench(.Saved { change: "a" }), 409, "{\"error\":\"It is there.\"}")
-    assert n.dialog == .Some(.Bench) && !n.bench.is_busy && n.bench.problem == "It is there."
+    assert n.dialog() == .Some(.Bench) && !n.bench.is_busy && n.bench.problem == "It is there."
     assert n.can_add() == "new workspace:of-a | workspace:of-a"
 }
 
@@ -268,7 +268,7 @@ test "a dialog that is open by the time a save is answered stays open, and is to
         m.update(.Bench(.Ask(.Save { step: "", steps: [] })))
         m.update(.Bench(.Do))
         m.granted(.Bench(.Saved { change: "a" }), status, body)
-        assert m.dialog == .Some(.Bench) && m.bench.is_busy && m.bench.problem.is_empty() && m.notice == told
+        assert m.dialog() == .Some(.Bench) && m.bench.is_busy && m.bench.problem.is_empty() && m.notice == told
     }
 }
 
@@ -276,12 +276,12 @@ test "the answer to a save whose dialog you closed is a notice, and closes no di
     let m = on_saving()
     m.settle()
     m.granted(.Bench(.Saved { change: "a" }), 409, "{\"error\":\"It is there.\"}")
-    assert m.dialog is .None && m.notice == "It is there." && m.bench.problem.is_empty()
+    assert m.dialog() is .None && m.notice == "It is there." && m.bench.problem.is_empty()
     let n = on_saving()
     n.settle()
     n.update(.Bench(.Ask(.Save { step: "", steps: [] })))
     n.granted(.Bench(.Saved { change: "a" }), 200, saved_with("newer"))
-    assert n.dialog == .Some(.Bench) && n.notice == "Saved as workspace:mine."
+    assert n.dialog() == .Some(.Bench) && n.notice == "Saved as workspace:mine."
     assert n.can_add() == "new workspace:newer | workspace:newer"
 }
 
@@ -313,7 +313,7 @@ test "a block is written out here, and steps become a template with a block in t
     n.sample = .None
     n.update(.Bench(.Choose(.Steps(["notes"]))))
     n.update(.Bench(.Extract))
-    assert n.dialog == .Some(.Bench)
+    assert n.dialog() == .Some(.Bench)
     n.update(.Type { field: .FlowId, text: "write-notes" })
     let _ = n.sent()
     n.update(.Bench(.Do))
@@ -322,7 +322,7 @@ test "a block is written out here, and steps become a template with a block in t
     assert sent.starts_with("POST /files/create") && sent.contains("\"file\":\"write-notes.workflow.yaml\"")
     n.wishes = on_its_way
     assert n.made(200, "{}")
-    assert n.words(n.bench.of).contains("workflow: write-notes") && n.dialog is .None && n.notice.contains("Save this template too")
+    assert n.words(n.bench.of).contains("workflow: write-notes") && n.dialog() is .None && n.notice.contains("Save this template too")
 }
 
 /// The answer to the first save that is on its way from a template.
@@ -342,7 +342,7 @@ priv fn Model.save_step(mut m: Model, step: str, id: str) {
     m.update(.Bench(.Ask(.Save { step: step.clone(), steps: [] })))
     m.update(.Type { field: .FlowId, text: id.clone() })
     m.update(.Bench(.Do))
-    assert m.dialog == .Some(.Bench) && m.bench.is_busy
+    assert m.dialog() == .Some(.Bench) && m.bench.is_busy
 }
 
 /// Workflow steps with these ids besides what a place of the tree has already, whose files are in this folder of it.
@@ -405,11 +405,11 @@ test "the answer to a step that was saved from one template leaves the other tha
         let (m, first) = on_two_templates()
         let was = m.words(m.bench.of)
         assert m.made(status, body)
-        assert m.words(m.bench.of) == was && m.dialog == .Some(.Bench) && m.bench.is_busy && m.bench.problem.is_empty() && m.notice.contains(told)
+        assert m.words(m.bench.of) == was && m.dialog() == .Some(.Bench) && m.bench.is_busy && m.bench.problem.is_empty() && m.notice.contains(told)
         assert !m.words(first).contains("first-step")
         // Its own answer makes its pointer.
         assert m.made(200, "{}")
-        assert m.words(m.bench.of).contains("step: second-step") && m.dialog is .None && m.notice.contains("Save this template too")
+        assert m.words(m.bench.of).contains("step: second-step") && m.dialog() is .None && m.notice.contains("Save this template too")
     }
 }
 
@@ -420,7 +420,7 @@ test "a step that could not be saved from a template stays as it is, and one who
     let was = m.words(m.bench.of)
     m.save_step("notes", "first-step")
     assert m.made(409, "{\"error\":\"It is there.\"}")
-    assert m.words(m.bench.of) == was && m.dialog == .Some(.Bench) && !m.bench.is_busy && m.bench.problem == "It is there."
+    assert m.words(m.bench.of) == was && m.dialog() == .Some(.Bench) && !m.bench.is_busy && m.bench.problem == "It is there."
     m.save_step("notes", "first-step")
     m.settle()
     assert m.made(200, "{}")

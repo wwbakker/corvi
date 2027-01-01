@@ -3,12 +3,16 @@ namespace corvi_desktop
 
 /// The page or the dialog that a tree of the disk would be opened in; empty where there is none.
 priv fn Model.disk_owner(m: Model, of: Layer) -> str {
-    if of is .Dialog { return if m.dialog is .Some(dialog) { "$dialog" } else { "" } }
+    if of is .Dialog { return if m.dialog() is .Some(dialog) { "$dialog" } else { "" } }
     if m.screen is .NewIdea { return if m.has(.IdeaRepositories) { "NewIdea" } else { "" } }
     "${m.screen} ${m.entry}"
 }
 
-fn Model.disk(m: Model, of: Layer) -> view Disk from m { m.disks[of.slot()] }
+fn Model.finder(m: Model, of: Layer) -> view Finder from m { if of is .Page { m.finder } else { m.over.finder } }
+
+fn Model.disk(m: Model, of: Layer) -> view Disk from m { m.finder(of).disk }
+
+fn Model.edit_finder(mut m: Model, of: Layer, edit: (mut Finder) -> ()) { if of is .Page { edit(mut m.finder) } else { edit(mut m.over.finder) } }
 
 fn Model.is_browsing(m: Model, of: Layer) -> bool { m.disk(of).destination is .Some(_) && m.disk(of).of == m.disk_owner(of) }
 
@@ -17,7 +21,7 @@ fn Model.is_looking(m: Model, of: Layer) -> bool { m.is_browsing(of) && !m.disk(
 
 /// Where the browser is open from the start: the workspace that repositories are picked in, on a page that is for nothing else.
 fn Model.always_looks(m: Model, of: Layer) -> Option<str> {
-    let is_for_that = if of is .Dialog { m.dialog is .Some(.Repositories) } else { m.screen is .NewIdea && m.has(.IdeaRepositories) }
+    let is_for_that = if of is .Dialog { m.dialog() is .Some(.Repositories) } else { m.screen is .NewIdea && m.has(.IdeaRepositories) }
     if is_for_that { m.recent_workspace(of) } else { .None }
 }
 
@@ -30,33 +34,36 @@ fn Model.follow_disk(mut m: Model) {
 
 priv fn Model.open_disk(mut m: Model, of: Layer, destination: Destination, from: str, workspace: str) {
     let asks: Vec<WindowAsk> = []
-    m.write(path_field(of), "")
     let owner = m.disk_owner(of)
-    m.disks[of.slot()].begin(of, owner, destination, from, workspace, mut asks)
+    m.edit_finder(of) { mut it =>
+        it.typed = ""
+        it.disk.begin(of, owner, destination, from, workspace, mut asks)
+    }
     m.do_asked(move asks)
 }
 
 fn Model.disk_heard(mut m: Model, of: Layer, path: str, round: u64, status: u64, body: str) {
     let asks: Vec<WindowAsk> = []
-    m.disks[of.slot()].heard(path, round, status, body, mut asks)
+    m.edit_finder(of) { mut it => it.disk.heard(path, round, status, body, mut asks) }
     m.do_asked(move asks)
 }
 
 fn Model.disk_deed(mut m: Model, move deed: DiskDeed) {
     if deed is .Open { destination: .Setting(_), .. } {
         m.settle()
-        m.dialog = .Some(.ChooseDirectory)
+        m.open_dialog(.ChooseDirectory)
     }
     let of = m.top_layer()
     match deed {
         .Open { destination, from, workspace } => return m.open_disk(of, destination, from, workspace)
+        .Repository(text) => return m.edit_finder(of) { mut it => it.typed = text.clone() }
         .AddTyped => {
             let Some(path) = m.disk(of).path_typed() else { return }
-            m.disks[of.slot()].typed = .None
+            m.edit_finder(of) { mut it => it.disk.typed = .None }
             return if !m.is_picked(of, path) { m.update(m.taking(of, path)) }
         }
         .Menu { path, from } => {
-            m.disks[of.slot()].choose(path)
+            m.edit_finder(of) { mut it => it.disk.choose(path) }
             return m.hang(Hung { key: "disk $path", from, items: m.disk_items(of, path) })
         }
         .CopyPath(path) => {
@@ -75,7 +82,8 @@ fn Model.disk_deed(mut m: Model, move deed: DiskDeed) {
     }
     let asks: Vec<WindowAsk> = []
     let now_ns = m.now_ns
-    let wish = m.disks[of.slot()].does(deed, now_ns, mut asks)
+    let wish = DiskWish.Nothing
+    m.edit_finder(of) { mut it => wish = it.disk.does(deed, now_ns, mut asks) }
     m.do_asked(move asks)
     match wish {
         .Nothing => {}
@@ -101,7 +109,7 @@ priv fn Model.disk_items(m: Model, of: Layer, path: str) -> Vec<HungItem> {
 /// Where a repository or a folder is looked for in what is on screen.
 fn Model.disk_place(m: Model, of: Layer) -> str {
     if of is .Dialog {
-        return match m.dialog {
+        return match m.dialog() {
             .Some(.Repositories) => "dialog/middle/panel/fields/inside/repositories/walk"
             .Some(.NewProject) => "dialog/middle/panel/fields/inside/about/repositories/walk"
             .Some(.NewFeedback) => "dialog/middle/panel/fields/inside/rest/inside/repositories/walk"

@@ -272,7 +272,7 @@ fn Model.bench_heard(mut m: Model, errand: BenchErrand, status: u64, body: str) 
 /// Something was saved from this drawing, or was not: false. You may have closed its dialog since, and be at something else.
 priv fn Model.save_heard(mut m: Model, of: str, status: u64, body: str) -> bool {
     let is_good = status >= 200 && status < 300
-    let is_open = m.dialog == .Some(.Bench) && m.bench.is_busy && m.bench.of == of
+    let is_open = m.dialog() == .Some(.Bench) && m.bench.is_busy && m.bench.of == of
     if is_open { m.bench.is_busy = false }
     if is_good {
         if is_open { m.settle() }
@@ -414,7 +414,7 @@ fn Model.ask_bench(mut m: Model, ask: BenchAsk) {
         m.follow_places()
     }
     m.bench.ask = ask.clone()
-    m.dialog = .Some(.Bench)
+    m.open_dialog(.Bench)
 }
 
 /// The files of the workspace that a change's save would replace.
@@ -572,8 +572,8 @@ fn Model.open_config(mut m: Model, key: str) {
     m.config.awaited = key.clone()
     m.config.awaited_in = corvi_core.root_query(root)
     m.go(to)
-    m.flags[Flag.AsForm.slot()] = true
-    m.flags[Flag.FlowAsText.slot()] = false
+    m.flags.insert(.AsForm, true)
+    m.flags.insert(.FlowAsText, false)
     m.open_awaited()
 }
 

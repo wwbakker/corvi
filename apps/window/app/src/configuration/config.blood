@@ -168,9 +168,9 @@ fn Model.config_deed(mut m: Model, deed: ConfigDeed) {
             if corvi_text.front_put(m.words(paper), name, value) is .Some(text) { m.rewrite(paper, text) }
             else { m.notice = "The fields of this file do not read as they are written: change this one in its text." }
         }
-        .Mode(mode) => if m.cabinet.browses[b].config_kind(open) == "workflow" { m.flags[Flag.FlowAsText.slot()] = mode == 1 } else {
-            m.flags[Flag.AsForm.slot()] = mode == 0
-            m.flags[Flag.PlanAsPage.slot()] = mode == 2
+        .Mode(mode) => if m.cabinet.browses[b].config_kind(open) == "workflow" { m.flags.insert(.FlowAsText, mode == 1) } else {
+            m.flags.insert(.AsForm, mode == 0)
+            m.flags.insert(.PlanAsPage, mode == 2)
         }
         .Save => if m.edited_here() is .Some(at) { m.save_paper(at) }
         .SaveAndApprove => if m.approves_file() && m.edited_here() is .Some(at) && m.papers[at].sending is .None {
@@ -320,7 +320,7 @@ fn Model.move_named(mut m: Model, b: u64, from: str, to_mount: u64, to: str, git
 
 priv fn Model.move_asked(mut m: Model, b: u64, rewrite: bool) {
     if m.config.moves.moving is .None { return }
-    if m.dialog == .Some(.MoveReferences) { m.dialog = .None }
+    if m.dialog() == .Some(.MoveReferences) { m.close_dialog() }
     m.cabinet.work.start(m.cabinet.browses[b])
     let asks: Vec<WindowAsk> = []
     let step = m.config.moves.go(m.cabinet.browses[b], rewrite, mut asks)
@@ -359,7 +359,7 @@ priv fn Model.stepped(mut m: Model, step: Progress) {
         .Stopped(why) => {
             m.cabinet.work.is_busy = false
             m.outdate(.Files)
-            if m.dialog == .Some(.NameFile) { m.cabinet.work.problem = why.clone() } else { m.notice = m.cabinet.work.bring_failed(why) }
+            if m.dialog() == .Some(.NameFile) { m.cabinet.work.problem = why.clone() } else { m.notice = m.cabinet.work.bring_failed(why) }
         }
     }
 }
@@ -397,14 +397,14 @@ fn Model.config_heard(mut m: Model, errand: ConfigErrand, status: u64, body: str
                 m.config.moves.moving = .None
                 m.cabinet.work.is_busy = false
                 let why = corvi_core.refusal_of(status, body)
-                if m.dialog == .Some(.NameFile) { m.cabinet.work.problem = why } else { m.notice = why }
+                if m.dialog() == .Some(.NameFile) { m.cabinet.work.problem = why } else { m.notice = why }
                 return
             }
             let is_free = it.references.is_empty()
             m.config.moves.found(move it.references)
             if is_free { return m.move_asked(at, false) }
             m.cabinet.work.is_busy = false
-            m.dialog = .Some(.MoveReferences)
+            m.open_dialog(.MoveReferences)
         }
         .Moved { from, mount } => {
             // A skill is called what its folder is called.
@@ -540,7 +540,7 @@ fn Model.config_kept(mut m: Model, is_good: bool) {
     if !m.config.is_leaving { return }
     if !is_good {
         m.stay()
-        m.dialog = .None
+        m.close_dialog()
     } else if m.unkept().is_empty() {
         m.config.is_leaving = false
         m.leave_now()

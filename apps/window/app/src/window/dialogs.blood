@@ -95,7 +95,7 @@ fn confirms(mut v: ui.View<Msg>, msg: Msg) {
 fn actions(m: Model, mut v: ui.View<Msg>, p: Palette, label: str, tone: Tone, move msg: Msg) {
     v.row("actions", ui.Box { gap: 8.0 }) { mut v =>
         push(mut v)
-        button(mut v, p, "cancel", if m.dialog == .Some(.EndChange) && m.asking.ending is .Cancel { "Keep working" } else { "Cancel" }, .Plain, .CloseDialog)
+        button(mut v, p, "cancel", if m.dialog() == .Some(.EndChange) && m.asking.ending is .Cancel { "Keep working" } else { "Cancel" }, .Plain, .CloseDialog)
         v.on_key(.Enter, ui.Mods {}, .CloseDialog)
         if !(tone is .Off) && m.hung is .None {
             v.key(.Enter, ui.Mods {}, msg.clone())
@@ -105,7 +105,10 @@ fn actions(m: Model, mut v: ui.View<Msg>, p: Palette, label: str, tone: Tone, mo
     }
 }
 
-fn trouble_with_it(m: Model, p: Palette, mut v: ui.View<Msg>) { if !m.office.problem.is_empty() { prose(mut v, "problem", m.office.problem, 13.0, p.error) } }
+fn trouble_with_it(m: Model, p: Palette, mut v: ui.View<Msg>) { trouble(p, m.office.problem, mut v) }
+
+/// Why what a dialog was asked to do did not work, when it did not.
+fn trouble(p: Palette, why: str, mut v: ui.View<Msg>) { if !why.is_empty() { prose(mut v, "problem", why, 13.0, p.error) } }
 
 priv fn new_project(m: Model, p: Palette, mut v: ui.View<Msg>) {
     title(mut v, p, "New project")

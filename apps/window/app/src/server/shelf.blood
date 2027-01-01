@@ -239,13 +239,13 @@ fn Model.follow(mut m: Model) {
     m.follow_machine()
     m.follow_ended()
     m.want("/settings", .Never, .Setting(.View))
-    if m.dialog == .Some(.Deploy) { m.follow_deploy() }
+    if m.dialog() == .Some(.Deploy) { m.follow_deploy() }
     // The column says of each change how its builds do; the overview says the rest of it too.
     for c in m.changes.clone() { if !c.phase.is_over() { m.want("${change_path(c.id)}/summary", .Summaries, .Summary { change: c.id.clone() }) } }
     m.follow_repositories()
     m.follow_branches()
-    if m.dialog == .Some(.EndChange) && m.asking.ending is .Cancel { m.want_entries_of(corvi_core.source_of(m.asking.change)) }
-    if m.dialog == .Some(.NewFeedback) { m.want_wizard(m.new_entry_workspace(), "") }
+    if m.dialog() == .Some(.EndChange) && m.asking.ending is .Cancel { m.want_entries_of(corvi_core.source_of(m.asking.change)) }
+    if m.dialog() == .Some(.NewFeedback) { m.want_wizard(m.new_entry_workspace(), "") }
     match m.screen {
         .Change { at, view } => {
             if at >= m.changes.len() { return }

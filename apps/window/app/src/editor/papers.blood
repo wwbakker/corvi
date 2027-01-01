@@ -299,12 +299,12 @@ fn Model.pads_on_screen(m: Model) -> Vec<(str, ui.Id)> {
     if m.pad_on_screen() is .Some(one) { out.push(one) }
     if m.compares_beside() { out.push((SHIPPED, compared_area("sides/built-in"))) }
     let page: Vec<str> = ["body", "page", "work", "behind", "sheet", "panes", "view", "files", "shown"]
-    if m.dialog == .Some(.NewFeedback) { return [(NEW_DETAILS, paper_area(["dialog", "middle", "panel", "fields", "inside", "details", "text"]))] }
+    if m.dialog() == .Some(.NewFeedback) { return [(NEW_DETAILS, paper_area(["dialog", "middle", "panel", "fields", "inside", "details", "text"]))] }
     if m.screen is .Feedback && !m.entry.is_empty() {
         out.push((ENTRY_DETAILS, paper_area(["body", "page", "behind", "sheet", "scroll", "content", "details", "text"])))
         out.push((ENTRY_COMMENT, paper_area(["body", "page", "behind", "sheet", "scroll", "content", "comment"])))
     }
-    if m.dialog == .Some(.Issues) && m.tracking.is_new { return [(ISSUE_WORDS, paper_area(["dialog", "middle", "panel", "about", "text"]))] }
+    if m.dialog() == .Some(.Issues) && m.tracking.is_new { return [(ISSUE_WORDS, paper_area(["dialog", "middle", "panel", "about", "text"]))] }
     let part = m.bench_words()
     if !part.is_empty() && m.has_bench() {
         let path = m.bench_path()
@@ -330,9 +330,9 @@ fn Model.pads_on_screen(m: Model) -> Vec<(str, ui.Id)> {
 }
 
 priv fn Model.pad_on_screen(m: Model) -> Option<(str, ui.Id)> {
-    if m.dialog == .Some(.Schedule) { return .Some(("schedule", paper_area(["dialog", "middle", "panel", "fields", "inside", "asks"]))) }
-    if m.dialog == .Some(.Bench) && m.bench.ask is .Finish { .. } { return .Some(("finish", paper_area(["dialog", "middle", "panel", "message"]))) }
-    if m.dialog == .Some(.Commit) { return .Some(("commit", paper_area(["dialog", "middle", "panel", "message"]))) }
+    if m.dialog() == .Some(.Schedule) { return .Some(("schedule", paper_area(["dialog", "middle", "panel", "fields", "inside", "asks"]))) }
+    if m.dialog() == .Some(.Bench) && m.bench.ask is .Finish { .. } { return .Some(("finish", paper_area(["dialog", "middle", "panel", "message"]))) }
+    if m.dialog() == .Some(.Commit) { return .Some(("commit", paper_area(["dialog", "middle", "panel", "message"]))) }
     match m.screen {
         .Settings { page: IDEATION } => .Some((TEMPLATE, paper_area(["body", "page", "behind", "sheet", "content", "settings", "inside", "planTemplate", "text"])))
         .Workspace { view: .Settings, .. } => if m.open_settings() == .Some(IDEATION) && !m.prefs.is_remote() {
