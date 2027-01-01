@@ -1,8 +1,9 @@
 /// What the window asks Corvi's server to do or to say for one screen, and what follows from the answer.
 namespace corvi_desktop
 
+/// What `Model.want` asks has the number of its question. Anything else, such as an action, has none, and its answer always counts.
 @derive(Eq, Show)
-pub struct Wish { request: corvi_core.Request, then: Then }
+pub struct Wish { request: corvi_core.Request, then: Then, number: Option<u64> = .None }
 
 /// What the answer to a wish is for.
 @derive(Eq, Show)
@@ -203,15 +204,22 @@ fn Model.set_phase(mut m: Model, at: u64, phase: Phase) {
     m.wishes.push(Wish { request: corvi_core.Request { method: "PATCH", path: "/changes/${corvi_core.escaped(m.changes[at].id)}", body }, then: .Told })
 }
 
-/// The answer to a wish. `status` is 0 when none came.
-fn Model.granted(mut m: Model, then: Then, status: u64, body: str) {
-    for one in mut m.shelf.asked {
-        if one.then == then {
-            one.is_answered = true
-            one.has_failed = status < 200 || status >= 300
-        }
+/// The answer to a wish came; `status` is 0 when there was none. It counts only while its question stands: not when that was asked again
+/// since, when there was news of it, or when something else was asked for in its place. False when it is left out.
+fn Model.answered(mut m: Model, then: Then, number: Option<u64>, status: u64, body: str) -> bool {
+    // It is not out any more, also when it is left out.
+    if then is .Azure(errand) { m.azure.count_back(errand) }
+    if number is .Some(asked) {
+        let Some(at) = m.shelf.asked.find_index({ one => one.number == asked }) else { return false }
+        m.shelf.asked[at].is_answered = true
+        m.shelf.asked[at].has_failed = status < 200 || status >= 300
     }
-    if m.is_late(then) { return }
+    m.granted(then, status, body)
+    true
+}
+
+/// What an answer that counts does.
+fn Model.granted(mut m: Model, then: Then, status: u64, body: str) {
     m.take_in(then, status, body)
     m.lay_form()
 }

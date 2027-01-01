@@ -2,14 +2,18 @@
 /// news makes that old, and then it is asked for once more.
 namespace corvi_desktop
 
-/// Something a page needs, what makes it old, what its answer is for, and whether that came or was a refusal.
-struct Asked { path: str, topic: corvi_core.Topic, then: Then, is_answered: bool = false, has_failed: bool = false }
+/// A question of a page that stands: something it needs, what makes it old, what its answer is for, and whether that came or was a refusal.
+/// What is asked again is another question, with a number of its own.
+struct Asked { number: u64, path: str, topic: corvi_core.Topic, then: Then, is_answered: bool = false, has_failed: bool = false }
 
 /// What a change can start its workflow from and add to it, and the names a block of it can have.
 struct Library { change: str, has: corvi_api.FlowLibrary }
 
 pub struct Shelf {
+    /// The questions that stand. One that is old or that nobody has to know any more is not among them, and its answer is left out.
     asked: Vec<Asked> = []
+    /// How many were asked so far, which is the number of the last one.
+    count: u64 = 0
     questions: corvi_api.QuestionsOverview = corvi_api.QuestionsOverview { changes: [] }
     /// By the server that has them, the newest first, and where its older ones start when there are.
     events: Map<str, Vec<corvi_api.LoggedEvent>> = Map.new()
@@ -67,14 +71,17 @@ fn Model.want(mut m: Model, path: str, topic: corvi_core.Topic, move then: Then)
     for one in m.shelf.asked { if one.path == path && one.then == then { return } }
     // It is asked for once its server answers again.
     if !m.answers(corvi_core.source_in(path)) { return }
-    m.shelf.asked.push(Asked { path: path.clone(), topic, then: then.clone() })
-    m.wishes.push(Wish { request: corvi_core.Request.read(path), then: move then })
+    m.shelf.count += 1
+    let number = m.shelf.count
+    m.shelf.asked.push(Asked { number, path: path.clone(), topic, then: then.clone() })
+    m.wishes.push(Wish { request: corvi_core.Request.read(path), then: move then, number: .Some(number) })
 }
 
 /// What was asked for last of what there is only one of.
 fn Model.last_asked(m: Model, what: Single) -> Option<Then> { if (try m.shelf.shown.get(what)) is .Ok(it) { .Some(it.clone()) } else { .None } }
 
-/// Whether something else was asked for since in the place of this answer, and is there already or still comes.
+/// Whether something else was asked for since in the place of this, and is there already or still comes. It is for what fills such a place
+/// without having been asked by `want`.
 fn Model.is_late(m: Model, then: Then) -> bool {
     if then.single() is .Some(one) && m.last_asked(one) is .Some(last) { last != then } else { false }
 }
@@ -240,6 +247,7 @@ fn Model.follow(mut m: Model) {
     m.follow_ended()
     m.want("/settings", .Never, .Setting(.View))
     if m.dialog() == .Some(.Deploy) { m.follow_deploy() }
+    if m.dialog() == .Some(.Bench) { m.follow_places() }
     // The column says of each change how its builds do; the overview says the rest of it too.
     for c in m.changes.clone() { if !c.phase.is_over() { m.want("${change_path(c.id)}/summary", .Summaries, .Summary { change: c.id.clone() }) } }
     m.follow_repositories()

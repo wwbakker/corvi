@@ -51,9 +51,9 @@ pub enum AzureDeed {
 
 @derive(Eq, Show)
 pub enum AzureErrand {
-    List { workspace: str }
-    Held { workspace: str, service: str }
-    Main { workspace: str, service: str }
+    List
+    Held { service: str }
+    Main { service: str }
     Versions { service: str }
     Branches { service: str }
     Started { service: str, told: str }
@@ -100,18 +100,17 @@ priv fn Model.read_azure_again(mut m: Model) { for topic in [corvi_core.Topic.Az
 fn Model.follow_azure(mut m: Model) {
     let workspace = m.azure_workspace()
     if m.azure.workspace != workspace {
-        // Not by `Single`: an answer that is left out would stay counted in `out`.
         m.azure = Azure { picked: m.azure.picked.clone(), workspace: workspace.clone(), out: m.azure.out }
         m.read_azure_again()
     }
-    m.want_azure(in_workspace(m.azure_workspace(), AZURE, "refresh=1"), .AzureNow, .List { workspace: workspace.clone() })
+    m.want_azure(in_workspace(m.azure_workspace(), AZURE, "refresh=1"), .AzureNow, .List)
     let .Some(listing) = m.azure.listing else { return }
-    m.want_azure(in_workspace(m.azure_workspace(), AZURE, ""), .Azure, .List { workspace: workspace.clone() })
+    m.want_azure(in_workspace(m.azure_workspace(), AZURE, ""), .Azure, .List)
     for is_main in [false, true] {
         for one in listing.services {
             if is_main && !corvi_core.service_has_main(one) { continue }
             let of = "$AZURE/${corvi_core.escaped(one.name)}/${if is_main { "main-build" } else { "deployments" }}"
-            let errand: AzureErrand = if is_main { .Main { workspace: workspace.clone(), service: one.name.clone() } } else { .Held { workspace: workspace.clone(), service: one.name.clone() } }
+            let errand: AzureErrand = if is_main { .Main { service: one.name.clone() } } else { .Held { service: one.name.clone() } }
             let target = target_query(corvi_core.deploy_target_of(listing, one.name))
             m.want_azure(in_workspace(m.azure_workspace(), of, "refresh=1$target"), .AzureNow, errand.clone())
             let row = m.azure.rows.get(one.name) ?? AzureRow {}
@@ -213,33 +212,34 @@ priv fn Model.deploy_branch(m: Model) -> str {
     if n > 0 && n <= all.branches.len() { all.branches[n - 1].clone() } else { "" }
 }
 
+/// A read that `want_azure` counted is not out any more.
+fn Azure.count_back(mut a: Azure, errand: AzureErrand) { if errand is .List | .Held { .. } | .Main { .. } && a.out > 0 { a.out -= 1 } }
+
 fn Model.azure_heard(mut m: Model, errand: AzureErrand, status: u64, body: str) {
     let is_good = status >= 200 && status < 300
     let trouble = if is_good { "" } else { corvi_core.refusal_of(status, body) }
-    if errand is .List { .. } | .Held { .. } | .Main { .. } && m.azure.out > 0 { m.azure.out -= 1 }
     match errand {
-        .List { workspace } => {
-            if workspace != m.azure.workspace { return }
+        .List => {
             m.azure.problem = trouble
             if is_good && (try std.json.decode<corvi_api.AzureServices>(body)) is .Ok(it) {
                 m.azure.problem = it.error.clone()
+                // One that failed does not say its target, which is no other one: what is kept of that still answers.
+                if it.target is .None && m.azure.listing is .Some(before) { it.target = before.target.clone() }
                 // The same name in another project is another service.
                 if m.azure.listing is .Some(old) && old.target != it.target {
                     m.azure.rows = Map.new()
-                    m.outdate(.AzureNow)
+                    m.read_azure_again()
                 }
                 m.azure.listing = .Some(move it)
             }
         }
-        .Held { workspace, service } => {
-            if workspace != m.azure.workspace { return }
+        .Held { service } => {
             let row = m.azure.rows.get(service) ?? AzureRow {}
             row.problem = trouble
             if is_good && (try std.json.decode<corvi_api.Deployments>(body)) is .Ok(it) { row.held = .Some(move it.environments) }
             m.azure.rows.insert(service.clone(), move row)
         }
-        .Main { workspace, service } => {
-            if workspace != m.azure.workspace { return }
+        .Main { service } => {
             let row = m.azure.rows.get(service) ?? AzureRow {}
             row.main_problem = trouble
             if is_good && (try std.json.decode<corvi_api.MainBuilds>(body)) is .Ok(it) { row.main = .Some(move it) }

@@ -40,18 +40,22 @@ priv fn insight_server() -> corvi_core.Server {
 /// Where the page of Web is asked for.
 priv fn page_path(days: u64) -> str { "/projects/web/insights?days=$days&workspace=oss" }
 
-/// Answers the page of Web, as it was asked for with this period.
-priv fn Model.page_heard(mut m: Model, days: u64, status: u64, body: str) { m.granted(.Insights(.All { key: m.windows_key(.Project(0)), path: page_path(days) }), status, body) }
+/// What the page of Web asks with this period.
+priv fn Model.insights_then(m: Model, days: u64) -> Then { .Insights(.All { key: m.windows_key(.Project(0)), path: page_path(days) }) }
+
+/// Answers it.
+priv fn Model.page_heard(mut m: Model, days: u64, status: u64, body: str) { m.hears(m.insights_then(days), status, body) }
 
 priv fn assert_asked(mut m: Model, what: str) { assert m.sent().contains(what) }
 
 test "what was read stays on the page while another period is read, and only that one is taken" {
     let (m, _) = on_make()
+    let left = m.standing(m.insights_then(30))
     m.update(.Insight(.Period(90)))
     m.follow()
     assert_asked(mut m, "GET /projects/web/insights?days=90&workspace=oss")
     assert m.insights_of(0) is .Some(it) && it.days == 30
-    m.page_heard(30, 200, insights_said(30, ""))
+    assert left is .Some(_) && !m.answered(m.insights_then(30), left, 200, insights_said(30, ""))
     assert m.insights_of(0) is .Some(it) && it.ranks.len() == 1
     m.page_heard(90, 200, insights_said(90, ""))
     assert m.insights_of(0) is .Some(it) && it.days == 90 && it.ranks.is_empty()
@@ -160,12 +164,13 @@ test "a row that is unfolded again shows its runs, also when those of another co
 test "what could not be read says why, is not asked for without end, and is read when it is tried again" {
     for (status, body, why) in [(504u64, "{\"error\":\"too late\"}", "too late"), (0, "", "did not answer"), (200, "[", "does not know")] {
         let (m, path) = on_make()
+        let left = m.standing(m.insights_then(30))
         m.update(.Insight(.Period(90)))
         let path = path.replace("days=30", "days=90")
         m.follow()
         let _ = m.sent()
         // Of the period that was left.
-        m.page_heard(30, status, body)
+        assert left is .Some(_) && !m.answered(m.insights_then(30), left, status, body)
         assert m.insights.problem.is_empty()
         m.page_heard(90, status, body)
         m.insight_heard(.Runs { path: path.clone(), before: "" }, status, body)

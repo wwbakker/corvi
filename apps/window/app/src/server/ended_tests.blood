@@ -26,8 +26,12 @@ priv fn Kept.opens(mut k: Kept, changes: Vec<str>) {
 }
 
 priv fn Kept.hears(mut k: Kept, then: Then, status: u64, body: str) {
-    k.m.granted(then, status, body)
-    keep_changes(mut k.server, then, status, body)
+    k.hears_of(then, k.m.standing(then), status, body)
+}
+
+/// The answer to the question with this number.
+priv fn Kept.hears_of(mut k: Kept, then: Then, number: Option<u64>, status: u64, body: str) {
+    if k.m.answered(then, number, status, body) { keep_changes(mut k.server, then, status, body) }
     k.m.adopt(k.server)
 }
 
@@ -65,6 +69,33 @@ test "a page says that the changes that ended are being read, or could not be" {
     // What was read stays while it is read again.
     k.opens([one_of("a", "Implementation")])
     assert k.m.unread_ended().is_empty() && k.m.place_of("old") is .Some(_)
+}
+
+test "an older answer about the changes that ended does not take the place of a newer one" {
+    for is_old_first in [true, false] {
+        let k = kept()
+        k.m.update(.Go(.Archive))
+        k.m.sought = .Some(Sought { change: "gone" })
+        let _ = k.asks()
+        let sought: Then = .Sought { change: "gone" }
+        let (old, old_sought) = (k.m.standing(ALL), k.m.standing(sought))
+        k.m.outdate(.Changes)
+        let _ = k.asks()
+        let (new, new_sought) = (k.m.standing(ALL), k.m.standing(sought))
+        assert old is .Some(_) && old_sought is .Some(_) && new != old && new_sought != old_sought
+        for is_old in [is_old_first, !is_old_first] {
+            if is_old {
+                k.hears_of(ALL, old, 200, "[${one_of("before", "Completed")}]")
+                k.hears_of(sought, old_sought, 200, one_of("gone", "Completed"))
+                assert k.m.place_of("before") is .None && k.m.place_of("gone") is .None
+            } else {
+                k.hears_of(ALL, new, 200, "[${one_of("after", "Completed")}]")
+                k.hears_of(sought, new_sought, 404, "")
+                assert k.m.notice == GONE
+            }
+        }
+        assert k.m.place_of("after") is .Some(_) && k.m.place_of("before") is .None && k.m.place_of("gone") is .None
+    }
 }
 
 test "a workspace that does not answer is named on the page with the changes that ended" {

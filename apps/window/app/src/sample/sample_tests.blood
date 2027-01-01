@@ -33,7 +33,7 @@ test "a screen stops asking when its questions fail, and without an answer asks 
                 for wish in wishes { restless.push("$status, ${scene.name}: ${wish.request.path}") }
                 break
             }
-            for wish in wishes { m.granted(wish.then, status, "") }
+            for wish in wishes { assert m.answered(wish.then, wish.number, status, "") }
         }
         // What was refused can be off the page by now.
         if status != 0 { continue }

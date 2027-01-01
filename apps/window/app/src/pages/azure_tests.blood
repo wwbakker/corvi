@@ -27,7 +27,7 @@ priv fn on_azure() -> Model {
     m.update(.Go(.AzureDevops))
     m.update(.Pick { choice: .AzureWorkspace, option: 1 })
     assert m.asked_of("azure") == ["GET /ext/azure-devops/services?workspace=oss&refresh=1"]
-    m.granted(.Azure(.List { workspace: "oss" }), 200, TWO_SERVICES)
+    m.hears(.Azure(.List), 200, TWO_SERVICES)
     m
 }
 
@@ -40,17 +40,63 @@ test "the services are read a few at a time, each for where it was listed" {
     assert asked[2].starts_with("GET /ext/azure-devops/services/shop-app/deployments") && asked[3].starts_with("GET /ext/azure-devops/services/api/main-build")
     // Nothing more until one is answered.
     assert m.asked_of("azure").is_empty()
-    m.granted(.Azure(.Held { workspace: "oss", service: "api" }), 200, "{\"environments\":[{\"environment\":\"accept\",\"version\":\"20261201.2\",\"state\":\"ok\",\"detail\":\"now\"},{\"environment\":\"production\",\"version\":\"20261201.1\",\"state\":\"pending\",\"detail\":\"deploying\"}]}")
+    m.hears(.Azure(.Held { service: "api" }), 200, "{\"environments\":[{\"environment\":\"accept\",\"version\":\"20261201.2\",\"state\":\"ok\",\"detail\":\"now\"},{\"environment\":\"production\",\"version\":\"20261201.1\",\"state\":\"pending\",\"detail\":\"deploying\"}]}")
     assert m.asked_of("azure") == ["GET /ext/azure-devops/services/api/deployments?workspace=oss&organization=o&project=p%20q&pipelineId=4"]
     // The one that deploys is watched.
     let found: Option<corvi_core.Topic> = .None
     for one in m.shelf.asked { if one.path.contains("api/deployments?workspace=oss&organization") { found = .Some(one.topic) } }
     assert found == .Some(.AzureWatch)
-    // Another workspace has another table, and a late answer is not put in it.
+}
+
+test "what comes late of another workspace is not in the table, and makes place for what is asked now" {
+    let m = on_azure()
+    let _ = m.asked_of("azure")
+    let late: Vec<(Then, u64)> = []
+    for one in m.shelf.asked { if one.then is .Azure(_) && !one.is_answered { late.push((one.then.clone(), one.number)) } }
+    assert late.len() == AZURE_READS && m.azure.out == AZURE_READS
     m.update(.Pick { choice: .AzureWorkspace, option: 0 })
-    m.follow()
-    m.granted(.Azure(.Held { workspace: "oss", service: "api" }), 200, "{\"environments\":[]}")
-    assert m.azure.listing is .None && !m.azure.rows.contains("api")
+    assert m.asked_of("azure").is_empty()
+    for (then, number) in late { assert !m.answered(then, .Some(number), 200, if then is .Azure(.List) { TWO_SERVICES } else { "{\"environments\":[]}" }) }
+    assert m.azure.out == 0 && m.azure.listing is .None && m.azure.rows.len() == 0
+    assert m.asked_of("azure") == ["GET /ext/azure-devops/services?workspace=home&refresh=1"]
+}
+
+test "what comes late of another target is not in the table" {
+    let m = on_azure()
+    let _ = m.asked_of("azure")
+    m.hears(.Azure(.Held { service: "api" }), 200, "{\"environments\":[]}")
+    let _ = m.asked_of("azure")
+    // What is kept of the first target, which goes by another topic than the first read of it.
+    let late: Option<u64> = .None
+    for one in m.shelf.asked { if one.then is .Azure(.Held { service: "api" }) && !one.is_answered { late = .Some(one.number) } }
+    assert late is .Some(_)
+    m.hears(.Azure(.List), 200, TWO_SERVICES.replace("p q", "another"))
+    assert m.azure.rows.len() == 0
+    assert !m.answered(.Azure(.Held { service: "api" }), late, 200, "{\"environments\":[]}") && m.azure.rows.len() == 0
+}
+
+test "a listing that fails while an older one is kept is not asked for without end" {
+    let m = on_azure()
+    m.update(.Azure(.Refresh))
+    let (rounds, fresh): (u64, u64) = (0, 0)
+    loop {
+        m.follow()
+        let wishes = std.mem.take(mut m.wishes)
+        if wishes.is_empty() { break }
+        rounds += 1
+        if rounds == 20 { std.test.fail_msg("still asked") }
+        for wish in wishes {
+            let is_fresh = wish.request.path.contains("refresh=1")
+            if is_fresh && wish.then is .Azure(.List) { fresh += 1 }
+            let body = match wish.then {
+                .Azure(.List) => if is_fresh { "{\"services\":[],\"environments\":[],\"error\":\"az is not logged in\"}" } else { TWO_SERVICES }
+                .Azure(.Held { .. }) => "{\"environments\":[]}"
+                _ => "{}"
+            }
+            let _ = m.answered(wish.then, wish.number, 200, body)
+        }
+    }
+    std.test.assert_eq("fresh listings", fresh, 1u64)
 }
 
 test "the services of a workspace that is picked again are read again" {
@@ -59,7 +105,7 @@ test "the services of a workspace that is picked again are read again" {
         m.update(.Pick { choice: .AzureWorkspace, option })
         assert m.asked_of("azure") == ["GET /ext/azure-devops/services?workspace=$id&refresh=1"]
         assert m.azure.listing is .None
-        m.granted(.Azure(.List { workspace: id.clone() }), 200, TWO_SERVICES)
+        m.hears(.Azure(.List), 200, TWO_SERVICES)
         assert m.azure.listing is .Some(_) && m.azure.out == 0
     }
 }
@@ -76,7 +122,7 @@ test "a version stands behind the newest build only when that is sure" {
 
 test "a deploy goes where the version was proved before it" {
     let m = on_azure()
-    m.granted(.Azure(.Held { workspace: "oss", service: "api" }), 200, "{\"environments\":[{\"environment\":\"accept\",\"version\":\"v2\",\"state\":\"ok\",\"detail\":\"\"},{\"environment\":\"production\",\"version\":\"v1\",\"state\":\"ok\",\"detail\":\"\"}]}")
+    m.granted(.Azure(.Held { service: "api" }), 200, "{\"environments\":[{\"environment\":\"accept\",\"version\":\"v2\",\"state\":\"ok\",\"detail\":\"\"},{\"environment\":\"production\",\"version\":\"v1\",\"state\":\"ok\",\"detail\":\"\"}]}")
     assert corvi_core.promotion(["accept", "production"], (m.azure.rows.get("api") ?? AzureRow {}).held ?? []) == .Some(("v2", "production"))
     m.update(.Azure(.Ask { service: "api", version: "v2", environment: "production" }))
     assert m.asked_of("versions").len() == 1

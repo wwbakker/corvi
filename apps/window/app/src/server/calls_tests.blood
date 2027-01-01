@@ -13,7 +13,8 @@ test "a server that is not there is told at once" {
         let told: Vec<Told> = []
         calls.start(corvi_core.Request.read("/events"), .News, mut told)
         calls.start(corvi_core.Request.read("/changes"), .Read { what: .Changes, of: "" }, mut told)
-        assert told == [Told.Quiet, Told.Answer { what: .Changes, of: "", status: 0, body: "" }]
+        calls.start(corvi_core.Request.read("/settings"), .Wish { then: .Setting(.View), number: .Some(7) }, mut told)
+        assert told == [Told.Quiet, Told.Answer { what: .Changes, of: "", status: 0, body: "" }, Told.Granted { then: .Setting(.View), number: .Some(7), source: "", status: 0, body: "" }]
         calls.close()
     }
 }
@@ -40,6 +41,25 @@ test "what another server did not tell is read once more, some time later" {
         s.server.read(.Changes, "acme", mut [])
         let _ = s.take_in(mut calls, [Told.Answer { what: .Changes, of: "acme", status: 200, body: "[]" }])
         assert s.again_ns is .None
+        calls.close()
+    }
+}
+
+test "what the loop leaves out is not among the changes either" {
+    provide { std.sys.Host } {
+        let calls = Calls { host: "127.0.0.1:1" }
+        let s = Session { live: Live { m: Model.empty() }, presence: Presence { id: "w" } }
+        let then: Then = .EndedChanges { source: "" }
+        s.live.m.want("/changes", .Changes, then.clone())
+        let old = s.live.m.standing(then)
+        s.live.m.outdate(.Changes)
+        s.live.m.want("/changes", .Changes, then.clone())
+        let new = s.live.m.standing(then)
+        let body = "[{\"id\":\"a\",\"title\":\"A\",\"state\":\"Completed\",\"createdAt\":\"x\"}]"
+        for (number, is_known) in [(old, false), (new, true)] {
+            let _ = s.take_in(mut calls, [Told.Granted { then: then.clone(), number, source: "", status: 200, body: body.clone() }])
+            std.test.assert_eq("known", s.server.knows_ended(""), is_known)
+        }
         calls.close()
     }
 }
@@ -128,7 +148,7 @@ test "what was typed just before the window closes is on the server" {
         s.server.reach = .Here
         let calls = Calls { host }
         let told: Vec<Told> = []
-        calls.start(corvi_core.Request.read("${change_path(change)}/plan"), .Wish(.Plan { change: change.clone() }), mut told)
+        calls.start(corvi_core.Request.read("${change_path(change)}/plan"), .Wish { then: .Plan { change: change.clone() }, number: .None }, mut told)
         for _i in 0..500 {
             let _ = calls.turn(mut told)
             if s.live.m.paper(plan_name(change)) is .Some(_) { break }
@@ -142,7 +162,7 @@ test "what was typed just before the window closes is on the server" {
         feeds.close()
         assert !s.live.m.is_keeping()
         s.live.m.papers = []
-        calls.start(corvi_core.Request.read("${change_path(change)}/plan"), .Wish(.Plan { change: change.clone() }), mut told)
+        calls.start(corvi_core.Request.read("${change_path(change)}/plan"), .Wish { then: .Plan { change: change.clone() }, number: .None }, mut told)
         for _i in 0..500 {
             let _ = calls.turn(mut told)
             let _ = s.take_in(mut calls, std.mem.take(mut told))
@@ -209,7 +229,7 @@ test "a workspace on another real server is read, keeps what it had while that i
         assert turn_far("--back")
         // The longer it was away, the longer the first server rests between two looks: up to half a minute. So ask, as Retry now does.
         s.live.m.look_for("far")
-        for wish in std.mem.take(mut s.live.m.wishes) { calls.start(wish.request, .Wish(wish.then.clone()), mut told) }
+        for wish in std.mem.take(mut s.live.m.wishes) { calls.start(wish.request, .Wish { then: wish.then.clone(), number: wish.number }, mut told) }
         assert hears_far(mut s, mut calls, mut told, true)
         std.test.assert_eq("asked", s.live.m.notice, "")
         std.test.assert_eq("read again", far_titles(s), ["A change on the far server"])

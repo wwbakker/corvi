@@ -77,13 +77,13 @@ fn Session.take_in(mut s: Session, mut calls: Calls, move told: Vec<Told>) -> bo
                     s.is_unheard = true
                     s.server.lost(mut commands)
                 }
-                .Granted { then, source, status, body } => {
+                .Granted { then, number, source, status, body } => {
                     s.live.m.hearing = source.clone()
-                    s.live.m.granted(then, status, body)
+                    is_new = true
+                    if !s.live.m.answered(then, number, status, body) { continue }
                     if then.is_of_workspaces() && status == 200 { for what in [corvi_core.Resource.Workspaces, .Changes, .Availability] { s.server.read(what, "", mut commands) } }
                     if then is .Windows { whose } && status == 200 { s.server.heard_windows(whose, body) }
                     keep_changes(mut s.server, then, status, body)
-                    is_new = true
                 }
                 .Answer { what, of, status, body } => {
                     s.server.answered(what, of, status, body, mut commands)
@@ -237,7 +237,7 @@ priv fn Session.ask(mut s: Session, mut r: ui.app.Runner<ui.app.Main, Msg>, mut 
     let unheard: Vec<Told> = []
     let (wishes, of_held) = s.live.m.take_wishes()
     need = need.and(of_held)
-    for wish in wishes { calls.start(wish.request, .Wish(wish.then.clone()), mut unheard) }
+    for wish in wishes { calls.start(wish.request, .Wish { then: wish.then.clone(), number: wish.number }, mut unheard) }
     need = need.and(AGAIN.when(calls.turn(mut unheard)))
     let is_told = s.take_in(mut calls, move unheard)
     need = need.and(s.adopt_when(is_told))
@@ -319,7 +319,7 @@ fn Session.finish(mut s: Session, mut calls: Calls, mut feeds: Feeds) needs { st
     for _i in 0..300 {
         s.live.m.keep_what_is_due()
         let told: Vec<Told> = []
-        for wish in std.mem.take(mut s.live.m.wishes) { if wish.request.method != "GET" && !s.live.m.is_kept_back(wish) { calls.start(wish.request, .Wish(wish.then.clone()), mut told) } }
+        for wish in std.mem.take(mut s.live.m.wishes) { if wish.request.method != "GET" && !s.live.m.is_kept_back(wish) { calls.start(wish.request, .Wish { then: wish.then.clone(), number: wish.number }, mut told) } }
         let _ = calls.turn(mut told)
         let _ = s.take_in(mut calls, move told)
         let _ = feeds.turn(mut said)

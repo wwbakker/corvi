@@ -646,8 +646,7 @@ fn Model.be_answered(mut m: Model) {
         for wish in wishes {
             let .Some(sample) = std.mem.take(mut m.sample) else { return }
             let (status, body) = sample.answer(wish.request)
-            m.granted(wish.then, status, body)
-            keep_changes(mut sample.server, wish.then, status, body)
+            if m.answered(wish.then, wish.number, status, body) { keep_changes(mut sample.server, wish.then, status, body) }
             m.sample = .Some(move sample)
             // The news of it.
             if wish.request.method != "GET" { for topic in [corvi_core.Topic.Changes, .Windows, .Projects, .Questions, .Feedback] { m.outdate(topic) } }
