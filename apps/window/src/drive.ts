@@ -235,9 +235,16 @@ const act = async (
       if (args[0] === undefined) throw new Error("shot wants the file to write");
       run("grim", args[1] === "pointer" ? ["-c", args[0]] : [args[0]], env);
       return;
-    case "run":
-      console.log(run("sh", ["-c", step.slice(4)], env).trimEnd());
+    case "run": {
+      // What it prints goes straight on: a pipe would be read until the last program that it started is gone, as `wl-copy` is only
+      // when something else is copied.
+      const { status } = spawnSync("sh", ["-c", step.slice(4)], {
+        env,
+        stdio: ["ignore", "inherit", "inherit"],
+      });
+      if (status !== 0) throw new Error(`"${step}" failed`);
       return;
+    }
     default:
       throw new Error(`unknown step "${step}"`);
   }

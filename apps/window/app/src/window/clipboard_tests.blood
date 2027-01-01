@@ -1,11 +1,11 @@
 /// Copying and pasting in the texts you edit.
 namespace corvi_desktop
 
-test "what is pasted into a text is drawn at once, and an empty clipboard changes nothing" {
+test "what is pasted into a text is drawn at once, and with nothing to paste the window says so" {
     let m = Model.opened()
     m.lay_out("plan", "markdown", "")
-    assert m.paste_into("plan", "two") && m.words("plan") == "two"
-    assert !m.paste_into("plan", "") && m.words("plan") == "two" && !m.triage.wants_picture
+    assert m.paste_into("plan", "two") && m.words("plan") == "two" && m.notice.is_empty()
+    assert m.paste_into("plan", "") && m.words("plan") == "two" && m.notice == NOTHING_TO_PASTE && !m.triage.wants_picture
 }
 
 test "in feedback a paste is drawn too, unless it may be a picture, which is looked for" {

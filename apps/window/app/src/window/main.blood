@@ -143,6 +143,8 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     }
     let hung = if m.hung is .Some(it) { it.menu.key.clone() } else { "" }
     if !hung.is_empty() && msg is .CloseMenu | .CloseDialog | .Hang(_) | .Toggle(_) { cmds.focus(m.hung_was) }
+    // Putting away what Corvi tells in the corner leads nowhere, so you go on where you typed.
+    if msg is .CloseNotice | .Habit(.DropCalled) | .Machine(.DismissUpdate) && m.pressed_from() is .Some(at) { cmds.focus(at) }
     let asked = m.asks_to_paste()
     // Typing goes into the terminal that is on the page you go to.
     let is_going = msg is .Go(.Change { .. } | .Project { .. }) | .Arrange(_) | .ArrangeByRoom

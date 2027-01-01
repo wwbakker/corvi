@@ -166,6 +166,33 @@ test "several lines are pasted only once they are allowed" {
     assert d.sent() == "x"
 }
 
+test "the buttons of that question can be clicked, and a click beside them leaves it to the keys" {
+    let card = place_of(PANE).child("term_root").child("term_paste_backdrop").child("term_paste_card")
+    for (button, pasted) in [("confirm_btn", "one\rtwo"), ("cancel_btn", ""), ("", "one\rtwo")] {
+        let d = Desk.with_shell()
+        // The pane knows its buttons by the size that it was told, which it takes once that has settled.
+        d.room()
+        d.m.tick(1_000_000_000)
+        d.m.tick(2_000_000_000)
+        d.m.press(.Paste("one\ntwo"))
+        d.show()
+        d.m.consoles[0].pane.mark_presented()
+        if button.is_empty() {
+            assert said_name(d.w, d.m.over_pane().child("question")) == "Whether to paste several lines"
+            // To the leader there is still one terminal there.
+            d.lead_with("")
+            assert d.m.leader.items_of(REST_KEY).len() == 1
+            d.stroke(.Escape)
+            assert d.click(PANE) && d.m.asks_to_paste()
+            d.send(.Key { key: .Enter })
+        } else { assert d.click_on(card.child("actions").child(button)) }
+        assert !d.m.asks_to_paste()
+        std.test.assert_eq(button, d.sent(), pasted)
+        d.send(.Commit { text: "x" })
+        std.test.assert_eq("typing goes on", d.sent(), "x")
+    }
+}
+
 test "the program hears of a new size, once it has settled" {
     let d = Desk.with_shell()
     d.m.asks = []
