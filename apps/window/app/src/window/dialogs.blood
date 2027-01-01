@@ -16,10 +16,10 @@ fn dialog_over(m: Model, p: Palette, dialog: Dialog, mut v: ui.View<Msg>) {
         v.decorative()
         v.col("middle", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
             let st = v.style(ui.Style {
-                overlay: true, blocks_input: true, bg: .Some(p.panel), border_w: 1.0, border: .Some(p.line), radius: 12.0, pad: ui.Insets.all(20.0)
+                overlay: true, blocks_input: true, bg: .Some(p.panel), border_w: 1.0, border: .Some(p.line), radius: 12.0, pad: ui.Insets.xy(20.0 - m.dialog_edge(), 20.0)
                 shadow_blur: 40.0, shadow_dy: 14.0, shadow_alpha: 0.6
             })
-            v.col("panel", ui.Box { w: .Fixed(if dialog is .Issues | .Repositories | .NewFeedback | .EntryPicture | .NewTerminal { 780.0 } else if (dialog is .NameFile && m.asks_kind()) || (dialog is .Bench && m.bench.ask is .Action { .. }) { 640.0 } else { 560.0 }), max_h: std.f32.max(m.window_height() - BESIDE_DIALOG, 200.0), gap: 14.0, style: st }) { mut v =>
+            v.col("panel", ui.Box { w: .Fixed(if dialog is .Issues | .Repositories | .NewFeedback | .EntryPicture | .NewTerminal { 780.0 } else if (dialog is .NameFile && m.asks_kind()) || m.dialog_edge() > 0.0 { 640.0 } else { 560.0 }), max_h: std.f32.max(m.window_height() - BESIDE_DIALOG, 200.0), gap: 14.0, style: st }) { mut v =>
                 v.cursor(.Pointer)
                 v.describe_dialog()
                 match dialog {
@@ -69,6 +69,9 @@ fn dialog_over(m: Model, p: Palette, dialog: Dialog, mut v: ui.View<Msg>) {
     }
 }
 
+/// How much wider than the rest a list in the dialog is, by what it leaves around its tiles.
+fn Model.dialog_edge(m: Model) -> f32 { if m.dialog() == .Some(.Bench) && m.bench.ask is .Action { .. } { TILES_EDGE } else { 0.0 } }
+
 fn title(mut v: ui.View<Msg>, p: Palette, text: str) { say(mut v, "title", text, 16.0, ui.FACE_SEMIBOLD, p.text) }
 
 /// What a dialog has between its title and its buttons, when that can be higher than a low window: only this gets lower then, and
@@ -91,7 +94,7 @@ fn confirms(mut v: ui.View<Msg>, msg: Msg) {
 
 /// Cancel, and the button that does it, which Enter does too.
 fn actions(m: Model, mut v: ui.View<Msg>, p: Palette, label: str, tone: Tone, move msg: Msg) {
-    v.row("actions", ui.Box { gap: 8.0 }) { mut v =>
+    v.row("actions", ui.Box { gap: 8.0, pad: ui.Insets.xy(m.dialog_edge(), 0.0) }) { mut v =>
         push(mut v)
         button(mut v, p, "cancel", if m.dialog() == .Some(.EndChange) && m.asking.ending is .Cancel { "Keep working" } else { "Cancel" }, .Plain, .CloseDialog)
         v.on_key(.Enter, ui.Mods {}, .CloseDialog)

@@ -4,13 +4,18 @@ namespace corvi_desktop
 /// What a tile shows. With the place that it is from it is a wide one, and its words are beside the icon.
 struct Tile { key: str, icon: Icon, name: str, place: Option<str> = Option.None, is_on: bool }
 
+/// What a list of them leaves around them, for the ring of the keyboard, which it would cut off at its edge.
+const TILES_EDGE: f32 = 4.0
+
 /// Its place in the window is `at`. A click picks it, Enter on it does `take`, and an arrow goes to another.
 fn tile(p: Palette, one: Tile, at: ui.Id, pick: Msg, take: Msg, to: |ui.KeyIn| -> Msg, mut v: ui.View<Msg>) {
     let ground = if one.is_on { p.selection } else { p.raise }
     let ink = if one.is_on { p.text } else { p.nav_muted }
     let st = v.style(ui.Style {
         bg: .Some(ground), hover_bg: .Some(if one.is_on { ground } else { p.hover }), border_w: 1.0, border: .Some(if one.is_on { p.accent } else { p.line }), radius: 8.0
-        pad: if one.place.is_some() { ui.Insets.xy(10.0, 0.0) } else { ui.Insets {} }, focus_for: at
+        pad: if one.place.is_some() { ui.Insets.xy(10.0, 0.0) } else { ui.Insets {} }
+        // The one that is chosen is seen as it is. A ring is for another that Tab goes to.
+        focus_for: if one.is_on { ui.NO_KEY } else { at }
     })
     let said = if one.is_on { ui.SELECTED } else { 0 }
     if one.place is .Some(place) {

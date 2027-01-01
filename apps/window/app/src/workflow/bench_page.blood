@@ -494,10 +494,11 @@ priv fn action_told(b: Bench, one: BenchTool) -> str {
 }
 
 priv fn action_dialog(m: Model, p: Palette, flow: corvi_flow.Flow, step: str, mut v: ui.View<Msg>) {
-    title(mut v, p, "What “${flow.name_of(step)}” does")
+    let beside = ui.Insets.xy(m.dialog_edge(), 0.0)
+    v.row("title", ui.Box { pad: beside }) { mut v => title(mut v, p, "What “${flow.name_of(step)}” does") }
     let all = m.bench.actions()
     fields(mut v, 0.0) { mut v =>
-        v.col("actions", ui.Box { gap: 6.0, pad: ui.Insets { left: 0.0, top: 1.0, right: 0.0, bottom: 1.0, specified: true } }) { mut v =>
+        v.col("actions", ui.Box { gap: 6.0, pad: ui.Insets.all(TILES_EDGE) }) { mut v =>
             let rows = action_rows(all)
             for r in 0..rows.len() {
                 let (name, own) = rows[r]
@@ -513,16 +514,17 @@ priv fn action_dialog(m: Model, p: Palette, flow: corvi_flow.Flow, step: str, mu
             }
         }
     }
-    let is_chosen = false
-    for one in all {
-        if one.key != m.bench.picked { continue }
-        is_chosen = true
-        prose(mut v, "told", action_told(m.bench, one), 12.5, p.muted)
-        let (_, lost) = m.bench.with_action(flow, step, one.key)
-        if !lost.is_empty() { prose(mut v, "lost", lost, 12.5, p.warn) }
+    let is_chosen = all.any({ it => it.key == m.bench.picked })
+    v.col("about", ui.Box { gap: 14.0, pad: beside }) { mut v =>
+        for one in all {
+            if one.key != m.bench.picked { continue }
+            prose(mut v, "told", action_told(m.bench, one), 12.5, p.muted)
+            let (_, lost) = m.bench.with_action(flow, step, one.key)
+            if !lost.is_empty() { prose(mut v, "lost", lost, 12.5, p.warn) }
+        }
+        if !is_chosen { prose(mut v, "told", "What it names now is not here.", 12.5, p.muted) }
+        if !m.bench.has_tools { prose(mut v, "reading", "The prompts and scripts are being read…", 12.5, p.muted) }
     }
-    if !is_chosen { prose(mut v, "told", "What it names now is not here.", 12.5, p.muted) }
-    if !m.bench.has_tools { prose(mut v, "reading", "The prompts and scripts are being read…", 12.5, p.muted) }
     actions(m, mut v, p, "Use this", if is_chosen { .Primary } else { .Off }, .Bench(.Do))
 }
 
