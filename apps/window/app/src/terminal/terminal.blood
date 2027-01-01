@@ -236,6 +236,7 @@ priv fn pane_heard(m: Model, mut v: ui.View<Msg>) {
     let front = m.front()
     v.col("pane", ui.Box { w: .Fill, h: .Fill }) { mut v => if front is .Some(at) { ui.terminal.view_pane(m.consoles[at].pane, mut v) } }
     let .Some(at) = front else { return }
+    v.cursor(if m.consoles[at].pane.hover is .Some(_) { .Pointer } else { .Text })
     v.on_input { move e =>
         // With Ctrl it is the leader's.
         if e.kind is .Key { key: .Space, .. } && (e.mods.ctrl || e.mods.cmd) { return .Pass }

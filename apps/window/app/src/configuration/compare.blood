@@ -209,6 +209,8 @@ priv fn own_side(m: Model, p: Palette, at: u64, cell: f32, mut v: ui.View<Msg>) 
         for (nth, y) in m.papers[at].pad.heads_shown(Room { cell }.grid()) {
             v.col("take-$nth", ui.Box { w: .Fill, h: .Fill, align: .End, pad: ui.Insets { left: 0.0, top: y, right: 18.0, bottom: 0.0, specified: true }, style: layer }) { mut v =>
                 link_to(mut v, p, "take", "Use the built-in's", .Config(.TakeShipped(nth)))
+                // It is in a text, and no part of it.
+                v.cursor(.Pointer)
             }
         }
     }

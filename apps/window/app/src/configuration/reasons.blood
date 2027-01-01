@@ -157,11 +157,13 @@ fn reasons_beside(m: Model, p: Palette, is_locked: bool, mut v: ui.View<Msg>) {
         v.stack("tree", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             v.scroll("scroll", ui.Box { w: .Fill, h: .Fill }) { mut v =>
                 v.col("rows", ui.Box { gap: 1.0 }) { mut v =>
+                    v.cursor(.Pointer)
                     for row in rows { ground_row(m, p, row, m.config.grounds[row.at].key == open, above.contains(row.at), mut v) }
                 }
             }
         }
         v.on_input { move e => heard_by_reasons(e) }
+        v.cursor(.Default)
     }
 }
 

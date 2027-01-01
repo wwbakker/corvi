@@ -274,6 +274,7 @@ fn hung_menu(m: Model, p: Palette, mut v: ui.View<Msg>) {
                 pad: ui.Insets.all(4.0), shadow_blur: 18.0, shadow_dy: 6.0, shadow_alpha: 0.5
             })
             v.col("panel", ui.Box { w: .Fixed(at.w), h: .Fixed(at.h), style: panel }) { mut v =>
+                v.cursor(.Pointer)
                 v.scroll("list", ui.Box { w: .Fill, h: .Fill }) { mut v =>
                     v.col("rows", ui.Box {}) { mut v =>
                         for i in 0..it.menu.items.len() {

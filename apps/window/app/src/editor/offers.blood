@@ -232,6 +232,7 @@ fn offers_over(m: Model, p: Palette, mut v: ui.View<Msg>) {
             pad: ui.Insets.all(4.0), shadow_blur: 18.0, shadow_dy: 6.0, shadow_alpha: 0.5
         })
         v.col("panel", ui.Box { w: .Fixed(OFFERS_W), style: panel }) { mut v =>
+            v.cursor(.Pointer)
             for i in first..last { offer_row(p, m.offering.all[i], i, i == m.offering.at, mut v) }
             let about = m.offering.all[m.offering.at].about.clone()
             let under = v.style(ui.Style { pad: ui.Insets.xy(9.0, 6.0) })

@@ -141,6 +141,7 @@ fn blocks_to_select(m: Model, p: Palette, key: str, name: str, blocks: [corvi_co
     v.stack("hold", ui.Box { w: .Fill, h: .Fill }) { _v => }
     let (is_held, has_menus) = (m.is_sweeping(key), m.has_menus())
     v.on_input { move e => heard_on_words(e, key, is_held, has_menus) }
+    v.cursor(.Text)
     v.describe(0, name)
     v.col("lines", ui.Box { h: .Hug }) { mut v => for i in 0..blocks.len { read_block(m, p, blocks[i], i, width, "", key, mut v) } }
     if m.selected.key != key || m.selected.areas.is_empty() { return }

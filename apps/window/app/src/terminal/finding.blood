@@ -61,11 +61,15 @@ fn find_bar_over(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
                     ..ink(12.5, ui.FACE_REGULAR, if it.case_sensitive { p.text } else { p.muted })
                 })
                 v.button_box("case", "Aa", .Fixed(28.0), .Fixed(28.0), face, Msg.Find(.Case))
+                v.cursor(.Pointer)
                 v.describe(if it.case_sensitive { ui.SELECTED } else { 0 }, "Match case")
             }
             icon_button(mut v, p, "back", .Back, "The one before (Shift+Enter)", p.muted, false, .Find(.Go { is_back: true }))
+            v.cursor(.Pointer)
             icon_button(mut v, p, "next", .Forward, "The next one (Enter)", p.muted, false, .Find(.Go { is_back: false }))
+            v.cursor(.Pointer)
             icon_button(mut v, p, "close", .Close, "Close (Esc)", p.muted, false, .Find(.Close))
+            v.cursor(.Pointer)
         }
     }
 }

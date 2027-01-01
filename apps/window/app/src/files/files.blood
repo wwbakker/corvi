@@ -236,6 +236,7 @@ fn tree_view(m: Model, p: Palette, b: u64, mut v: ui.View<Msg>) {
     v.stack("tree", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         v.scroll("scroll", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             v.col("rows", ui.Box { pad: ui.Insets.all(TREE_EDGE) }) { mut v =>
+                v.cursor(.Pointer)
                 for i in 0..rows.len() {
                     // Past this a filter or "Go to file" finds it sooner.
                     if i == 3000 {
@@ -249,6 +250,7 @@ fn tree_view(m: Model, p: Palette, b: u64, mut v: ui.View<Msg>) {
     }
     let has_several = m.cabinet.picked.len() > 1
     v.on_input { move e => if e.kind is .Down { button: .Right, .. } { .Send(.Files(.Menu { path: "", from: at_pointer(e) })) } else { heard_by_files(e, has_several) } }
+    v.cursor(.Default)
 }
 
 /// Keys go to what was pressed, which is a row or the room below them: both hand them to the tree.

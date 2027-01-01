@@ -230,6 +230,8 @@ priv fn hear(key: str, plot: corvi_core.Plot, frame: PlotRoom, pointed: Option<u
     if count == 0 { return }
     let chart = key.clone()
     let spots = corvi_core.Plot { spots: plot.spots.clone() }
+    // It is read, not pressed.
+    v.cursor(.Default)
     v.on_input { move e =>
         let to: Option<u64> = match e.kind {
             .Move | .Down { button: .Left, .. } => spots.nearest(((e.x - frame.left) / frame.width).to_f64())

@@ -9,12 +9,13 @@
  *   STEPS
  *
  * The steps, one on a line: `move x y`, `down`, `up`, `click x y [ctrl|shift]`, `right x y`, `wheel n`, `type words`,
- * `key [ctrl+|shift+|alt+]Name` (as XKB names it: Return, Escape, Down, F2, a), `wait seconds`, `shot file.png`, `copy file`
+ * `key [ctrl+|shift+|alt+]Name` (as XKB names it: Return, Escape, Down, F2, a), `wait seconds`, `shot file.png [pointer]`, `copy file`
  * (puts a file on the clipboard, as a file manager does), `copy-text words`, `run command` (a shell command, which has the
  * window's environment), `close` (closes the window, which stays in the tray when a bar runs there that has its icon), and with `--far` also `away` and `back`
  * (turn the second server off, and on again, which the first one finds by itself within half a minute). The desktop is 1400 by 900 points.
  * There is a keyboard only while a key is pressed: between keys the window is not in front, and a text cursor does not blink.
  * `run (wtype -s 9000 -k Shift_L >/dev/null 2>&1 &)` keeps one for nine seconds.
+ * With `pointer` a picture has the pointer in it, for what that looks like there. So can the next one without, until something is drawn.
  * After every step it rests a moment, since the window answers when it is drawn; `now` before a step leaves that out. Before the
  * first step it rests two seconds, for what the window reads from the server; `now` before that one shows how Corvi opens.
  * A click only ends that, and presses nothing.
@@ -256,7 +257,7 @@ const act = async (
       return rest(number(args[0], step) * 1000);
     case "shot":
       if (args[0] === undefined) throw new Error("shot wants the file to write");
-      run("grim", [args[0]], env);
+      run("grim", args[1] === "pointer" ? ["-c", args[0]] : [args[0]], env);
       return;
     case "run":
       console.log(run("sh", ["-c", step.slice(4)], env).trimEnd());
