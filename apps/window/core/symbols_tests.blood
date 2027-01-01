@@ -57,3 +57,17 @@ test "characters are found in text that comes in pieces" {
     let _ = l.take(0xEE)
     assert l.take(97) == .Some(97) && l.take(0x80) is .None
 }
+
+test "what a font has in colour is what Fontconfig says of one of pictures" {
+    let found = coloured_in("True False 23 30-39 26a1 1f300-1f321")
+    assert found == (Coloured.Of { groups: [(0x23, 0x23), (0x30, 0x39), (0x26A1, 0x26A1), (0x1F300, 0x1F321)] })
+    assert found.has(0x26A1) && found.has(0x1F300) && found.has(0x1F310) && found.has(0x1F321)
+    assert !found.has(0x26A0) && !found.has(0x1F322) && !found.has(0x2630)
+    assert Coloured.Anything.has(0x2630) && !Coloured.Nothing.has(0x26A1)
+}
+
+test "a font of outlines, one without colours and an answer that is none have nothing in colour" {
+    for told in ["True True 26a1 1f300-1f321", "False True 20-7e", "False False 26a1", "", "True False", "True False ", "True False 26a1 what", "True False 1-2-3", "True False 110000"] {
+        std.test.assert_eq(told, coloured_in(told), Coloured.Nothing)
+    }
+}

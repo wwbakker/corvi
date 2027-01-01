@@ -44,6 +44,7 @@ pub fn main() -> u8 {
         if is_drawn { return if run_made_up(title, move m) is .Unopened { 2 } else { 0 } }
         if !m.find_faces() { m.icon_font.icons = font_at("${beside.programs}/$ICONS") }
         m.icon_font.marks = font_at("${beside.programs}/$SYMBOLS")
+        m.icon_font.coloured = coloured_here()
         let served = match start.server {
             .Some(url) => Served.elsewhere(beside, places, host_in(url) ?? return 2, start.keeper)
             .None => match move (try Served.shared_or_started(beside, places)) {
