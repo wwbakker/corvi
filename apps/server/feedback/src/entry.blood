@@ -149,7 +149,7 @@ pub fn identified(repositories: [corvi_api.CheckoutSpec]) -> Vec<corvi_api.Check
 
 /// What a change that is made of an entry does with a repository of the change the entry was written in: the same one,
 /// from and to the same branches. The checkout and its branch are new, or two changes would share them.
-pub fn repository_from(checkout: corvi_changes.Checkout) -> corvi_api.CheckoutSpec { corvi_api.CheckoutSpec { path: checkout.path.clone(), base: checkout.base.clone(), target: checkout.target.clone() } }
+pub fn repository_from(checkout: corvi_changes.Checkout) -> corvi_api.CheckoutSpec { corvi_api.CheckoutSpec { path: checkout.path.clone(), base: checkout.base.clone(), target: checkout.target.clone(), merge: if checkout.is_local { "local" } else { "" } } }
 
 fn record_of(draft: Draft, machine: str, id: str, now: str) -> std.json.Value fails { corvi_base.Refusal } {
     let description = draft.description.trim().clone()

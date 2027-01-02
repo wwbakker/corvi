@@ -235,7 +235,7 @@ repository` gives a change its checkouts: `repository list` shows them and the n
 takes; `add <path>` takes `--location new|original`, `--kind worktree|clone` (with `new`; a worktree
 without it), `--branch change|current|existing` (an
 `existing` branch needs `--branch-name <name>`, and a name goes only with `existing`), `--base`,
-`--target` and `--force`, and re-sets a path already listed; `remove <name> [--force]` drops one.
+`--target`, `--merge pull-request|local` ([how its work lands](changes.md#repositories-and-checkouts)) and `--force`, and re-sets a path already listed; `remove <name> [--force]` drops one.
 `--location new` cannot go with `--branch current`, since a new worktree cannot take the branch a source
 checkout has checked out.
 

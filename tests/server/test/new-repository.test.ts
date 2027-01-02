@@ -113,7 +113,7 @@ test("work on a new repository starts from and lands in its first branch, whatev
   // A tag of the same name makes no other name of a branch.
   await git(path, "tag", "aside");
   const asked = await api.get(`/api/repos/branches?path=${encodeURIComponent(path)}&workspace=trunk`);
-  expect(asked.body).toEqual({ branches: ["trunk", "aside"], default: "trunk" });
+  expect(asked.body).toMatchObject({ branches: ["trunk", "aside"], default: "trunk", hasRemote: false });
   // As the window sends it when nothing is picked, and when the branch is picked from the list.
   for (const [id, base] of [
     ["NR-3", undefined],

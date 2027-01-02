@@ -51,6 +51,8 @@ pub struct Checkout {
     /// Where the branch starts, and where it is to land; empty for the usual.
     base: str = ""
     target: str = ""
+    /// The work is merged into a branch of the repository itself, and not by a pull request. Ask `lands_here`, which knows of repositories without a remote.
+    is_local: bool = false
     /// As it was written, with what this Corvi does not know.
     record: std.json.Value = .Null
 }
@@ -61,9 +63,9 @@ pub fn Checkout.name(checkout: Checkout) -> str { last_part(checkout.path) }
 /// Where its work lands, when that is chosen.
 pub fn Checkout.landing(checkout: Checkout) -> str { if checkout.target.is_empty() { checkout.base.clone() } else { checkout.target.clone() } }
 
-/// Whether two say the same thing.
+/// Whether two are the same checkout. Where its work lands can change under it: that is only asked when it does.
 fn Checkout.is_same(one: Checkout, other: Checkout) -> bool {
-    one.path == other.path && one.is_new == other.is_new && one.is_clone == other.is_clone && one.branch == other.branch && one.base == other.base && one.target == other.target
+    one.path == other.path && one.is_new == other.is_new && one.is_clone == other.is_clone && one.branch == other.branch && one.base == other.base
 }
 
 pub fn last_part(path: str) -> str {
@@ -136,7 +138,7 @@ fn Checkout.view(checkout: Checkout) -> corvi_api.CheckoutSpec {
     let (kind, name) = match checkout.branch { .Own => ("change", ""), .Current => ("current", ""), .Existing { name } => ("existing", name.clone()) }
     corvi_api.CheckoutSpec {
         path: checkout.path.clone(), location: if checkout.is_new { "new" } else { "original" }, kind: corvi_base.text_field(checkout.record, "kind") ?? ""
-        branch: corvi_api.CheckoutBranch { kind, name }, base: checkout.base.clone(), target: checkout.target.clone()
+        branch: corvi_api.CheckoutBranch { kind, name }, base: checkout.base.clone(), target: checkout.target.clone(), merge: corvi_base.text_field(checkout.record, "merge") ?? ""
     }
 }
 
@@ -192,6 +194,11 @@ pub fn read_checkout(value: std.json.Value) -> Checkout fails { corvi_base.Refus
         "" | "worktree" => false
         other => fail corvi_base.wrong("no kind of checkout \"$other\"")
     }
+    let is_local = match text_at(value, "merge")? {
+        "local" => true
+        "" | "pull-request" => false
+        other => fail corvi_base.wrong("no way to merge \"$other\"")
+    }
     let plan = corvi_base.field(value, "branch") ?? .Null
     let branch: Branch = match needed_text(plan, "kind")? {
         "change" => .Own
@@ -201,7 +208,7 @@ pub fn read_checkout(value: std.json.Value) -> Checkout fails { corvi_base.Refus
     }
     // Which repository it is is said in answers, and comes back from who sends one on. It is not kept: it follows from the folder.
     let record = corvi_base.without_field(corvi_base.with_field(value, "path", corvi_base.text_value(path)), IDENTITY)
-    Checkout { path, is_new, is_clone: is_new && is_clone, branch, base: text_at(value, "base")?, target: text_at(value, "target")?, record }
+    Checkout { path, is_new, is_clone: is_new && is_clone, branch, base: text_at(value, "base")?, target: text_at(value, "target")?, is_local, record }
 }
 
 /// Several, of which the last with a path counts and those without one do not. What cannot be together is refused.

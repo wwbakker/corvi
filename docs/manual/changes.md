@@ -87,12 +87,17 @@ Which branch it uses:
   name or a corresponding local branch tracking a different remote is reported without changing
   the checkout or its upstream.
 
-Two branch questions per repository, split on purpose:
+Three questions per repository about where its work comes from and goes, split on purpose:
 
 - **Starts from** (`base`) — where a new branch grows out of. Offered for *New branch* only.
 - **Merges into** (`target`) — what a pull request targets, and the ref the dashboard measures
   "merged" against. Offered for every row; another change's branch makes a stacked pull request.
   Unset means the base, and then the repository's default.
+- **Lands by** (`merge`) — a *Pull request*, or a *Local merge* (`"local"`): completing the change merges the work
+  into a branch of the source repository on this computer, without a pull request. Nothing is pushed: that stays yours to do.
+  **Merges into** then offers the repository's own branches, and a new branch starts from the one it goes into, so that it has what was
+  merged there before. A repository without a remote always lands by a local merge. You can change this, and what it merges into, while the work
+  goes on: the checkout stays as it is.
 
 Freshness is checked twice. Existing branches refresh from their selected remote ref or upstream;
 new branches use the chosen base. Corvi fetches the relevant remote before it creates or moves
@@ -379,7 +384,7 @@ what it was told. A project that is gone leaves its changes as they are, and one
 ## The change record
 
 `change.json` holds the change's name, state, and one checkout spec per repository — where its
-checkout lives, which branch it uses, and what that branch starts from and merges into (see
+checkout lives, which branch it uses, what that branch starts from and merges into, and how (see
 [Repositories and checkouts](#repositories-and-checkouts)). It also holds `startedAt`, when the work on it began, `project`, the id of its project when it has
 one, and the format's version. A record
 written by a newer Corvi opens read-only: upgrade Corvi before editing it.
@@ -399,6 +404,11 @@ steps, removes worktrees safely, closes the change's terminal, keeps the agent t
 [Transcripts](#transcripts)), and archives the record and documents.
 Merges run sequentially: if one fails, later merges have not happened. A provider step failure stops
 completion and is visible in the progress record.
+
+A repository that lands by a *Local merge* gets one commit on its branch too. It has the message of the work's only commit, or else the
+change's name with what each commit was about. Where that branch is checked out, its files follow. Uncommitted work there stays, and when it is in
+the way the merge stops before anything changed: commit it or put it aside, and **Try again**. Conflicts are a reason that the change is not ready: merge the branch into the
+change and resolve them there. GitHub is not asked about such a repository.
 
 Current GitHub behavior uses squash merging. Required reviews and requested changes block ordinary
 completion; no review decision does not itself mean a required review is missing. Stack merging

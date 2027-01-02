@@ -352,7 +352,7 @@
     "AttentionReason": { "=": ["done", "input"] },
     "AzureTarget": { "organization": "string", "project": "string" },
     "JiraBoard": { "issues": ["JiraIssue"], "sprints": ["string"], "baseUrl?": "string", "error?": "string" },
-    "BranchList": { "branches": ["string"], "default?": "string" },
+    "BranchList": { "branches": ["string"], "default?": "string", "own": ["string"], "hasRemote": "boolean" },
     "PipelineBranches": { "default?": "string", "branches": ["string"], "error?": "string" },
     "Buildable": {
       "runId": "number",
@@ -461,6 +461,7 @@
       },
       "base?": "string",
       "target?": "string",
+      "merge?": { "=": ["local", "pull-request"] },
       "repository?": "string"
     },
     "CommitRequest": { "message": "string", "files": { "*": ["string"] } },
@@ -476,7 +477,7 @@
       "ready": "boolean",
       "reasons": ["string"],
       "tagged": ["CompletionReason"],
-      "toMerge": [{ "repo": "string", "number": "number" }]
+      "toMerge": [{ "repo": "string", "number?": "number", "into?": "string" }]
     },
     "CompletionProgress": {
       "startedAt": "string",
@@ -1414,7 +1415,7 @@
     "Refusal": { "error": "string", "reason?": "string" },
     "Hurdle": {
       "reasons": ["HurdleReason"],
-      "toMerge?": [{ "repo": "string", "number": "number" }],
+      "toMerge?": [{ "repo": "string", "number?": "number", "into?": "string" }],
       "needsForce?": ["string"]
     },
     "AccessStatus": {
@@ -1490,6 +1491,7 @@
       },
       "base?": "string",
       "target?": "string",
+      "merge?": { "=": ["local", "pull-request"] },
       "name": "string",
       "unsafe?": { "kind": "string", "text": "string" }
     },

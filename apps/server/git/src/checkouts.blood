@@ -253,9 +253,16 @@ pub fn remove_worktree(source: str, folder: str) needs { corvi_base.Commands } f
     if (try must(source, ["worktree", "remove", "--force", folder.clone()])) is .Err(refusal) { fail corvi_base.broken(refusal.message()) }
 }
 
-/// Deletes a branch when all it has is in the default branch. Whether it is still there.
-pub fn delete_landed_branch(source: str, name: str) -> bool needs { corvi_base.Commands } fails { corvi_base.Refusal } {
-    if default_branch(source) is .Some(base) { if has_landed(source, name, base, true) { let _ = run(source, ["branch", "-D", name.clone()]) } }
+/// Deletes a branch when all it has is in the default branch, or in `lands_in`. Whether it is still there.
+pub fn delete_landed_branch(source: str, name: str, lands_in: str = "") -> bool needs { corvi_base.Commands } fails { corvi_base.Refusal } {
+    let usual = default_branch(source) ?? ""
+    // A tag can have the same name as a branch.
+    if has_branch(source, usual)? { usual = "refs/heads/$usual" }
+    for base in [usual, if lands_in.is_empty() { "" } else { "refs/heads/$lands_in" }] {
+        if base.is_empty() || base == "refs/heads/$name" || !has_landed(source, "refs/heads/$name", base, true) { continue }
+        let _ = run(source, ["branch", "-D", name.clone()])
+        break
+    }
     has_branch(source, name)?
 }
 

@@ -117,6 +117,7 @@ fn row(checkout: corvi_changes.Checkout, move item: corvi_api.CardItem) -> corvi
 pub fn card_item(change: corvi_changes.Change, checkout: corvi_changes.Checkout) -> corvi_api.CardItem
     needs { corvi_base.Commands, corvi_calls.Answers, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } {
     if !corvi_changes.has_checkout(change, checkout) { return row(checkout, corvi_api.CardItem { label: "pull request", detail: "no worktree", state: "none" }) }
+    if merged_here(checkout) is .Some(how) { return row(checkout, corvi_api.CardItem { label: "no pull request", detail: how, state: "none" }) }
     let found = match (try known_pull(change, checkout)) {
         .Ok(found) => found
         .Err(refusal) => return row(checkout, corvi_api.CardItem { label: "pull request", detail: refusal.message(), state: "error" })
@@ -228,6 +229,7 @@ pub struct Summary {
 
 pub fn summary(change: corvi_changes.Change, checkout: corvi_changes.Checkout) -> Summary
     needs { corvi_base.Commands, corvi_calls.Answers, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } {
+    if merged_here(checkout).is_some() { return Summary {} }
     let hub = hub_of(change, checkout)
     let summary = Summary {}
     let pull: Option<Pull> = if !corvi_changes.has_checkout(change, checkout) { .None } else if (try known_pull(change, checkout)) is .Ok(found) { found.pull } else { .None }
@@ -246,7 +248,7 @@ pub fn summary(change: corvi_changes.Change, checkout: corvi_changes.Checkout) -
 /// Where the pull request is; none without one.
 pub fn address(change: corvi_changes.Change, checkout: corvi_changes.Checkout) -> Option<str>
     needs { corvi_base.Commands, corvi_calls.Answers, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } {
-    if !corvi_changes.has_checkout(change, checkout) { return .None }
+    if !corvi_changes.has_checkout(change, checkout) || merged_here(checkout).is_some() { return .None }
     let found = (try known_pull(change, checkout)).ok() ?? return .None
     if found.pull is .Some(pull) { .Some(pull.url) } else { .None }
 }
@@ -254,7 +256,7 @@ pub fn address(change: corvi_changes.Change, checkout: corvi_changes.Checkout) -
 /// The pull request that would stay open. One that could not be asked about now is told too: somebody has to look.
 pub fn loose_end(change: corvi_changes.Change, checkout: corvi_changes.Checkout) -> Option<str>
     needs { corvi_base.Commands, corvi_calls.Answers, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } {
-    if !corvi_changes.has_checkout(change, checkout) { return .None }
+    if !corvi_changes.has_checkout(change, checkout) || merged_here(checkout).is_some() { return .None }
     let found = match (try known_pull(change, checkout)) {
         .Ok(found) => found
         .Err(.TooOften { .. } | .Broken { .. } | .Stopping { .. }) => return .Some("the pull request of ${checkout.name()} could not be read, and may still be open")

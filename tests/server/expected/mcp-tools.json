@@ -88,6 +88,14 @@
               "type": "string",
               "description": "create: the ref or the commit that its branch is created from, in each of those repositories (default: the repository's default branch); repository.add: the ref the change's branch is created from"
             },
+            "merge": {
+              "type": "string",
+              "enum": [
+                "pull-request",
+                "local"
+              ],
+              "description": "create: how the work of those repositories lands. pull-request: on GitHub (the default); local: Corvi merges it into a branch of the repository on this computer, as it always does without a remote; repository.add: how the work lands. pull-request: on GitHub (the default); local: completing merges it into the target, a branch of the repository on this computer, and pushes nothing, as it always does without a remote"
+            },
             "profile": {
               "type": "string",
               "minLength": 1,
@@ -1133,6 +1141,14 @@
               "minLength": 1,
               "description": "the ref or the commit that its branch is created from, in each of those repositories (default: the repository's default branch) (create)"
             },
+            "merge": {
+              "type": "string",
+              "enum": [
+                "pull-request",
+                "local"
+              ],
+              "description": "how the work of those repositories lands. pull-request: on GitHub (the default); local: Corvi merges it into a branch of the repository on this computer, as it always does without a remote (create)"
+            },
             "profile": {
               "type": "string",
               "minLength": 1,
@@ -1328,6 +1344,14 @@
             "base": {
               "type": "string",
               "description": "create: the ref or the commit that its branch is created from, in each of those repositories (default: the repository's default branch); repository.add: the ref the change's branch is created from"
+            },
+            "merge": {
+              "type": "string",
+              "enum": [
+                "pull-request",
+                "local"
+              ],
+              "description": "create: how the work of those repositories lands. pull-request: on GitHub (the default); local: Corvi merges it into a branch of the repository on this computer, as it always does without a remote; repository.add: how the work lands. pull-request: on GitHub (the default); local: completing merges it into the target, a branch of the repository on this computer, and pushes nothing, as it always does without a remote"
             },
             "profile": {
               "type": "string",

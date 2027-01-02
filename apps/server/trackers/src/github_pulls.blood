@@ -137,10 +137,18 @@ fn verdict(checkout: corvi_changes.Checkout, home: str, found: Found) -> corvi_c
     not_yet(if found.pull.is_some() { "pull request is closed" } else { "no pull request" })
 }
 
+/// What is said of work that is merged without a pull request; none of other work. When git does not say, what the change says counts.
+fn merged_here(checkout: corvi_changes.Checkout) -> Option<str> needs { corvi_base.Commands } {
+    let into = (corvi_changes.lands_here(checkout) ?? if checkout.is_local { .Some("") } else { .None }) ?? return .None
+    .Some(if into.is_empty() { "merges on this computer" } else { "merges into $into on this computer" })
+}
+
 /// Pushes the branch and makes a pull request of what its commits say.
 fn create_pull(change: corvi_changes.Change, checkout: corvi_changes.Checkout)
     needs { corvi_base.Commands, corvi_calls.Answers, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { corvi_base.Refusal } {
     if !corvi_changes.has_checkout(change, checkout) { fail corvi_base.wrong("no worktree for ${change.branch} in ${checkout.path}") }
+    // Nothing is pushed while git does not say how the work lands.
+    if corvi_changes.lands_here(checkout)? is .Some(_) { fail corvi_base.wrong("${checkout.name()} gets no pull request: completing the change merges it on this computer") }
     let hub = hub_of(change, checkout)
     let home = corvi_changes.home_of(change, checkout)
     let _ = corvi_git.push(hub.folder, branch_name(change, checkout, home)?)?

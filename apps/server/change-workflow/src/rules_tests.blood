@@ -274,7 +274,7 @@ fn facts() -> Vec<(str, str)> { [("id", "CH-1")] }
 
 test "the guide says where the agent is, what to do and how to go on" {
     let flow = after(start(FEATURE), [done(""), done(""), Operation.Done { outcome: "changes-requested", note: "missing tests" }])?
-    let step = step_guide(flow, facts(), [], "")
+    let step = step_guide(flow, facts(), [], "", [])
     for part in [
         "Current step: \"Implement\" (implement, agent step)\nArrived from \"Review\" via changes-requested: missing tests\n", "Ways out:\n  → Review (review)\n"
         "\n\nWhen it is done: `workflow done`, optionally with a note.\nWorkflow instructions (for every step): `workflow show`."
@@ -286,18 +286,21 @@ test "the guide says where the agent is, what to do and how to go on" {
         "`workflow done` and `workflow proceed` answer with the step they lead to"
     ] { assert whole.contains(part) }
     assert !whole.contains("inbox") && !whole.contains("subagent")
-    assert step_guide(start(FEATURE), facts(), [], "").contains("Instructions:\n  Plan CH-1.\n")
+    assert step_guide(start(FEATURE), facts(), [], "", []).contains("Instructions:\n  Plan CH-1.\n")
+    assert !step_guide(start(FEATURE), facts(), [], "", []).contains("pull request")
+    let guide = step_guide(start(FEATURE), facts(), [], "", ["shop into main", "site into trunk"])
+    assert guide.contains("when the change is completed: shop into main, site into trunk.\n") && guide.contains("Do not push it")
 }
 
 test "the guide of a workflow that halts, ended or is off gives no instructions" {
     let halted = after(start(FEATURE), [done(""), done(""), Operation.Done { outcome: "approved", note: "looks good" }])?
-    assert step_guide(halted, facts(), [], "").contains("looks good\n\nHALTED: the workflow stops before this step.") && !step_guide(halted, facts(), [], "").contains("Ways out")
+    assert step_guide(halted, facts(), [], "", []).contains("looks good\n\nHALTED: the workflow stops before this step.") && !step_guide(halted, facts(), [], "", []).contains("Ways out")
     // The note is still what led there.
-    assert step_guide(after(halted, [Operation.Proceed])?, facts(), [], "").contains("looks good")
+    assert step_guide(after(halted, [Operation.Proceed])?, facts(), [], "", []).contains("looks good")
     let ended = after_by(after(halted, [Operation.Proceed])?, "user", [done("approved")])?
-    assert step_guide(ended, facts(), [], "").ends_with("The workflow is finished. Nothing more to do in it.")
+    assert step_guide(ended, facts(), [], "", []).ends_with("The workflow is finished. Nothing more to do in it.")
     let off = after(start(FEATURE), [Operation.Active { is_on: false }])?
-    assert step_guide(off, facts(), [], "").starts_with("THIS WORKFLOW IS OFF") && !step_guide(off, facts(), [], "").contains("Plan CH-1.")
+    assert step_guide(off, facts(), [], "", []).starts_with("THIS WORKFLOW IS OFF") && !step_guide(off, facts(), [], "", []).contains("Plan CH-1.")
     assert overview(off, facts()).starts_with("THIS WORKFLOW IS OFF") && overview(off, facts()).contains("\nOff, at \"Plan\" (plan, running).\n")
 }
 
@@ -306,10 +309,10 @@ fn delegating(field: str) -> corvi_flow.Flow { start("${field}steps:\n  - { id: 
 test "the agent is told whom to ask and to whom to give work" {
     assert overview(delegating("questions: corvi\n"), []).contains("Ask the user through Corvi's inbox (`inbox ask`")
     assert overview(delegating("subagents: corvi\n"), []).ends_with("not to\nyour harness's own.")
-    let own = step_guide(delegating("subagents: harness\n"), [], [], "")
+    let own = step_guide(delegating("subagents: harness\n"), [], [], "", [])
     assert (own.find("give the same task") ?? 9_999) < (own.find("Instructions:") ?? 0)
-    assert step_guide(delegating("subagents: none\n"), [], [], "").contains("do that part\nyourself")
-    for quiet in ["", "subagents: corvi\n"] { assert !step_guide(delegating(quiet), [], [], "").contains("This workflow") }
+    assert step_guide(delegating("subagents: none\n"), [], [], "", []).contains("do that part\nyourself")
+    for quiet in ["", "subagents: corvi\n"] { assert !step_guide(delegating(quiet), [], [], "", []).contains("This workflow") }
 }
 
 test "a terminal is told what the workflow says, also when that is nothing" {
@@ -324,12 +327,12 @@ test "the step says which checkouts are not ready" {
         corvi_scripts.SetupRun { key: "workspace:install", label: "Install", window: "w-1", state: .Running }, corvi_scripts.SetupRun { key: "repository:api:build", label: "Build", window: "w-2", state: .Failed { code: 3 } }
         corvi_scripts.SetupRun { key: "workspace:fetch", label: "Fetch", window: "w-3", state: .Stopped }, corvi_scripts.SetupRun { key: "workspace:copy", label: "Copy", window: "w-4", state: .Done }
     ]
-    let text = step_guide(start(FEATURE), facts(), runs, "")
+    let text = step_guide(start(FEATURE), facts(), runs, "", [])
     assert text.contains("\n\nThe change's new worktrees are still being set up:\n  \"Install\" is running in window w-1\nDo not run")
     assert text.contains("did not succeed:\n  \"Build\" (repository:api:build) failed with exit code 3 (window w-2)\n  \"Fetch\" (workspace:fetch) was stopped\n`corvi terminal screen")
     for advice in ["`corvi script run <key>`", "even if the worktree was set up by hand", "does not wait for the script", "or it fails again,\nset the worktree up yourself", "in the note of each `workflow done`"] { assert text.contains(advice) }
     assert !text.contains("Copy") && !text.contains("w-3")
-    assert !step_guide(start(FEATURE), facts(), [runs[3].clone()], "").contains("worktree")
+    assert !step_guide(start(FEATURE), facts(), [runs[3].clone()], "", []).contains("worktree")
 }
 
 test "an operation of a client is read with every field in its place" {
@@ -379,10 +382,10 @@ test "what Corvi ran goes on by how it ended, and without a way for a failure it
 
 test "the agent is told to leave such a step to Corvi" {
     let begun = run_begun(after(start(WITH_RUNS), [done("")])?, "2")
-    let text = step_guide(begun, facts(), [], "@7")
+    let text = step_guide(begun, facts(), [], "@7", [])
     for part in ["it runs the script all-tests in window @7. Do not do it yourself.", "Ways out:\n  ok → Ship (ship)\n  failed → (waits for the user)\n", "Call `workflow await`"] { assert text.contains(part) }
     let failed = run_ended(begun, false, "it was stopped", "3")?
-    assert step_guide(failed, facts(), [], "").contains("WAITING FOR THE USER: Corvi did this step, and it was stopped\n")
+    assert step_guide(failed, facts(), [], "", []).contains("WAITING FOR THE USER: Corvi did this step, and it was stopped\n")
     assert overview(failed, facts()).contains("Waiting for the user at \"Tests\" (tests): it was stopped.") && overview(failed, facts()).contains("(script step, done by Corvi: all-tests)")
     assert !overview(start(FEATURE), facts()).contains("workflow await")
 }
@@ -396,12 +399,12 @@ test "a step that every step can go to leads back to the step that was left for 
     let blocked = after(flow, [done(""), .Jump { step: "blocked", note: " No access. " }])?
     assert blocked.current == "blocked" && blocked.history[blocked.history.len() - 1].note == "No access."
     std.test.assert_eq("only the user ends it", refused(blocked, "agent", done("")), "user-step: \"Blocked\" is a user step: only the user can finish it")
-    let guide = step_guide(blocked, [], [], "")
+    let guide = step_guide(blocked, [], [], "", [])
     assert guide.contains("Why the workflow came here: No access.") && !guide.contains("From every step")
     let back = after_by(blocked, "user", [.Done { outcome: "", note: "You have it." }])?
     std.test.assert_eq("back", "${back.current} ${back.status}", "implement running")
     assert has_arrived(blocked, back)
-    let told = step_guide(back, [], [], "")
+    let told = step_guide(back, [], [], "", [])
     assert told.contains("Arrived from \"Blocked\": You have it.") && told.contains("From every step you can go to \"Blocked\"") && told.contains("For what you cannot do.") && !told.contains("More.")
     // It was left twice, from the step that it came back to.
     let again = after_by(after(back, [done(""), .Jump { step: "blocked", note: "" }])?, "user", [done("")])?
@@ -471,9 +474,9 @@ test "the guide says that such a step goes back, and where" {
     let flow = start(with_blocked().replace("For what you cannot do.", "For {id}."))
     let whole = overview(flow, facts())
     assert whole.contains("→ back to the step that was left for it") && !whole.contains("finishes the workflow")
-    assert step_guide(flow, facts(), [], "").contains("  For CH-1.")
+    assert step_guide(flow, facts(), [], "", []).contains("  For CH-1.")
     let blocked = after(flow, [Operation.Jump { step: "blocked", note: "" }])?
-    assert step_guide(blocked, facts(), [], "").contains("→ back to Plan (plan)")
+    assert step_guide(blocked, facts(), [], "", []).contains("→ back to Plan (plan)")
 }
 
 test "a script that cannot go back waits for the user, and says why" {

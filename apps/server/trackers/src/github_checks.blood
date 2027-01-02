@@ -296,6 +296,7 @@ fn Watch.told(watch: Watch, state: str, problem: str) -> corvi_api.PullChecks { 
 /// was just pushed, opened or run again has to count.
 pub fn Watch.look(mut watch: Watch, pace: u64) -> Standing needs { corvi_base.Commands, corvi_calls.Answers, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } {
     if !corvi_changes.has_checkout(watch.change, watch.checkout) { return Standing { told: watch.told("none", "no worktree"), is_over: true } }
+    if merged_here(watch.checkout) is .Some(how) { return Standing { told: watch.told("none", how), is_over: true } }
     match (try watch.ask(pace)) {
         .Ok(standing) => {
             watch.failing = 0
