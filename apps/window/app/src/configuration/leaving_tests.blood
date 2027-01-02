@@ -70,7 +70,7 @@ priv fn Desk.called(d: Desk, id: ui.Id) -> str {
 /// Tall enough for all of a page.
 priv fn Desk.tall(msgs: [Msg]) -> Desk {
     let d = Desk.opened(msgs)
-    d.send(.Resize { width: 1280.0, height: 3000.0 })
+    d.sized(1280.0, 3000.0)
     d
 }
 

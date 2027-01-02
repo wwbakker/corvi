@@ -47,6 +47,7 @@ pub fn scenes() -> Vec<Scene> {
         ] }
         Scene { name: "new-idea-repositories", msgs: [.Go(.NewIdea), .Idea(.Repositories(true)), .ToggleRepository("/repositories/example-web"), drawn_menu("body/page/behind/sheet/form/side/fields/inside/repositories/picked-0/asks/0 base/button", ["main", "develop", "release/2.4"])] }
         Scene { name: "new-idea-browser", msgs: [.Go(.NewIdea), .Idea(.Repositories(true)), .Disk(.Press("/repositories/example-web")), .Disk(.Press("/repositories/example-web/packages")), .Disk(.Take("/repositories/example-web/packages/icons"))] }
+        Scene { name: "new-idea-new-repository", msgs: [.Go(.NewIdea), .Idea(.Repositories(true)), .Disk(.AskNew(.None)), .Disk(.NewName("example-mail"))] }
         Scene { name: "new-idea-browser-behind", msgs: [.Go(.NewIdea), .Idea(.Repositories(true)), .Disk(.Press("/repositories/example-web")), .Show(.NewFeedback), .Disk(.Open { destination: .Repository, from: "/repositories/tools", workspace: "default" }), .Disk(.Take("/repositories/tools/release"))] }
         Scene { name: "new-idea-project", msgs: [.Go(.NewIdea), .Show(.IdeaProject)] }
         Scene { name: "new-idea-issue", msgs: [.Go(.NewIdea), .Issue(.Ask { tracker: "jira", is_idea: true })] }

@@ -445,7 +445,7 @@ test "typing goes to a name, and the same letter to the next one with it" {
 
 test "the cursor of a long tree stays in sight" {
     let d = Desk.opened([.Go(.Workspace { at: 0, view: .Files }), .Files(.Unfold(BUILTIN)), .Files(.Unfold("Default workspace/prompts")), .Files(.Unfold("Default workspace/principles")), .Files(.Unfold("Default workspace/skills"))])
-    d.send(.Resize { width: 1280.0, height: 480.0 })
+    d.sized(1280.0, 480.0)
     d.lead_with("h7")
     d.press([.End])
     let b = d.m.browse() ?? 0
@@ -522,4 +522,244 @@ test "pages after each other share no browser, path or late answer, and a page k
         m.update(.Disk(.Repository("/half")))
     }
     assert m.idea.repositories == [corvi_api.CheckoutSpec { path: "/r/web" }]
+}
+
+test "a folder of a workspace on another computer is read there, also one in it" {
+    let asks: Vec<WindowAsk> = []
+    let d = Disk {}
+    d.begin(.Page, "NewIdea", .Repository, "", corvi_core.marked("acme", "main"), mut asks)
+    d.heard("", d.round, 200, "{\"path\":\"/r\",\"entries\":[{\"path\":\"/r/a\",\"name\":\"a\",\"isRepo\":false}]}", mut asks)
+    let _ = d.does(.Press("/r/a"), 0, mut asks)
+    let _ = d.does(.Go("/r/b"), 0, mut asks)
+    assert asks.len() == 3
+    for ask in asks { assert ask is .Send(wish) && wish.request.source() == "acme" }
+}
+
+// --- A new repository
+
+const MADE: str = "{\"path\":\"/repositories/mail\",\"name\":\"mail\",\"isRepo\":true}"
+
+/// The repositories of a change in their dialog, over a server whose answers the test gives.
+priv fn making_in_dialog(name: str) -> Model {
+    let m = Model.opened()
+    m.update(.Go(.Change { at: 2, view: .Dashboard }))
+    m.update(.AskRepositories)
+    m.be_answered()
+    m.sample = .None
+    let _ = m.sent()
+    m.update(.Disk(.AskNew(.None)))
+    m.update(.Disk(.NewName(name.clone())))
+    m.update(.Disk(.Create))
+    m
+}
+
+/// Whether nothing of a node is out of sight.
+priv fn Desk.sees_all(d: Desk, path: str) -> bool { seen_of(d.w, place_of(path)) is .Some(seen) && d.w.rect_of(place_of(path)) is .Some(whole) && seen.h == whole.h }
+
+/// Where a new repository would go.
+priv fn Desk.folder_for_new(d: Desk) -> str { if d.m.disk(.Page).new is .Some(it) { it.folder.clone() } else { "" } }
+
+test "a repository is made and picked with the keyboard alone" {
+    let d = on_repositories()
+    d.m.update(.Disk(.Press("/repositories/tools")))
+    assert d.click("$PICKER/walk/tools/new")
+    d.send(.Commit { text: "mail" })
+    d.press([.Enter])
+    std.test.assert_eq("its rows", d.disk_names(), "0/repositories 1archive 1example-api 1example-web 1example-worker 1tools 2mail 2release")
+    assert d.m.is_picked(.Page, "/repositories/tools/mail") && d.m.idea.repositories.len() == 1
+    assert d.m.disk(.Page).cursor == "/repositories/tools/mail" && d.m.disk(.Page).new is .None
+    // The keyboard goes on in the tree, so Enter takes it out again.
+    d.press([.Enter])
+    assert d.m.idea.repositories.is_empty()
+}
+
+test "a new repository goes in the selected folder, and beside a selected repository unless its menu is asked" {
+    let d = on_repositories()
+    d.m.update(.Disk(.Press("/repositories/example-web")))
+    d.m.update(.Disk(.AskNew(.None)))
+    assert d.folder_for_new() == "/repositories"
+    d.m.update(.Disk(.NewName("mail")))
+    // Another folder that is selected takes it along, with the name.
+    d.m.update(.Disk(.Press("/repositories/archive")))
+    assert d.folder_for_new() == "/repositories/archive" && d.m.disk(.Page).new is .Some(it) && it.name == "mail"
+    d.m.update(.Disk(.AskNew(.None)))
+    assert d.m.disk(.Page).new is .Some(it) && it.name == "mail"
+    d.m.update(.Disk(.DropNew))
+    d.m.update(.Disk(.Menu { path: "/repositories/example-web", from: .Control(place_of(PICKER)) }))
+    d.show()
+    assert d.take("New repository in it…")
+    assert d.folder_for_new() == "/repositories/example-web"
+    // Beside the repository that the tree begins in, it begins higher.
+    d.m.update(.Disk(.DropNew))
+    d.m.update(.Disk(.Go("/repositories/example-web")))
+    d.m.update(.Disk(.AskNew(.None)))
+    d.m.update(.Disk(.NewName("mail")))
+    d.m.update(.Disk(.Create))
+    d.show()
+    assert d.m.disk(.Page).top == "/repositories" && d.m.disk(.Page).cursor == "/repositories/mail" && d.m.is_picked(.Page, "/repositories/mail")
+}
+
+test "a new repository goes beside one that is gone to while its name is asked for" {
+    let d = on_repositories()
+    d.m.update(.Disk(.AskNew(.None)))
+    d.m.update(.Disk(.NewName("mail")))
+    // Nobody saw yet, in the folder around it, that it is one.
+    d.m.update(.Disk(.Path("/repositories/tools/release")))
+    d.m.update(.Disk(.GoTyped))
+    assert d.m.disk(.Page).top == "/repositories/tools/release" && d.folder_for_new() == "/repositories/tools"
+}
+
+test "a name that is taken is kept with the reason, for another try" {
+    let d = on_repositories()
+    for name in ["  ", "tools"] {
+        d.m.update(.Disk(.AskNew(.None)))
+        d.m.update(.Disk(.NewName(name.clone())))
+        d.m.update(.Disk(.Create))
+        d.show()
+        assert d.m.disk(.Page).new is .Some(it) && it.name == name && it.making is .None && it.problem.is_empty() == (name == "  ")
+        assert (d.w.rect_of(place_of("$PICKER/walk/naming/problem")) is .Some(_)) == (name == "tools")
+    }
+    assert d.m.idea.repositories.is_empty()
+    d.m.update(.Disk(.NewName("mail")))
+    d.m.update(.Disk(.Create))
+    assert d.m.is_picked(.Page, "/repositories/mail") && d.m.disk(.Page).new is .None
+}
+
+test "Escape in the name of a new repository leaves the dialog open" {
+    let d = Desk.opened([.Go(.Change { at: 2, view: .Dashboard }), .AskRepositories])
+    assert d.click("dialog/middle/panel/fields/inside/repositories/walk/tools/new")
+    d.send(.Commit { text: "mail" })
+    assert d.m.disk(.Dialog).new is .Some(it) && it.name == "mail"
+    d.press([.Escape])
+    assert d.m.disk(.Dialog).new is .None && d.m.dialog() == .Some(.Repositories)
+}
+
+test "the line for a new repository, and why it was not made, come into sight in a dialog that scrolls" {
+    let d = Desk.opened([.Go(.Archive), .Show(.NewFeedback), .Disk(.Open { destination: .Repository, from: "", workspace: "default" })])
+    let place = d.m.disk_place(.Dialog)
+    assert d.click("$place/tools/new")
+    assert d.sees_all("$place/naming/name") && d.w.focused() == d.m.new_repository_field(.Dialog)
+    d.send(.Commit { text: "tools" })
+    d.press([.Enter])
+    assert d.sees_all("$place/naming/problem")
+}
+
+test "the line for a new repository comes into sight in a small window, where the dialog around it scrolls as well" {
+    for (w, h) in [(1000.0f32, 600.0f32), (760.0, 500.0)] {
+        let d = Desk.opened([.Go(.Archive), .Show(.NewFeedback), .Disk(.Open { destination: .Repository, from: "", workspace: "default" })])
+        d.sized(w, h)
+        d.m.update(.Disk(.AskNew(.None)))
+        d.show()
+        assert d.sees_all("${d.m.disk_place(.Dialog)}/naming/name") && d.w.focused() == d.m.new_repository_field(.Dialog)
+        // After that it stays where you scroll it to.
+        assert d.m.disk(.Dialog).new is .Some(it) && it.tries == 0
+    }
+}
+
+test "a repository that is made is asked for once, in its workspace, and counts only where it was asked" {
+    let m = making_in_dialog(" mail ")
+    std.test.assert_eq("asked", m.sent(), "POST /repos {\"folder\":\"/repositories\",\"name\":\"mail\",\"workspace\":\"${m.disk(.Dialog).workspace}\"}\n")
+    let number = m.disk(.Dialog).asked
+    m.update(.Disk(.Create))
+    m.update(.Disk(.DropNew))
+    m.update(.Disk(.NewName("other")))
+    assert m.sent().is_empty() && m.disk(.Dialog).is_making()
+    // Hidden folders that come meanwhile do not make the answer an old one.
+    m.update(.Disk(.Hidden))
+    let had = m.repositories_in(.Dialog).len()
+    m.granted(.NewRepository { of: .Dialog, number }, 201, MADE)
+    assert m.repositories_in(.Dialog).len() == had + 1 && m.is_picked(.Dialog, "/repositories/mail")
+
+    // The dialog was closed and opened again, and asks for one too.
+    let m = making_in_dialog("mail")
+    let number = m.disk(.Dialog).asked
+    m.update(.CloseDialog)
+    m.update(.AskRepositories)
+    m.granted(.NewRepository { of: .Dialog, number }, 201, MADE)
+    assert !m.is_picked(.Dialog, "/repositories/mail") && !m.is_picked(.Page, "/repositories/mail")
+}
+
+test "a repository whose name begins with a dot is shown, also when the tree has to begin higher for it" {
+    for from in ["/repositories", "/repositories/example-web"] {
+        let d = on_repositories()
+        d.m.update(.Disk(.Go(from.clone())))
+        d.m.update(.Disk(.AskNew(.None)))
+        d.m.update(.Disk(.NewName(".mail")))
+        d.m.update(.Disk(.Create))
+        assert d.m.disk(.Page).is_hidden && d.m.disk(.Page).cursor == "/repositories/.mail"
+        assert row_at(d.m.disk(.Page).rows(), "/repositories/.mail") is .Some(_)
+    }
+}
+
+test "a repository whose row could not be read does not take the cursor later" {
+    let m = making_in_dialog("mail")
+    m.granted(.NewRepository { of: .Dialog, number: m.disk(.Dialog).asked }, 201, MADE)
+    let cursor = m.disk(.Dialog).cursor.clone()
+    m.granted(.Disk { of: .Dialog, path: "/repositories", round: m.disk(.Dialog).round }, 500, "{\"error\":\"No\"}")
+    let found = "{\"path\":\"/repositories\",\"entries\":[$MADE]}"
+    m.granted(.Disk { of: .Dialog, path: "/repositories", round: m.disk(.Dialog).round }, 200, found)
+    assert m.disk(.Dialog).cursor == cursor && m.is_picked(.Dialog, "/repositories/mail")
+}
+
+test "the button for a new repository keeps its words while a path is typed over it" {
+    let d = on_repositories()
+    let words = under("${d.m.disk_place(.Page)}/tools/new/alone")
+    assert d.w.rect_of(words) is .None
+    d.m.update(.Disk(.Path("/nowhere")))
+    d.show()
+    d.show()
+    assert d.w.rect_of(words) is .None
+}
+
+test "a repository is made only where it can be picked at once" {
+    let look = Msg.Disk(.Open { destination: .Repository, from: "", workspace: "default" })
+    let places: Vec<(Vec<Msg>, bool)> = [
+        ([.Go(.NewIdea), .Idea(.Repositories(true))], true), ([.Go(.Change { at: 2, view: .Dashboard }), .AskRepositories], true)
+        ([.Go(.Archive), .Show(.NewFeedback), look.clone()], true), ([.Go(.Feedback), .OpenEntry("halted-row"), look.clone()], true)
+        // A dialog over the page of a project is not about that project.
+        ([.Go(.Project { at: 1, view: .Overview }), .Show(.NewFeedback), look.clone()], true)
+        ([.Go(.Project { at: 1, view: .Overview }), look.clone()], false), ([.Go(.Archive), .Show(.NewProject), look.clone()], false)
+        ([.Go(.Settings { page: LOCATIONS }), .Disk(.Open { destination: .Setting(["archiveRoot"]), from: "", workspace: "" })], false)
+    ]
+    for (msgs, can_make) in places {
+        let d = Desk.opened(msgs)
+        let of = d.m.top_layer()
+        std.test.assert_eq("${d.m.screen} ${d.m.dialog()}", d.w.rect_of(under("${d.m.disk_place(of)}/tools/new")) is .Some(_), can_make)
+    }
+}
+
+test "the keyboard goes from the name of a new repository to the tree, and stays in another text you type in" {
+    for types_on in [false, true] {
+        let d = on_repositories()
+        assert d.click("$PICKER/walk/tools/new")
+        d.m.sample = .None
+        d.send(.Commit { text: "mail" })
+        d.press([.Enter])
+        if types_on { assert d.click("$PICKER/walk/tools/filter/field") }
+        let was = d.w.focused()
+        assert was == if types_on { place_of("$PICKER/walk/tools/filter/field") } else { d.m.new_repository_field(.Page) }
+        d.m.granted(.NewRepository { of: .Page, number: d.m.disk(.Page).asked }, 201, MADE)
+        d.show()
+        assert d.w.focused() == if types_on { was } else { d.m.disk_keys(.Page) }
+    }
+}
+
+test "what you typed in before a dialog has the keyboard after it, also when a repository was made in it" {
+    let pages: Vec<(Vec<Msg>, Msg)> = [([.Go(.Change { at: 2, view: .Plan })], .AskRepositories), ([.Go(.NewIdea)], .Show(.NewFeedback))]
+    for (msgs, opens) in pages {
+        let d = Desk.opened(msgs)
+        d.lead_with(if opens is .AskRepositories { "j" } else { "w" })
+        let typed = d.w.focused()
+        assert !typed.is_none() && d.m.typed.at == typed
+        d.m.update(opens.clone())
+        if opens is .Show(_) { d.m.update(.Disk(.Open { destination: .Repository, from: "", workspace: "default" })) }
+        d.show()
+        assert d.click("${d.m.disk_place(.Dialog)}/tools/new")
+        d.send(.Commit { text: "mail" })
+        d.press([.Enter])
+        assert d.m.is_picked(.Dialog, "/repositories/mail") && d.w.focused() == d.m.disk_keys(.Dialog)
+        d.m.close_dialog()
+        d.show()
+        assert d.w.focused() == typed
+    }
 }

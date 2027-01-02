@@ -184,7 +184,8 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     // A row that was clicked may go away; the tree it is in stays.
     let is_in_files = msg is .Files(.Into | .Unfold(_) | .Pick { .. } | .Focus(.File { .. }))
     let is_at_files = msg is .Go(.Project { view: .Files, .. } | .Workspace { view: .Files, .. })
-    let is_on_disk = msg is .Disk(.Into | .Press(_) | .Twice(_) | .Take(_) | .Go(_) | .Up)
+    let is_on_disk = msg is .Disk(.Into | .Press(_) | .Twice(_) | .Take(_) | .Go(_) | .Up | .DropNew)
+    let asks_new = msg is .Disk(.AskNew(_))
     // A button of the bar gives the keyboard back to its field.
     let finds = msg is .Press(.OpenFind) | .Pointed(.Find) | .Find(.Go { .. } | .Case)
     let is_over_tiles = msg is .Bench(.TileKey { .. })
@@ -201,6 +202,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     let front = m.top_layer()
     let has_browsed = if front is .Page { page_browsed } else { dialog_browsed }
     if is_on_disk || (!is_coming && !has_browsed && m.is_browsing(front)) { cmds.focus(m.disk_keys(front)) }
+    if asks_new && m.disk(front).new is .Some(_) { cmds.focus(m.new_repository_field(front)) }
     if finds && m.finds() { cmds.focus(m.find_field()) }
     if m.hung is .Some(it) && it.menu.key != hung {
         if pad is .Some(id) { m.hung_was = id } else if hung.is_empty() { m.hung_was = m.before_menu() }

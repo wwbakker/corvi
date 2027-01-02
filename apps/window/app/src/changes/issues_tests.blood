@@ -90,8 +90,8 @@ test "a branch that is there is offered from the repository's own, and only one 
     let m = on_idea()
     m.update(.ToggleRepository("/r/web"))
     m.follow()
-    assert m.sent().contains("GET /repos/branches?path=%2Fr%2Fweb \n")
-    m.granted(.Branches { path: "/repos/branches?path=%2Fr%2Fweb" }, 200, "{\"branches\":[\"origin/main\",\"origin/next\"],\"default\":\"origin/main\"}")
+    assert m.sent().contains("GET /repos/branches?path=%2Fr%2Fweb&workspace=default \n")
+    m.granted(.Branches { path: "/repos/branches?path=%2Fr%2Fweb&workspace=default" }, 200, "{\"branches\":[\"origin/main\",\"origin/next\"],\"default\":\"origin/main\"}")
     m.update(.Branching(.Kind { at: 0, kind: "existing" }))
     assert m.idea.repositories[0].branch.name == "origin/main"
     m.update(.Branching(.Name { at: 0, name: "origin/next" }))

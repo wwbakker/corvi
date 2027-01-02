@@ -54,6 +54,10 @@ pub struct Progress {
 @derive(std.Json, Eq, Show)
 pub struct ReposRequest { checkouts: Vec<CheckoutSpec>, @std.Json(omit_empty) force: Option<bool> = .None }
 
+/// A repository to make in a folder. The workspace says whose name its first commit has.
+@derive(std.Json, Eq, Show)
+pub struct NewRepository { folder: str, name: str, @std.Json(omit_empty) workspace: str = "" }
+
 @derive(std.Json, Eq, Show)
 pub struct Force { @std.Json(omit_empty) force: Option<bool> = .None }
 

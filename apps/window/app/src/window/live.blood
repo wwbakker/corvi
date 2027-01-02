@@ -217,8 +217,6 @@ fn Live.look(mut s: Live, mut slot: ui.app.WindowSlot<ui.app.Main, Msg>) -> Need
     }
     if s.m.clip_field_on(mut slot.session.scene, slot.sh.host_handle()) { is_pasted = true }
     let is_fit = s.fit_pads(slot) || is_relaid || is_pasted
-    if s.m.lay_compare() { is_fit = true }
-    if s.m.mark_fields() { is_fit = true }
     let buttons = buttons_now()
     if buttons.w != s.m.habits.buttons.w || buttons.h != s.m.habits.buttons.h {
         s.m.habits.buttons = buttons
@@ -230,9 +228,8 @@ fn Live.look(mut s: Live, mut slot: ui.app.WindowSlot<ui.app.Main, Msg>) -> Need
         is_fit = true
     }
     if s.follow_page(mut slot) { is_fit = true }
-    if s.m.fit_asked(slot.session.scene) { is_fit = true }
     let host = slot.sh.host_handle()
-    if s.m.find_words(slot.session.scene, { text, font => ui.WindowHost.measure_text(host, std.bytes.of_str(text).view_of(), font.effective_pt(), font.face.to_u64(), []) }) { is_fit = true }
+    if s.m.look_around(mut slot.session.scene, { text, font => ui.WindowHost.measure_text(host, std.bytes.of_str(text).view_of(), font.effective_pt(), font.face.to_u64(), []) }) { is_fit = true }
     if s.m.has_bench() {
         if slot.session.scene.rect_of(s.m.bench_area(["graph", "canvas"])) is .Some(rect) {
             s.m.bench.sight = Area { x: rect.x, y: rect.y, w: rect.w, h: rect.h }
@@ -254,14 +251,6 @@ fn Live.look(mut s: Live, mut slot: ui.app.WindowSlot<ui.app.Main, Msg>) -> Need
     let of = slot.session.scene.focused()
     let is_typing = s.m.habits.is_focused && (slot.session.scene.field_route(of) is .Some(_) || s.m.papers.any({ one => one.pad.has_focus && !one.pad.is_read_only }))
     s.m.blink.watch(of, is_typing, s.m.now_ns)
-    if s.m.find_hung(mut slot.session.scene) { is_fit = true }
-    if s.m.find_cursors(mut slot.session.scene) { is_fit = true }
-    if s.m.find_bar(mut slot.session.scene) { is_fit = true }
-    if s.m.find_plain_part(slot.session.scene) { is_fit = true }
-    if s.m.take_path(mut slot.session.scene) { is_fit = true }
-    if s.m.find_caps(slot.session.scene) { is_fit = true }
-    if s.m.find_tip(slot.session.scene) { is_fit = true }
-    if s.m.find_offering(slot.session.scene) { is_fit = true }
     if s.m.fly(slot.session.scene) { is_fit = true }
     let asked = s.m.asks.len()
     if slot.session.scene.rect_of(s.m.pane_area()) is .Some(room) { s.m.fit(room.w, room.h) }

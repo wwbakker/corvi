@@ -2,8 +2,7 @@ namespace corvi_desktop
 
 priv fn Desk.narrow(msgs: [Msg]) -> Desk {
     let d = Desk.opened(msgs)
-    d.m.habits.window = Room { w: 700.0, h: 840.0 }
-    d.send(.Resize { width: 700.0, height: 840.0 })
+    d.sized(700.0, 840.0)
     d
 }
 
@@ -48,7 +47,7 @@ test "a terminal and a view take turns when there is no room for both" {
     assert d.m.split_now() is .TerminalOnly
     // Wide again, a view has the terminal beside it.
     d.m.update(.Go(.Change { at: 2, view: .Plan }))
-    d.m.habits.window = Room { w: 1280.0, h: 840.0 }
+    d.sized(1280.0, 840.0)
     assert d.m.split_of(own.view_of()) is .Both
 }
 
@@ -95,7 +94,7 @@ test "the raven stands beside the buttons that macOS draws, and nothing else mov
 
 test "in a narrow window the raven is under the buttons of macOS, and the title beside them" {
     let d = Desk.opened([])
-    d.m.habits.window = Room { w: 700.0, h: 840.0 }
+    d.sized(700.0, 840.0)
     d.m.habits.buttons = Room { w: 70.0, h: 24.0 }
     d.show()
     if d.w.rect_of(under("body/rail/open")) is .Some(it) { std.test.assert_eq("under them", it.y, 30.0) } else { assert false }
@@ -128,14 +127,8 @@ test "a window that gets another size is drawn again, and one that only gets the
 priv fn Desk.shared(to: Screen, width: f32) -> Desk {
     let d = Desk.opened([.Go(to)])
     if d.m.strip().is_empty() && to is .Project { at, .. } { d.m.terminals.push(Terminal { owner: .Project(at), name: "Shell", agent: false }) }
-    d.resize(width)
+    d.sized(width, 840.0)
     d
-}
-
-/// Lay out in a window of this width.
-priv fn Desk.resize(mut d: Desk, width: f32) {
-    d.m.habits.window = Room { w: width, h: 840.0 }
-    d.send(.Resize { width, height: 840.0 })
 }
 
 priv fn Desk.width_of(d: Desk, part: str) -> f32 { if d.w.rect_of(panes_area().child(part)) is .Some(it) { it.w } else { 0.0 } }
@@ -156,10 +149,10 @@ test "a view is beside the terminal from the width on in which both are of use, 
         let d = Desk.shared(screen, limit)
         std.test.assert_eq("$screen has a terminal", d.m.strip().is_empty(), false)
         std.test.assert_eq("$screen at its limit", (d.width_of("terminal").round(), d.width_of("view").round()), (400.0, least))
-        d.resize(limit - 1.0)
+        d.sized(limit - 1.0, 840.0)
         std.test.assert_eq("$screen under it", d.m.split_now(), Split.ViewOnly)
         std.test.assert_eq("$screen has the page", d.width_of("terminal"), 0.0)
-        d.resize(1920.0)
+        d.sized(1920.0, 840.0)
         std.test.assert_eq("$screen in a large window", d.m.split_now(), Split.Both)
     }
 }
@@ -204,7 +197,7 @@ test "a view that had the page for a while goes by the room again" {
         assert d.click("body/page/work/behind/sheet/panes/view/view-head/size")
         std.test.assert_eq("after a press", d.m.split_now(), split)
     }
-    d.resize(1000.0)
+    d.sized(1000.0, 840.0)
     std.test.assert_eq("in a smaller window", d.m.split_now(), Split.ViewOnly)
 }
 

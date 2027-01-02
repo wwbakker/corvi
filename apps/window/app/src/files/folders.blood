@@ -48,6 +48,22 @@ fn Model.disk_heard(mut m: Model, of: Layer, path: str, round: u64, status: u64,
     m.do_asked(move asks)
 }
 
+/// A repository was made, or not. Once it is, the field for its name is gone, and who typed in that goes on in the tree.
+fn Model.repository_made(mut m: Model, of: Layer, number: u64, status: u64, body: str) {
+    let asks: Vec<WindowAsk> = []
+    let wish = DiskWish.Nothing
+    m.edit_finder(of) { mut it => wish = it.disk.made(number, status, body, mut asks) }
+    m.do_asked(move asks)
+    let .Take(path) = wish else { return }
+    m.pick_repository(of, path)
+    if of == m.top_layer() && (!m.leader.is_typed_in || m.leader.was == m.new_repository_field(of)) { m.typed.next = m.disk_keys(of) }
+}
+
+/// Whether a repository can be made where one is looked for. A project names one by where others clone it from, which a new one does not have.
+fn Model.makes_repositories(m: Model, of: Layer) -> bool {
+    m.is_looking(of) && !(if of is .Dialog { m.dialog() is .Some(.NewProject) } else { m.open_project().is_some() })
+}
+
 fn Model.disk_deed(mut m: Model, move deed: DiskDeed) {
     if deed is .Open { destination: .Setting(_), .. } {
         m.settle()
@@ -102,6 +118,7 @@ priv fn Model.disk_items(m: Model, of: Layer, path: str) -> Vec<HungItem> {
     else if m.disk(of).is_repository(path) { out.push(item(if m.is_picked(of, path) { "Take it out" } else { "Add it" }, .Disk(.Take(path.clone())))) }
     out.push(item(if m.disk(of).open.contains(path) { "Fold it" } else { "Open it" }, .Disk(.Press(path.clone()))))
     if path != m.disk(of).top { out.push(item("Start the tree here", .Disk(.Go(path.clone())))) }
+    if m.makes_repositories(of) { out.push(item("New repository in it…", .Disk(.AskNew(.Some(path.clone()))))) }
     out.push(item("Copy path", .Disk(.CopyPath(path.clone()))))
     out
 }
@@ -144,9 +161,14 @@ priv fn path_entry(m: Model, p: Palette, of: Layer, mut v: ui.View<Msg>) {
     }
 }
 
+/// How wide the browser is when the row of its tools has room for all words, and for the filter.
+priv const ROOM_FOR_WORDS: f32 = 400.0
+
 /// The tree of the disk, with where it begins and what narrows it over it. A repository can also be added by its path.
 fn disk_view(m: Model, p: Palette, of: Layer, height: f32, mut v: ui.View<Msg>) {
     let has_typed = m.disk(of).path_typed() is .Some(_)
+    let is_tight = m.disk(of).width > 0.0 && m.disk(of).width < ROOM_FOR_WORDS
+    let can_ask = !m.disk(of).top.is_empty() && m.disk(of).new is .None
     v.row("at", ui.Box { gap: 6.0, align: .Center }) { mut v =>
         if m.disk(of).up() is .Some(up) { icon_button(mut v, p, "up", .Back, "Up to $up", p.text, false, .Disk(.Up)) }
         path_entry(m, p, of, mut v)
@@ -159,8 +181,13 @@ fn disk_view(m: Model, p: Palette, of: Layer, height: f32, mut v: ui.View<Msg>) 
     v.row("tools", ui.Box { gap: 6.0, align: .Center }) { mut v =>
         icon_button(mut v, p, "fold", .Restore, "Collapse all folders", p.muted, false, .Disk(.FoldAll))
         entry_with(mut v, p, "filter", "Filter the open folders", "Filter", .Fixed(30.0), false, m.disk(of).filter, [(.Down, ui.Mods {}, .Disk(.Into)), (.Enter, ui.Mods {}, .Disk(.Into))]) { move text => Msg.Disk(.Filter(text)) }
-        check(mut v, p, "hidden", "Show hidden directories", m.disk(of).is_hidden, .Disk(.Hidden))
+        check(mut v, p, "hidden", if is_tight { "Hidden" } else { "Show hidden directories" }, m.disk(of).is_hidden, .Disk(.Hidden))
+        if m.makes_repositories(of) {
+            if is_tight { icon_button(mut v, p, "new", .Plus, "New repository…", if can_ask { p.text } else { p.faint }, false, .Disk(.AskNew(.None))) }
+            else { button(mut v, p, "new", "New repository…", if can_ask { .Plain } else { .Off }, .Disk(.AskNew(.None))) }
+        }
     }
+    if m.disk(of).new is .Some(it) { new_repository(p, it, mut v) }
     if !m.disk(of).problem.is_empty() { prose(mut v, "problem", m.disk(of).problem, 13.0, p.error) }
     let rows = m.disk(of).rows()
     let st = v.style(ui.Style { pad: ui.Insets.all(2.0), ..well_style(p) })
@@ -176,6 +203,29 @@ fn disk_view(m: Model, p: Palette, of: Layer, height: f32, mut v: ui.View<Msg>) 
     v.on_input { move e => heard_by_disk(e) }
     v.cursor(.Default)
 }
+
+/// The name of a new repository. It is no dialog: that would take the place of the one that repositories are picked in.
+priv fn new_repository(p: Palette, it: NewRepository, mut v: ui.View<Msg>) {
+    let is_making = it.making is .Some(_)
+    let can_make = !is_making && !it.name.trim().is_empty()
+    v.col("naming", ui.Box { gap: 5.0 }) { mut v =>
+        v.row("where", ui.Box { gap: 5.0, align: .Center }) { mut v =>
+            say(mut v, "text", "New repository in", 12.5, ui.FACE_REGULAR, p.muted)
+            clipped(mut v, "folder", it.folder, 12.5, p.mono, p.text)
+        }
+        v.row("name", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+            // They are the field's: Escape leaves the dialog around it open.
+            let keys: Vec<(ui.KeyIn, ui.Mods, Msg)> = [(.Enter, ui.Mods {}, .Disk(.Create)), (.Escape, ui.Mods {}, .Disk(.DropNew))]
+            entry_with(mut v, p, "entry", "Name of the new repository", "Its name", .Fixed(30.0), false, it.name, move keys) { move text => Msg.Disk(.NewName(text)) }
+            button(mut v, p, "create", if is_making { "Creating…" } else { "Create" }, if can_make { .Primary } else { .Off }, .Disk(.Create))
+            button(mut v, p, "cancel", "Cancel", if is_making { .Off } else { .Plain }, .Disk(.DropNew))
+        }
+        if !it.problem.is_empty() { prose(mut v, "problem", it.problem, 13.0, p.error) }
+    }
+}
+
+/// Where the name of a new repository is typed.
+fn Model.new_repository_field(m: Model, of: Layer) -> ui.Id { under("${m.disk_place(of)}/naming/name/entry/field") }
 
 priv fn heard_by_disk(e: ui.InputEvent) -> ui.Reply<Msg> { heard_by_tree(e, false, false, { key, mods => Msg.Disk(.Key { key, mods }) }, { text => Msg.Disk(.Typed(text.clone())) }) }
 

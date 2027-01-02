@@ -90,7 +90,7 @@ priv fn Model.find_parts(m: Model, scene: ui.Scene<Msg>) -> Vec<FoundPart> {
 }
 
 /// The part of a node that is in sight, through everything that scrolls it.
-priv fn seen_of(scene: ui.Scene<Msg>, id: ui.Id) -> Option<Area> {
+fn seen_of(scene: ui.Scene<Msg>, id: ui.Id) -> Option<Area> {
     let r = scene.rect_of(id)?
     let area = Area { x: r.x, y: r.y, w: r.w, h: r.h }
     let at = scene.slab.v.decl.parent[scene.slab.v.decl.find(id)?.to_u64()]
@@ -107,7 +107,7 @@ priv fn seen_of(scene: ui.Scene<Msg>, id: ui.Id) -> Option<Area> {
 }
 
 /// How far what scrolls a node has to go to have it in sight.
-priv fn way_to(scene: ui.Scene<Msg>, id: ui.Id) -> Option<(ui.Id, f32)> {
+fn way_to(scene: ui.Scene<Msg>, id: ui.Id) -> Option<(ui.Id, f32)> {
     let own = scene.rect_of(id)?
     let at = scene.slab.v.decl.parent[scene.slab.v.decl.find(id)?.to_u64()]
     while at != ui.NO_NODE {
@@ -117,8 +117,9 @@ priv fn way_to(scene: ui.Scene<Msg>, id: ui.Id) -> Option<(ui.Id, f32)> {
             let sight = scene.rect_of(list)?
             // With some of what is around it.
             let (above, below) = (own.y - CAP - sight.y, own.y + own.h + CAP - sight.y - sight.h)
-            if above < 0.0 { return .Some((list, above)) }
-            if below > 0.0 { return .Some((list, below.min(above))) }
+            // Less than this is only rounding, and what is around it may still have to go.
+            if above < -0.5 { return .Some((list, above)) }
+            if below.min(above) > 0.5 { return .Some((list, below.min(above))) }
         }
         at = scene.slab.v.decl.parent[ix]
     }
@@ -137,14 +138,14 @@ fn Model.find_caps(mut m: Model, scene: ui.Scene<Msg>) -> bool {
         m.leader.is_typed_in = is_typed_in(scene, m.leader.was)
         m.typed.is_taken = !m.leader.was.is_none() && !m.leader.is_typed_in && !scene.focus_visible()
         m.leader.found = []
-        if m.leader.boxes.is_empty() { return m.typed.is_due }
+        if m.leader.boxes.is_empty() { return m.typed.is_waiting() }
         m.leader.boxes = []
         return true
     }
     // The loop also comes by before what a key did is drawn.
     if scene.rect_of(ui.key("window").child("leader").child(drawn_mark(m.leader.turn))) is .None { return false }
-    if std.mem.take(mut m.typed.is_due) && !m.typed.at.is_none() {
-        m.leader.was = m.typed.at
+    if m.typed.take() is .Some(id) {
+        m.leader.was = id
         m.leader.is_typed_in = true
     }
     let is_there = m.leader.is_typed_in && scene.rect_of(m.leader.was) is .Some(_)
@@ -171,4 +172,14 @@ fn Model.find_caps(mut m: Model, scene: ui.Scene<Msg>) -> bool {
 }
 
 /// Whether something waited for the controls to be looked up.
-fn Model.is_look_due(m: Model) -> bool { if m.leader.is_on { m.leader.is_found && (m.leader.goes_back || !m.leader.held.is_empty()) } else { m.typed.is_due } }
+fn Model.is_look_due(m: Model) -> bool { if m.leader.is_on { m.leader.is_found && (m.leader.goes_back || !m.leader.held.is_empty()) } else { m.typed.is_waiting() } }
+
+/// Look up what only a drawing can tell: how things lie, where controls are, and what has the keyboard. The window's loop does this at every
+/// turn, also before a change is drawn, and its tests do the same. `measure` says how wide a text is. True when it has to be drawn again.
+fn Model.look_around(mut m: Model, mut scene: ui.Scene<Msg>, measure: |str, ui.Font| -> f32) -> bool {
+    let found: Vec<bool> = [
+        m.lay_compare(), m.mark_fields(), m.fit_asked(scene), m.find_words(scene, measure), m.find_hung(mut scene), m.find_cursors(mut scene)
+        m.find_bar(mut scene), m.find_plain_part(scene), m.take_path(mut scene), m.find_caps(scene), m.find_tip(scene), m.find_offering(scene)
+    ]
+    found.any({ it => it })
+}

@@ -204,9 +204,9 @@ test "what an icon says goes with it when it moves or is renamed, and away when 
     d.m.now_ns += TIP_NS
     d.show()
     let .Some(was) = d.w.rect_of(place_of("tip/box")) else { assert false; return }
-    d.send(.Resize { width: 1280.0, height: 836.0 })
+    d.sized(1280.0, 836.0)
     if d.w.rect_of(place_of("tip/box")) is .Some(now) { std.test.assert_eq("higher", now.y, was.y - 4.0) } else { assert false }
-    d.send(.Resize { width: 1280.0, height: 600.0 })
+    d.sized(1280.0, 600.0)
     assert d.w.rect_of(place_of("tip/box")) is .None && d.m.next_tip() is .None
 }
 

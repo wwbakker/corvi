@@ -140,8 +140,7 @@ test "scripts and prompts that arrive while the menu is open come under their ow
 test "the keys go along with their item when others come above it, also out of sight, and never to another one" {
     for is_led in [false, true] {
         let d = Desk.opened([.Go(.Change { at: 2, view: .Plan })])
-        d.m.habits.window = Room { w: 1280.0, h: 500.0 }
-        d.send(.Resize { width: 1280.0, height: 500.0 })
+        d.sized(1280.0, 500.0)
         d.m.update(.Toggle(.Actions))
         d.m.shelf.scripts = []
         d.show()
@@ -191,8 +190,7 @@ test "a menu in a picture of a small window hangs from its control there" {
         m.update(.Toggle(.Step))
         m.draw_ahead()
         let d = Desk.opened([.Go(.Change { at: 0, view: .Dashboard })])
-        d.m.habits.window = Room { w, h: 500.0 }
-        d.send(.Resize { width: w, height: 500.0 })
+        d.sized(w, 500.0)
         let (.Some(it), .Some(control)) = (m.hung, d.w.rect_of(place_of("body/page/head/header/${choice_key(.Step)}"))) else { assert false; return }
         let .Some(place) = it.place else { assert false; return }
         std.test.assert_eq("at $w", (place.x - control.x).abs() < 4.0 || (place.right() - control.x - control.w).abs() < 4.0, true)
