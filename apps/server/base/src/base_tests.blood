@@ -338,9 +338,9 @@ test "a batch file and the sh of Git run on Windows" {
         defer Runner.release(move runner)
         provide { Running(runner) } {
             std.test.assert_eq("sh", Commands.run(order(["sh", "-c", "echo $$0; exit 2", "a b"])), Ran { code: 2, out: "a b\n", err: "" })
-            let ran = Commands.run(order(["say", "/compact", "two words", "%PATH%", "a&b", "é"]))
+            let ran = Commands.run(order(["say", "two words", "%PATH%", "a&b", "é"]))
             std.test.assert_eq("its code", (ran.code, ran.err), (3, ""))
-            assert !ran.out.contains("wrong") && ran.out.contains("two words|%PATH%|a&b|")
+            std.test.assert_eq("its words", ran.out, "two words|%PATH%|a&b|é|")
         }
     }
 }

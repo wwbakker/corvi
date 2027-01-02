@@ -2,7 +2,7 @@
  * libcurl for Windows, which has none to build with. macOS and Linux have it from the system, which also keeps it up to date;
  * this one is Corvi's own to bump, when curl has a release that mends something (`docs/manual/install.md`).
  *
- * It is built with Clang alone, as curl's `config-win32.h` is made for, and with the TLS and the certificates of Windows itself.
+ * It is built with Clang alone, from the settings below, and with the TLS and the certificates of Windows itself.
  */
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -23,9 +23,62 @@ const PLACE = fileURLToPath(new URL("../tls/curl", import.meta.url));
 
 /** Only HTTPS, over SChannel. */
 const FLAGS = [
-  ...["-O2", "-w", "-D_WIN32_WINNT=0x0A00", "-DBUILDING_LIBCURL", "-DCURL_STATICLIB"],
+  ...["-O2", "-w", "-D_WIN32_WINNT=0x0A00", "-DBUILDING_LIBCURL", "-DCURL_STATICLIB", "-DHAVE_CONFIG_H"],
   ...["-DHTTP_ONLY", "-DUSE_SCHANNEL", "-DUSE_WINDOWS_SSPI"],
 ];
+
+/** What CMake would find out of Windows and Clang, as curl says it in `CMake/win32-cache.cmake`. */
+const CONFIG = `
+#define CURL_OS "x86_64-pc-win32"
+#define HAVE_ATOMIC 1
+#define HAVE_BOOL_T 1
+#define HAVE_CLOSESOCKET 1
+#define HAVE_FCNTL_H 1
+#define HAVE_FREEADDRINFO 1
+#define HAVE_GETADDRINFO 1
+#define HAVE_GETADDRINFO_THREADSAFE 1
+#define HAVE_GETHOSTNAME 1
+#define HAVE_GETPEERNAME 1
+#define HAVE_GETSOCKNAME 1
+#define HAVE_IOCTLSOCKET 1
+#define HAVE_IOCTLSOCKET_FIONBIO 1
+#define HAVE_IO_H 1
+#define HAVE_LOCALE_H 1
+#define HAVE_RECV 1
+#define HAVE_SEND 1
+#define HAVE_SETLOCALE 1
+#define HAVE_SIGNAL 1
+#define HAVE_SOCKADDR_IN6_SIN6_SCOPE_ID 1
+#define HAVE_SOCKET 1
+#define HAVE_STDATOMIC_H 1
+#define HAVE_STDBOOL_H 1
+#define HAVE_STDDEF_H 1
+#define HAVE_STDINT_H 1
+#define HAVE_STRUCT_SOCKADDR_STORAGE 1
+#define HAVE_STRUCT_TIMEVAL 1
+#define HAVE_SYS_TYPES_H 1
+#define HAVE_SYS_UTIME_H 1
+#define HAVE_UTIME 1
+#define RECV_TYPE_ARG1 SOCKET
+#define RECV_TYPE_ARG2 char *
+#define RECV_TYPE_ARG3 int
+#define RECV_TYPE_ARG4 int
+#define RECV_TYPE_RETV int
+#define SEND_TYPE_ARG1 SOCKET
+#define SEND_TYPE_ARG2 char *
+#define SEND_TYPE_ARG3 int
+#define SEND_TYPE_ARG4 int
+#define SEND_TYPE_RETV int
+#define SIZEOF_CURL_OFF_T 8
+#define SIZEOF_INT 4
+#define SIZEOF_LONG 4
+#define SIZEOF_OFF_T 4
+#define SIZEOF_SIZE_T 8
+#define SIZEOF_TIME_T 8
+#define USE_IPV6 1
+#define USE_RESOLV_THREADED 1
+#define ssize_t __int64
+`;
 
 const run = (command: string, args: readonly string[], cwd: string): Promise<void> =>
   new Promise((resolve, reject) => {
@@ -58,6 +111,7 @@ const buildIn = async (folder: string): Promise<void> => {
   const tar = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe");
   await run(tar, ["-xzf", archive], folder);
   const source = join(folder, `curl-${VERSION}`);
+  await writeFile(join(source, "lib", "curl_config.h"), CONFIG);
   const objects = join(folder, "objects");
   await mkdir(objects);
   await mkdir(join(folder, "lib"));
@@ -72,7 +126,9 @@ const buildIn = async (folder: string): Promise<void> => {
       await run("clang", [...FLAGS, "-Iinclude", "-Ilib", ...to], source);
     }
   };
-  await Promise.all(Array.from({ length: availableParallelism() }, compile));
+  // All of them have to be over before the folder can go.
+  const ends = await Promise.allSettled(Array.from({ length: availableParallelism() }, compile));
+  for (const end of ends) if (end.status === "rejected") throw end.reason;
   await writeFile(
     join(objects, "all"),
     files.map((file) => `"${file.replaceAll(/[\\/]/g, "-")}.obj"`).join("\n"),
@@ -86,7 +142,7 @@ const buildIn = async (folder: string): Promise<void> => {
 export const prepareLibcurl = async (): Promise<void> => {
   if (process.platform !== "win32") return;
   const key = createHash("sha256")
-    .update(`${SHA256} ${FLAGS.join(" ")}`)
+    .update(`${SHA256} ${FLAGS.join(" ")} ${CONFIG}`)
     .digest("hex")
     .slice(0, 12);
   const name = `${VERSION}-${key}`;
