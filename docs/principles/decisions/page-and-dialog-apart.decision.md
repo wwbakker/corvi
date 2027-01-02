@@ -21,8 +21,8 @@ open, and each puts a whole new `OpenDialog` in place, so nobody has to empty an
 Two texts are an exception, since what you wrote stays when their dialog closes: a new entry of feedback, which is kept with the page's state
 in `Triage`, and the title of a new project, which is `Field.ProjectTitle`.
 
-Give a new dialog its state in `OpenDialog`, as a structure that does not know `Model`, like `ScheduleForm` or `ProjectForm`. A few small ones
-still have one text in `Model`, which is emptied or written when they open: `FileQuery`, `ShelfName`, `OtherSearch` and `FlowId`.
+Give a new dialog its state in `OpenDialog`, as a structure that does not know `Model`, like `ScheduleForm` or `ProjectForm`. What is
+only one text is a field of `OpenDialog` itself.
 
 The form of a new idea is a page, which you can leave and come back to, so its `IdeaForm` is in `Model`. It goes the same way: an idea that is
 made or discarded gets a whole new one in its place, with a `turn` of its own.

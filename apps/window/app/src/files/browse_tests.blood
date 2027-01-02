@@ -149,7 +149,7 @@ test "files that could not be read are told, and those that were stay" {
     d.m.granted(.Listing { tree: "change a", dir: "web" }, 200, "{\"entries\":[]}")
     assert d.m.cabinet.browses[0].list_problem(0).is_empty()
     d.m.update(.Files(.GoTo))
-    d.m.granted(.AllFiles { of: d.m.cabinet.browses[0].mounts[1].root.clone() }, 400, "{\"error\":\"No change.\"}")
+    d.m.granted(.AllFiles { of: d.m.cabinet.browses[0].mounts[1].root.clone(), turn: d.m.over.turn }, 400, "{\"error\":\"No change.\"}")
     d.show()
     assert d.texts().contains("The change: its files could not be read: No change.") && !d.texts().contains("Reading…")
 }
@@ -184,11 +184,11 @@ test "a file is looked for in a list that git did not make, which says so" {
     d.m = on_files()
     d.m.update(.Files(.GoTo))
     let of = d.m.cabinet.browses[0].mounts[0].root.clone()
-    d.m.granted(.AllFiles { of: of.clone() }, 200, "{\"files\":[\"out/key.txt\"],\"truncated\":false,\"problem\":\"git was killed\"}")
+    d.m.granted(.AllFiles { of: of.clone(), turn: d.m.over.turn }, 200, "{\"files\":[\"out/key.txt\"],\"truncated\":false,\"problem\":\"git was killed\"}")
     d.show()
     let said = about_place("web", "git was killed")
     assert d.texts().contains(said) && d.m.found_files() == ["web/out/key.txt"]
-    d.m.granted(.AllFiles { of }, 200, "{\"files\":[\"a.ts\"],\"truncated\":false}")
+    d.m.granted(.AllFiles { of, turn: d.m.over.turn }, 200, "{\"files\":[\"a.ts\"],\"truncated\":false}")
     d.show()
     assert !d.texts().contains(said)
 }
@@ -206,9 +206,9 @@ test "a file is found by a few letters over the whole change" {
     let _ = m.sent()
     m.update(.Files(.GoTo))
     assert m.sent() == "GET /files/all?root=checkout&change=a&repo=%2Fr%2Fweb \nGET /files/all?root=change&change=a \n"
-    m.granted(.AllFiles { of: m.cabinet.browses[0].mounts[0].root.clone() }, 200, "{\"files\":[\"src/server.ts\",\"src/client.ts\"],\"truncated\":false}")
-    m.granted(.AllFiles { of: m.cabinet.browses[0].mounts[1].root.clone() }, 200, "{\"files\":[\"PLAN.md\"],\"truncated\":false}")
-    m.update(.Type { field: .FileQuery, text: "sts" })
+    m.granted(.AllFiles { of: m.cabinet.browses[0].mounts[0].root.clone(), turn: m.over.turn }, 200, "{\"files\":[\"src/server.ts\",\"src/client.ts\"],\"truncated\":false}")
+    m.granted(.AllFiles { of: m.cabinet.browses[0].mounts[1].root.clone(), turn: m.over.turn }, 200, "{\"files\":[\"PLAN.md\"],\"truncated\":false}")
+    m.update(.Files(.QueryTyped("sts")))
     m.update(.Files(.OpenFound(.None)))
     assert m.dialog() is .None && m.cabinet.browses[0].focus == .File { path: "web/src/server.ts" }
 }
@@ -254,6 +254,18 @@ test "the patches of a whole repository are one text, staged first" {
     let name = m.cabinet.browses[0].shown()
     assert m.words(name) == "@@ 0 @@\n+a\n@@ 1 @@\n+a\n@@ 2 @@\n+a"
     assert m.paper(name) is .Some(at) && m.papers[at].pad.is_read_only && m.papers[at].pad.tones(1)[0].tone == .Addition
+}
+
+test "a shelf gets the name that is typed, and the next one begins without it" {
+    let m = on_files()
+    let _ = m.sent()
+    m.update(.Files(.AskShelve("web")))
+    m.update(.Files(.ShelfTyped(" later ")))
+    m.update(.Files(.ShelveAway))
+    std.test.assert_eq("what is sent", m.sent(), "POST /ext/review/changes/a/shelves {\"repository\":\"web\",\"name\":\"later\"}\n")
+    m.update(.CloseDialog)
+    m.update(.Files(.AskShelve("web")))
+    assert m.over.shelf_name.is_empty()
 }
 
 test "a shelf that is too large is asked about once more, and one is applied" {

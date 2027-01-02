@@ -364,6 +364,44 @@ test "a click on a tab brings its terminal to the front, and a drag does not" {
     assert d.m.wishes.len() == 1 && d.m.wishes[0].request.body == "{\"action\":\"move\",\"from\":1,\"to\":0}"
 }
 
+/// Press and let go of the right button. `ui.Input` has no button, so this is the loop of `ui.Scene.input_with` with one.
+priv fn Desk.right_click_at(mut d: Desk, x: f32, y: f32) {
+    d.send(.Move { x, y })
+    for ev in [ui.Input.Down { x, y }, .Up { x, y }] {
+        let (driver, pump) = ui.engine.InputDriver.begin_input_with_meta(mut d.w, ev, 0u64, ui.engine.InputMeta { button: .Right })
+        loop {
+            match move pump {
+                .Done => break
+                .Draw => {
+                    draw(d.m, mut d.w.draft)
+                    pump = driver.after_draw(mut d.w)
+                }
+                .On { msg } => {
+                    let cmds = ui.dispatch_prepare(mut d.w)
+                    let more = answer(mut d.m, move msg, move cmds)
+                    ui.dispatch_enqueue(mut d.w, move more)
+                    pump = driver.after_on(mut d.w)
+                }
+            }
+        }
+        d.show()
+    }
+}
+
+test "the right button on a terminal's tab opens its menu, and does not select it" {
+    let d = Desk.opened([.Go(.Change { at: 2, view: .Plan })])
+    let own = d.m.terminals_of(.Change(2))
+    let was = d.m.terminal
+    for i in 0..own.len() {
+        let .Some(at) = d.w.rect_of(place_of("body/page/head/terminals").index(own[i])) else { assert false; return }
+        d.right_click_at(at.x + 40.0, at.y + 12.0)
+        assert d.m.hung is .Some(it) && it.menu.key == tab_menu(own[i], i, own.len(), .Pointer { x: 0.0, y: 0.0 }).key
+        d.m.update(.CloseMenu)
+        d.show()
+    }
+    assert own.len() == 2 && d.m.terminal == was
+}
+
 /// Type into the field that has the focus, a letter at a time. Shown: the window draws after each.
 priv fn Desk.type_in(mut d: Desk, text: str, is_shown: bool) {
     for b in std.bytes.of_str(text) {

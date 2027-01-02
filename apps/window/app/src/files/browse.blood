@@ -37,6 +37,7 @@ pub enum FileDeed {
     AskDelete(str)
     Delete
     GoTo
+    QueryTyped(str)
     /// Up or down in what was found, and open what is picked, or this one.
     Next(i64)
     OpenFound(Option<str>)
@@ -45,6 +46,7 @@ pub enum FileDeed {
     Commit
     Push
     AskShelve(str)
+    ShelfTyped(str)
     ShelveAway
     /// Put a shelf's work back; ask to delete it; delete it.
     Unshelve(str)
@@ -65,9 +67,6 @@ pub struct Cabinet {
     picked: Vec<str> = []
     anchor: str = ""
     typing: Typing = Typing {}
-    /// Every file of the places in the tree on screen, for "Go to file".
-    all: Vec<(corvi_api.FileRoot, corvi_api.FileList)> = []
-    found: u64 = 0
 }
 
 /// A picture that is on screen, or on its way to it; those of feedback also have a small one.
@@ -221,11 +220,7 @@ fn Model.filed(mut m: Model, then: Then, status: u64, body: str) {
             if content.tag == "Image" { m.have_picture(name, content.base64) }
             m.cabinet.others.insert(name.clone(), corvi_api.FileContent { base64: "", ..move content })
         }
-        .AllFiles { of } => if status != 0 {
-            m.cabinet.all.retain({ one => one.0 != of })
-            let list = if (try std.json.decode<corvi_api.FileList>(body)) is .Ok(it) { it } else { corvi_api.FileList { files: [], truncated: false, problem: unread_because(status, body) } }
-            m.cabinet.all.push((of.clone(), move list))
-        }
+        .AllFiles { of, turn } => if status != 0 && turn == m.over.turn { m.over.search.take(of, status, body) }
         .Placed { from, kind, turn } => m.placed(from, kind, turn, status, body)
         .Assessed { path } => {
             let Some(b) = m.browse() else { return }
@@ -245,7 +240,7 @@ fn Model.filed(mut m: Model, then: Then, status: u64, body: str) {
     }
 }
 
-priv fn unread_because(status: u64, body: str) -> str { "its files could not be read: ${corvi_core.refusal_of(status, body)}" }
+fn unread_because(status: u64, body: str) -> str { "its files could not be read: ${corvi_core.refusal_of(status, body)}" }
 
 /// What is open could not be read: say so, and show nothing of it.
 priv fn Model.close_file(mut m: Model, name: str, why: str) {
@@ -327,23 +322,20 @@ fn Model.file_deed(mut m: Model, move deed: FileDeed) {
         }
         .Delete => m.delete_next(b)
         .GoTo => {
-            m.write(.FileQuery, "")
-            m.cabinet.found = 0
-            m.cabinet.all = []
             m.ask_about_files(.GoToFile)
             for i in 0..m.cabinet.browses[b].mounts.len() {
                 if m.cabinet.browses[b].mounts[i].is_aside { continue }
-                m.wishes.push(Wish { request: corvi_core.Request.read("/files/all?${corvi_core.root_query(m.cabinet.browses[b].mounts[i].root)}"), then: .AllFiles { of: m.cabinet.browses[b].mounts[i].root.clone() } })
+                m.wishes.push(Wish { request: corvi_core.Request.read("/files/all?${corvi_core.root_query(m.cabinet.browses[b].mounts[i].root)}"), then: .AllFiles { of: m.cabinet.browses[b].mounts[i].root.clone(), turn: m.over.turn } })
             }
         }
+        .QueryTyped(text) => m.over.search.type_in(move text)
         .Next(by) => {
             let n = m.found_files().len()
-            if n == 0 { return }
-            m.cabinet.found = ((m.cabinet.found.to_i64() + by + n.to_i64()) % n.to_i64()).to_u64()
+            m.over.search.step(by, n)
         }
         .OpenFound(path) => {
             let found = m.found_files()
-            let to = path ?? if m.cabinet.found < found.len() { found[m.cabinet.found].clone() } else { return }
+            let to = path ?? if m.over.search.at < found.len() { found[m.over.search.at].clone() } else { return }
             m.settle()
             m.cabinet.browses[b].is_tree = true
             m.focus_on(b, .File { path: to })
@@ -355,9 +347,9 @@ fn Model.file_deed(mut m: Model, move deed: FileDeed) {
         }
         .AskShelve(name) => {
             m.cabinet.git.begin_shelf(name)
-            m.write(.ShelfName, "")
             m.ask_about_files(.Shelve)
         }
+        .ShelfTyped(text) => m.over.shelf_name = move text
         .Tick(key) => m.cabinet.git.tick(key)
         .ArmShelf(id) => m.cabinet.git.armed = move id
         it => m.git_deed(b, it)
@@ -370,7 +362,7 @@ priv fn Model.git_deed(mut m: Model, b: u64, deed: FileDeed) {
     match deed {
         .Commit => m.cabinet.git.commit(m.cabinet.browses[b], m.words("commit").trim(), mut asks)
         .Push => m.cabinet.git.push_commits(m.cabinet.browses[b], mut asks)
-        .ShelveAway => m.cabinet.git.shelve_away(m.cabinet.browses[b], m.text(.ShelfName).trim(), mut asks)
+        .ShelveAway => m.cabinet.git.shelve_away(m.cabinet.browses[b], m.over.shelf_name.trim(), mut asks)
         .Unshelve(id) => m.cabinet.git.unshelve(m.cabinet.browses[b], id, mut asks)
         .DropShelf(id) => m.cabinet.git.drop_shelf(m.cabinet.browses[b], id, mut asks)
         _ => {}
@@ -597,11 +589,6 @@ priv fn Model.placed_one(mut m: Model, from: str, kind: Placing, turn: Option<u6
 /// What was found for what is typed, as paths of the tree.
 fn Model.found_files(m: Model) -> Vec<str> {
     let Some(b) = m.browse() else { return [] }
-    let paths: Vec<str> = []
-    for (of, list) in m.cabinet.all {
-        let .Some(mount) = m.cabinet.browses[b].mount_of(of) else { continue }
-        for file in list.files { paths.push(joined(m.cabinet.browses[b].mounts[mount].name, file)) }
-    }
-    corvi_core.rank_paths(m.text(.FileQuery), paths, 12)
+    m.over.search.found(m.cabinet.browses[b])
 }
 

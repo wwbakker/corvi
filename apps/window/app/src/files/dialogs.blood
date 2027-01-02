@@ -64,10 +64,10 @@ fn delete_file_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
 
 fn go_to_file_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
     title(mut v, p, "Go to file")
-    v.col("name", ui.Box {}) { mut v => entry(m, mut v, p, .FileQuery, "entry", "Part of its name", "a few letters of its name, in their order", .Fixed(34.0)) }
+    v.col("name", ui.Box {}) { mut v => entry_of(mut v, p, "entry", "Part of its name", "a few letters of its name, in their order", .Fixed(34.0), false, m.over.search.text) { move text => Msg.Files(.QueryTyped(text)) } }
     if m.browse() is .Some(b) {
-        for i in 0..m.cabinet.all.len() {
-            let (of, list) = m.cabinet.all[i].clone()
+        for i in 0..m.over.search.all.len() {
+            let (of, list) = m.over.search.all[i].clone()
             if list.problem.is_empty() { continue }
             let .Some(mount) = m.cabinet.browses[b].mount_of(of) else { continue }
             v.row_at("list-problem", i, ui.Box {}) { mut v => prose(mut v, "text", about_place(m.cabinet.browses[b].mounts[mount].name, list.problem), 11.5, p.warn) }
@@ -75,9 +75,9 @@ fn go_to_file_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
     }
     let found = m.found_files()
     v.col("found", ui.Box { min_h: 300.0, gap: 1.0 }) { mut v =>
-        if found.len() == 0 { say(mut v, "none", if m.cabinet.all.len() == 0 { "Reading…" } else { "No file has that in its name." }, 12.5, ui.FACE_REGULAR, p.muted) }
+        if found.len() == 0 { say(mut v, "none", if m.over.search.all.len() == 0 { "Reading…" } else { "No file has that in its name." }, 12.5, ui.FACE_REGULAR, p.muted) }
         for i in 0..found.len() {
-            let is_on = i == m.cabinet.found
+            let is_on = i == m.over.search.at
             let st = v.style(ui.Style { bg: .Some(if is_on { p.selection } else { ui.Color.clear() }), hover_bg: .Some(p.hover), radius: 5.0, pad: ui.Insets.xy(8.0, 0.0) })
             v.row_ix(i, ui.Box { h: .Fixed(25.0), gap: 8.0, align: .Center, style: st }) { mut v =>
                 v.on_click(.Files(.OpenFound(.Some(found[i].clone()))))
@@ -132,7 +132,7 @@ fn shelve_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
     title(mut v, p, "Shelve ${m.cabinet.git.shelving}")
     prose(mut v, "help", "Its uncommitted work, staged, unstaged and untracked files, is kept in the change and the checkout is left clean. Apply the shelf to put it back.", 13.0, p.muted)
     trouble(p, m.cabinet.git.problem, mut v)
-    labelled(mut v, p, "name", "Name", "") { mut v => entry(m, mut v, p, .ShelfName, "entry", "Name", "optional", .Fixed(34.0)) }
+    labelled(mut v, p, "name", "Name", "") { mut v => entry_of(mut v, p, "entry", "Name", "optional", .Fixed(34.0), false, m.over.shelf_name) { move text => Msg.Files(.ShelfTyped(text)) } }
     if m.cabinet.git.large is .Some(large) {
         prose(mut v, "large", "That is ${corvi_core.size_of(large.patch_bytes ?? 0)} of changes, which is usually build output that should be ignored. The biggest files:", 13.0, p.text)
         for i in 0..large.largest.len() {

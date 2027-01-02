@@ -70,11 +70,7 @@ pub enum Field {
     EntryTags
     FeedbackSearch
     SettingsFilter
-    /// Of the entries to merge, or of what an entry can wait for.
-    OtherSearch
     FileFilter
-    FileQuery
-    ShelfName
     OrchestratorActive
     OrchestratorOpen
     OrchestratorCooldown
@@ -82,8 +78,6 @@ pub enum Field {
     PairingCode
     DeviceName
     ReasonFilter
-    /// What a workflow or a step of it is saved as.
-    FlowId
     MonoFont
     FindText
     ReplaceText
@@ -695,7 +689,6 @@ priv fn Model.do_as_told(mut m: Model, move msg: Msg) {
             m.cabinet.work.queue = .None
         }
         .Type { field, text } => {
-            if field is .FileQuery { m.cabinet.found = 0 }
             m.write(field, move text)
             m.look()
         }

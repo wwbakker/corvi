@@ -28,7 +28,8 @@ moved and deleted (`placing.blood`), the tree (`tree.blood`), the directories of
 what others name (`app/src/configuration/moving.blood`), the form of a new idea (`app/src/changes/idea_form.blood`), and the dialogs: of a
 schedule (`app/src/pages/schedule_form.blood`), a project (`app/src/pages/project_form.blood`), a new terminal (`app/src/terminal/terminal_form.blood`),
 what is asked before a change ends (`app/src/changes/asking.blood`), an issue (`app/src/changes/tracking.blood`), the name of a file
-(`app/src/files/file_form.blood`) and that of anything else (`app/src/window/name_form.blood`). Each has a structure of its own with its own methods, never the
+(`app/src/files/file_form.blood`), that of anything else (`app/src/window/name_form.blood`), and a file that is looked for
+(`app/src/files/file_search.blood`). Each has a structure of its own with its own methods, never the
 window's `Model`, and answers with `WindowAsk`s, which `Model.do_asked` carries out. `test/parts.test.ts` holds them to that.
 
 What a dialog keeps is in `OpenDialog` (`app/src/window/over.blood`), and gone when it closes: open and close one only with

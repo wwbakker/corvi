@@ -20,6 +20,10 @@ priv fn OpenDialog.fill(mut d: OpenDialog) {
     d.name = NameForm { what: .Some(.Change("a")), was: "A", text: "B" }
     d.file = FileForm { text: "b.ts", with_git: true, child_of: .Some(("a", "A")), problem: "no" }
     d.ending = "w1"
+    d.search = FileSearch { text: "b", all: [(corvi_api.FileRoot { tag: "change", change: "a" }, corvi_api.FileList { files: ["b.ts"], truncated: false })], at: 1 }
+    d.shelf_name = "later"
+    d.other_search = "slow"
+    d.flow_id = "mine"
 }
 
 priv fn OpenDialog.is_new(d: OpenDialog) -> bool {
@@ -29,6 +33,7 @@ priv fn OpenDialog.is_new(d: OpenDialog) -> bool {
         && d.asking.change.is_empty() && d.asking.agreed.is_empty() && d.card is .None && d.ending.is_empty()
         && d.tracking.tracker.is_empty() && d.tracking.filter.is_empty() && d.tracking.title.is_empty() && !d.tracking.is_new && !d.tracking.is_busy && d.tracking.problem.is_empty()
         && d.name.what is .None && d.name.was.is_empty() && d.name.text.is_empty() && d.file.text.is_empty() && !d.file.with_git && d.file.child_of is .None && d.file.problem.is_empty()
+        && d.search.text.is_empty() && d.search.all.is_empty() && d.search.at == 0 && d.shelf_name.is_empty() && d.other_search.is_empty() && d.flow_id.is_empty()
 }
 
 test "nothing of a dialog is left when it closes, or when another opens in its place" {
@@ -38,7 +43,7 @@ test "nothing of a dialog is left when it closes, or when another opens in its p
     assert !m.over.is_new()
     m.update(.CloseDialog)
     assert m.dialog() is .None && m.over.is_new()
-    for next in [Dialog.Schedule, .DeleteSchedule, .NewTerminal, .ChangeProfiles, .Repositories, .ChooseDirectory, .ImportProject, .EndChange, .CardAction, .Issues, .Rename, .NameFile, .EndTerminal, .NewProject] {
+    for next in [Dialog.Schedule, .DeleteSchedule, .NewTerminal, .ChangeProfiles, .Repositories, .ChooseDirectory, .ImportProject, .EndChange, .CardAction, .Issues, .Rename, .NameFile, .EndTerminal, .GoToFile, .Shelve, .EntryWaits, .MergeEntries, .Bench, .NewProject] {
         m.open_dialog(.NewProject)
         m.over.fill()
         let turn = m.over.turn
@@ -61,6 +66,27 @@ test "what a dialog asked for is not taken by the next one" {
     m.granted(.Profiles { turn: m.over.turn }, 200, all)
     m.granted(.Sessions { turn: m.over.turn }, 500, "")
     assert m.over.terminal.profiles.all.len() == 1 && m.over.terminal.is_bad
+}
+
+test "the files that an earlier dialog asked for are not found in the next one" {
+    let m = Model.opened()
+    m.sample = .None
+    m.update(.Go(.Change { at: 0, view: .Files }))
+    m.follow()
+    m.update(.Files(.GoTo))
+    let .Some(b) = m.browse() else { assert false; return }
+    let (of, turn) = (m.cabinet.browses[b].mounts[0].root.clone(), m.over.turn)
+    m.update(.Files(.GoTo))
+    let files = "{\"files\":[\"a.ts\",\"ab.ts\"],\"truncated\":false}"
+    m.granted(.AllFiles { of: of.clone(), turn }, 200, files)
+    assert m.found_files().is_empty()
+    m.granted(.AllFiles { of, turn: m.over.turn }, 200, files)
+    assert m.found_files().len() == 2
+    // Up from the first is the last, and other letters begin at the first again.
+    m.update(.Files(.Next(-1)))
+    assert m.over.search.at == 1
+    m.update(.Files(.QueryTyped("a")))
+    assert m.over.search.at == 0
 }
 
 /// The menus that these selects of the dialog open.

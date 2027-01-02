@@ -70,7 +70,8 @@ pub enum Then {
     Local { change: str, repo: str }
     Patch { path: str }
     Shelves { change: str }
-    AllFiles { of: corvi_api.FileRoot }
+    /// The `turn` is that of the dialog in which a file is looked for.
+    AllFiles { of: corvi_api.FileRoot, turn: u64 }
     /// The `turn` is that of the dialog which asked for a name; none for what was pasted or dragged.
     Placed { from: str, kind: Placing, turn: Option<u64> }
     Assessed { path: str }

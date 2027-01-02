@@ -108,7 +108,7 @@ priv fn Model.want_entries(mut m: Model, workspace: str) { m.want("/feedback?wor
 /// The workspaces whose finished entries are on screen, or are searched there.
 priv fn Model.shows_finished_of(m: Model) -> Vec<str> {
     if m.entry.is_empty() { return if m.entry_state is .Some(.Open) { [] } else { m.workspace_ids.clone() } }
-    if m.dialog() == .Some(.MergeEntries) && !m.text(.OtherSearch).trim().is_empty() { [m.entry_in.clone()] } else { [] }
+    if m.dialog() == .Some(.MergeEntries) && !m.over.other_search.trim().is_empty() { [m.entry_in.clone()] } else { [] }
 }
 
 /// What is not known of those, in a sentence; empty once all were read.
@@ -294,7 +294,6 @@ fn Model.triage_deed(mut m: Model, move deed: TriageDeed) {
         .AskWaits => {
             m.settle()
             m.triage.problem = ""
-            m.write(.OtherSearch, "")
             m.open_dialog(.EntryWaits)
         }
         .Wait(id) => m.triage.toggle_wait(id)
@@ -302,9 +301,9 @@ fn Model.triage_deed(mut m: Model, move deed: TriageDeed) {
             m.settle()
             m.triage.merging = []
             m.triage.problem = ""
-            m.write(.OtherSearch, "")
             m.open_dialog(.MergeEntries)
         }
+        .SearchOthers(text) => m.over.other_search = move text
         .PickMerge(id) => m.triage.pick_merge(id)
         .Merge => if !m.triage.merging.is_empty() && !m.triage.is_busy { m.ask_of_entry("POST", "/merge", std.json.encode(corvi_api.FeedbackMerge { sources: m.triage.merging.clone() }), .EntryMerged) }
         .DropComment(id) => m.ask_of_entry("DELETE", "/comments/${corvi_core.escaped(id)}", "", .Entry)

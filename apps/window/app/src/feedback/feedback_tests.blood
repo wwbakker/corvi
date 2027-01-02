@@ -951,7 +951,7 @@ test "a search for entries to merge reads the finished ones too" {
     m.update(.Triage(.AskMerge))
     m.follow()
     assert !m.sent().contains("GET /feedback?workspace=default ") && m.unread_finished().is_empty()
-    m.update(.Type { field: .OtherSearch, text: "old" })
+    m.update(.Triage(.SearchOthers("old")))
     m.follow()
     assert m.sent().contains("GET /feedback?workspace=default ") && !m.unread_finished().is_empty()
     m.granted(.AllEntries { workspace: "default" }, 200, "{\"entries\":[${entry_json("e1", ",\"description\":\"Slow\"$PLAIN_ORIGIN")},${finished_entry("e2", "Old")}]}")

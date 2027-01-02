@@ -574,14 +574,14 @@ priv fn save_dialog(m: Model, p: Palette, step: str, steps: Vec<str>, mut v: ui.
     prose(mut v, "help", if !step.is_empty() { "Its name, what it does, its colour, its halt, its outcomes and its instructions become a workflow step in $place, which every workflow can have." }
         else if steps.len() > 0 { "The ${steps.len()} steps become a workflow template in $place, and one block here that points to it." }
         else { "The steps and the lines between them are saved in $place; where this change is in them is not." }, 13.0, p.muted)
-    labelled(mut v, p, "id", if step.is_empty() { "Template id" } else { "Workflow step id" }, "") { mut v => entry(m, mut v, p, .FlowId, "entry", "Id", "", .Fixed(34.0)) }
-    let typed = m.text(.FlowId).trim()
+    labelled(mut v, p, "id", if step.is_empty() { "Template id" } else { "Workflow step id" }, "") { mut v => entry_of(mut v, p, "entry", "Id", "", .Fixed(34.0), false, m.over.flow_id) { move text => Msg.Bench(.TypeId(text)) } }
+    let typed = m.over.flow_id.trim()
     let old = m.replaces(kind, typed)
     if old is .Some(one) { prose(mut v, "replaces", "“${one.1}” (${one.0}) is there already: saving replaces it.${if step.is_empty() { "" } else { " Every template that points to it changes with it." }}", 13.0, p.warn) }
     if m.there_already(kind) is .Some(all) && all.len() > 0 {
         say(mut v, "already", "Or replace one of these", 12.5, ui.FACE_REGULAR, p.muted)
         v.scroll("there", ui.Box { h: .Fixed(std.f32.min(all.len().to_f32() * 28.0, 140.0)) }) { mut v =>
-            v.col("all", ui.Box {}) { mut v => for one in all { menu_item(mut v, p, if one.1 == one.0 { one.0.clone() } else { "${one.1} (${one.0})" }, .Type { field: .FlowId, text: one.0.clone() }) } }
+            v.col("all", ui.Box {}) { mut v => for one in all { menu_item(mut v, p, if one.1 == one.0 { one.0.clone() } else { "${one.1} (${one.0})" }, .Bench(.TypeId(one.0.clone()))) } }
         }
     }
     if !m.bench.problem.is_empty() { prose(mut v, "problem", m.bench.problem, 13.0, p.error) }

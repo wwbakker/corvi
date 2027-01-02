@@ -29,6 +29,8 @@ pub enum BenchDeed {
     Do
     PickOutcome { text: str, is_other: bool }
     TypeOutcome { text: str, is_other: bool }
+    /// What the steps or the step are saved as.
+    TypeId(str)
     /// Choose a tile of the dialog, by its key; and with that be done. An arrow goes to another one.
     PickTile(str)
     TakeTile(str)
@@ -128,7 +130,7 @@ pub fn Bench.heard(mut b: Bench, given: corvi_flow.Flow, deed: BenchDeed) -> Ben
             b.picked = key.clone()
             return .Else(.Do)
         }
-        .Halt(_) | .Jump(_) | .Do | .OpenFile { .. } | .Agent { .. } | .TileKey { .. } => return .Else(deed.clone())
+        .Halt(_) | .Jump(_) | .Do | .TypeId(_) | .OpenFile { .. } | .Agent { .. } | .TileKey { .. } => return .Else(deed.clone())
     }
     .Nothing
 }

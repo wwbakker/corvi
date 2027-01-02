@@ -34,6 +34,8 @@ pub enum TriageDeed {
     AskWaits
     Wait(str)
     AskMerge
+    /// Look for what the entry waits for, or for the entries to merge.
+    SearchOthers(str)
     PickMerge(str)
     Merge
     DropComment(str)

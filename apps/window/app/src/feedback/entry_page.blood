@@ -452,7 +452,7 @@ fn delete_entry(m: Model, p: Palette, mut v: ui.View<Msg>) {
 /// The entries another one can take in: those that are open, or with a search all that say it.
 fn Model.mergeable(m: Model) -> Vec<u64> {
     let out: Vec<u64> = []
-    let search = m.text(.OtherSearch).trim()
+    let search = m.over.other_search.trim()
     for i in 0..m.shelf.entries.len() {
         let one = m.shelf.entries[i].clone()
         if one.id == m.entry || !corvi_core.can_merge_entry(one) { continue }
@@ -466,13 +466,13 @@ fn merge_entries(m: Model, p: Palette, mut v: ui.View<Msg>) {
     title(mut v, p, "Merge into ${corvi_core.plain(target.id)}")
     prose(mut v, "help", "“${target.description}” stays, and takes in the details, tags, repositories, pictures and comments of the entries you pick. They are marked done and point to it.", 13.0, p.muted)
     if !m.triage.problem.is_empty() { prose(mut v, "problem", m.triage.problem, 13.0, p.error) }
-    v.col("search", ui.Box {}) { mut v => entry(m, mut v, p, .OtherSearch, "entry", "Search entries to merge", "Search all entries (open ones are listed)", .Fixed(34.0)) }
+    v.col("search", ui.Box {}) { mut v => entry_of(mut v, p, "entry", "Search entries to merge", "Search all entries (open ones are listed)", .Fixed(34.0), false, m.over.other_search) { move text => Msg.Triage(.SearchOthers(text)) } }
     fields(mut v, 300.0) { mut v =>
         v.col("entries", ui.Box {}) { mut v =>
             let found = m.mergeable()
             let unread = m.unread_finished()
             if !unread.is_empty() { prose(mut v, "unread", unread, 13.0, p.muted) }
-            else if found.is_empty() { prose(mut v, "none", if m.text(.OtherSearch).trim().is_empty() { "No other open entries to merge." } else { "No entries match." }, 13.0, p.muted) }
+            else if found.is_empty() { prose(mut v, "none", if m.over.other_search.trim().is_empty() { "No other open entries to merge." } else { "No entries match." }, 13.0, p.muted) }
             for i in found {
                 let one = m.shelf.entries[i].clone()
                 let state = if one.status == "open" { "" } else { " · ${one.status}" }
@@ -488,11 +488,11 @@ fn entry_waits(m: Model, p: Palette, mut v: ui.View<Msg>) {
     let Some(one) = m.open_entry() else { return }
     title(mut v, p, "Wait for other work")
     prose(mut v, "help", "The orchestrator starts “${one.description}” only once all that you pick is finished: an entry when it is done or its change is completed, a change when it is completed.", 13.0, p.muted)
-    v.col("search", ui.Box {}) { mut v => entry(m, mut v, p, .OtherSearch, "entry", "Search entries and changes", "Search open entries and changes", .Fixed(34.0)) }
+    v.col("search", ui.Box {}) { mut v => entry_of(mut v, p, "entry", "Search entries and changes", "Search open entries and changes", .Fixed(34.0), false, m.over.other_search) { move text => Msg.Triage(.SearchOthers(text)) } }
     fields(mut v, 300.0) { mut v =>
         v.col("others", ui.Box {}) { mut v =>
-            let found = m.waitable(one, m.text(.OtherSearch))
-            if found.is_empty() { prose(mut v, "none", if m.text(.OtherSearch).trim().is_empty() { "There is no other open work." } else { "Nothing matches." }, 13.0, p.muted) }
+            let found = m.waitable(one, m.over.other_search)
+            if found.is_empty() { prose(mut v, "none", if m.over.other_search.trim().is_empty() { "There is no other open work." } else { "Nothing matches." }, 13.0, p.muted) }
             let all = m.triage.waits()
             for i in 0..found.len() {
                 let (id, name) = found[i].clone()

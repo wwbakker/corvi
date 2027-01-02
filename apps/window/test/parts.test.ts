@@ -12,6 +12,7 @@ const PARTS = [
   "files/git.blood",
   "files/placing.blood",
   "files/file_form.blood",
+  "files/file_search.blood",
   "changes/asking.blood",
   "changes/idea_form.blood",
   "changes/tracking.blood",
@@ -50,4 +51,36 @@ test("the monospace font is the theme's", () => {
   );
   const naming = files.filter((path) => readFileSync(join(root, path), "utf8").includes("ui.FACE_MONO"));
   expect(naming.sort()).toEqual(["app/src/window/model.blood", "theme/src/theme.blood"]);
+});
+
+/** Blood hears `on_input` for what was drawn last. Right after a container opens that is nothing, and then it does nothing and says nothing. */
+test("nothing listens with on_input before the first part of a container", () => {
+  const root = join(import.meta.dir, "..");
+  const files = readdirSync(root, { recursive: true, encoding: "utf8" }).filter((path) =>
+    /(^|\/)src\/.*\.blood$/.test(path),
+  );
+  const indent = (line: string): number => line.length - line.trimStart().length;
+  // These draw nothing, and neither does what closes one that is on more lines.
+  const quiet = /^\s*(\/\/|let |\w+\.(on_\w+|key|cursor|describe|style)\b|[)}\]]+$)/;
+  const deaf = files.flatMap((path) => {
+    const lines = readFileSync(join(root, path), "utf8").split("\n");
+    return lines.flatMap((line, at) => {
+      if (!/\b\w+\.on_input(_masked)?\b/.test(line) || /^\s*\/\//.test(line)) return [];
+      // Outwards, past each `if` it is in, to what was drawn before it or to the container it is in.
+      let inside = indent(line);
+      for (let i = at - 1; i >= 0; i--) {
+        const one = lines[i] ?? "";
+        if (one.trim() === "" || indent(one) > inside) continue;
+        if (indent(one) === inside) {
+          if (!quiet.test(one)) return [];
+          continue;
+        }
+        if (/\{ mut \w+(, \w+)* =>$/.test(one)) return [`${path}:${at + 1}`];
+        if (!/^\s*(if|\} else) /.test(one)) return [];
+        inside = indent(one);
+      }
+      return [];
+    });
+  });
+  expect(deaf).toEqual([]);
 });
