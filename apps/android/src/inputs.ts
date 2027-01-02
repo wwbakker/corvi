@@ -1,11 +1,12 @@
 /** What the app is built from, and the id that names it. */
 import { createHash } from "node:crypto";
 
-/** What the app is made of, in `apps`: its own package, the part of the API, the icons and the theme that it uses, and what says how
+/** What the app is made of, in `apps`: its own package, the part of the API, `glass`, the icons and the theme that it uses, and what says how
  * Blood builds them. The rest of the API and the window are left out, so that phones are not offered an update for those. */
 export const PARTS = [
   "android",
   "api/phone",
+  "glass",
   "window/icons",
   "window/theme",
   "workspace.blood",

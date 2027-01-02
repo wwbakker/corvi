@@ -71,6 +71,7 @@ test("the parts of the API and the window that the app uses are part of it, and 
   expect(PARTS).toEqual([
     "android",
     "api/phone",
+    "glass",
     "window/icons",
     "window/theme",
     "workspace.blood",

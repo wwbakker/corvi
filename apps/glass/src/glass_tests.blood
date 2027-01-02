@@ -1,0 +1,89 @@
+namespace corvi_glass
+
+priv const ROOM: ui.Size = ui.Size { w: 400.0, h: 300.0 }
+
+/// Cells that grow with the text: 6 by 12 points at 10 points.
+priv fn cell_of(pt: f32) -> ui.terminal.CellMetrics {
+    ui.terminal.CellMetrics { cell_w: pt * 0.6, cell_h: pt * 1.2, ascent: pt, descent: pt * 0.2, pad_x: 4.0, pad_y: 2.0 }
+}
+
+priv fn grid(cols: u64, rows: u64) -> vt.GridSize { vt.GridSize { cols, rows } }
+
+priv fn at(row: u64, col: u64) -> vt.Cursor {
+    let cursor = vt.Terminal.new(5, 5).cursor()
+    vt.Cursor { row, col, ..cursor }
+}
+
+/// Whether this cell is wholly in the room.
+priv fn is_in_sight(g: Glass, cell: ui.terminal.CellMetrics, row: u64, col: u64) -> bool {
+    let (x, y) = (col.to_f32() * cell.cell_w + cell.pad_x - g.x, row.to_f32() * cell.cell_h + cell.pad_y - g.y)
+    x >= 0.0 && y >= 0.0 && x + cell.cell_w <= ROOM.w && y + cell.cell_h <= ROOM.h
+}
+
+test "the text is as large as fits, but not larger than your own and not smaller than can be drawn" {
+    let small = fitted(ROOM, grid(20, 5), cell_of(10.0), 10.0, { pt => .Some(cell_of(pt)) })
+    std.test.assert_eq("no larger", small.1, 10.0)
+    let wide = fitted(ROOM, grid(80, 20), cell_of(10.0), 10.0, { pt => .Some(cell_of(pt)) })
+    std.test.assert_eq("as large as fits", wide.1, 8.0)
+    std.test.assert_eq("its cell", wide.0, cell_of(8.0))
+    let huge = fitted(ROOM, grid(900, 300), cell_of(10.0), 10.0, { pt => .Some(cell_of(pt)) })
+    std.test.assert_eq("the smallest", huge.1, SMALLEST_PT)
+    let unmeasured = fitted(ROOM, grid(900, 300), cell_of(10.0), 10.0, { _ => .None })
+    std.test.assert_eq("no measure", unmeasured, (cell_of(10.0), 10.0))
+}
+
+test "a terminal that fits is never moved" {
+    let g = Glass {}
+    assert !g.follow(ROOM, grid(40, 20), cell_of(10.0), at(19, 39))
+    assert !g.drag(ROOM, grid(40, 20), cell_of(10.0), 50.0, 50.0) && g == Glass {}
+}
+
+test "the cursor is in sight wherever it is, with the lines under it" {
+    let (size, cell) = (grid(200, 100), cell_of(6.0))
+    for (row, col) in [(0u64, 0u64), (30, 90), (50, 120), (96, 0), (99, 199)] {
+        let g = Glass {}
+        let _ = g.follow(ROOM, size, cell, at(row, col))
+        assert is_in_sight(g, cell, row, col) && is_in_sight(g, cell, std.num.min<u64>(row + ROWS_UNDER, 99), col)
+    }
+    // Nothing is out of sight for a cursor that can be seen from the start.
+    let g = Glass {}
+    assert !g.follow(ROOM, size, cell, at(10, 10)) && g == Glass {}
+    // The same screen is shown in the same way, wherever it came from.
+    let _ = g.follow(ROOM, size, cell, at(99, 199))
+    let _ = g.follow(ROOM, size, cell, at(10, 10))
+    assert g == Glass {}
+}
+
+test "in a room for hardly a cell it is the cursor that is there" {
+    let cell = cell_of(6.0)
+    let g = Glass {}
+    let _ = g.follow(ui.Size { w: 12.0, h: 12.0 }, grid(200, 100), cell, at(50, 90))
+    assert (g.x - 90.0 * cell.cell_w).abs() < 0.01 && (g.y - 50.0 * cell.cell_h).abs() < 0.01
+}
+
+test "it can be dragged to each edge, and what goes further is for the program" {
+    let (size, cell) = (grid(200, 100), cell_of(6.0))
+    let g = Glass {}
+    assert g.drag(ROOM, size, cell, 9000.0, 9000.0) && is_in_sight(g, cell, 99, 199)
+    assert !g.drag(ROOM, size, cell, 0.0, 20.0)
+    // A finger that goes sideways never scrolls the program.
+    assert g.drag(ROOM, size, cell, 20.0, 5.0)
+    assert g.drag(ROOM, size, cell, -9000.0, -9000.0) && g.x == 0.0 && g.y == 0.0
+    assert !g.drag(ROOM, size, cell, 0.0, -20.0)
+}
+
+test "what was dragged stays until something is typed" {
+    let (size, cell) = (grid(200, 100), cell_of(6.0))
+    let g = Glass {}
+    let _ = g.follow(ROOM, size, cell, at(99, 0))
+    let _ = g.drag(ROOM, size, cell, 0.0, -9000.0)
+    assert !g.follow(ROOM, size, cell, at(99, 0)) && g.y == 0.0
+    g.hear(.Focus(true))
+    assert !g.follow(ROOM, size, cell, at(99, 0))
+    g.hear(.Commit { text: "l", composed: false })
+    assert g.follow(ROOM, size, cell, at(99, 0)) && is_in_sight(g, cell, 99, 0)
+    // A larger room leaves nothing to hold on to.
+    let _ = g.drag(ROOM, size, cell, 40.0, -40.0)
+    let _ = g.follow(ui.Size { w: 4000.0, h: 4000.0 }, size, cell, at(99, 0))
+    assert g.x == 0.0 && g.y == 0.0
+}

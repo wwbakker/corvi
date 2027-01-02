@@ -719,7 +719,7 @@ priv fn terminal_screen(m: corvi.Model, console: Console, space: Space, mut v: u
             if follows { action(mut v, space, "take-over", "Use it here", true, .TakeOver) }
         }
     }
-    v.col("pane", ui.Box { w: .Fill, h: .Fill }) { mut v => ui.terminal.view_pane(console.pane, mut v) }
+    v.col("pane", ui.Box { w: .Fill, h: .Fill }) { mut v => console.glass.through(console.room(), console.pane, mut v) }
     v.describe_label("Show the keyboard")
     v.on_click(.ShowKeyboard)
     // The bar of a recording takes the place of the keys.

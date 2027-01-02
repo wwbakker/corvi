@@ -243,8 +243,8 @@ pub enum Msg {
     Land
     /// Something typed or pointed at the terminal in front, when it runs.
     Press(ui.terminal.PaneInput)
-    /// The wheel, with what is left of a line it did not finish.
-    Scroll { input: ui.terminal.PaneInput, left: f32 }
+    /// The wheel, with what is left of a line it did not finish, and the points that it went to the right and down.
+    Scroll { input: ui.terminal.PaneInput, left: f32, moved: (f32, f32) }
     Leader(LeaderDeed)
     /// It is time for something, which the loop does.
     Wake
@@ -810,7 +810,7 @@ priv fn Model.do_as_told(mut m: Model, move msg: Msg) {
         }
         .CloseNotice => m.notice = ""
         .Press(input) => m.press(input)
-        .Scroll { input, left } => m.scroll(input, left)
+        .Scroll { input, left, moved } => m.scroll(input, left, moved)
         // The window's loop does what these are about.
         .Wake | .TypeHere | .Touched | .Land => {}
     }

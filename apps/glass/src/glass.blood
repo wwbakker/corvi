@@ -1,0 +1,93 @@
+/// The part that is shown of a terminal whose columns and rows do not fit in the room that there is for it.
+namespace corvi_glass
+
+/// Blood draws no text smaller than this, and measures it as this.
+pub const SMALLEST_PT: f32 = 6.0
+priv const STEP_PT: f32 = 0.5
+
+/// What stays in sight under the cursor and beside it. An agent has a line or two under the one that you type on.
+priv const ROWS_UNDER: u64 = 3
+priv const COLS_BESIDE: u64 = 4
+
+/// How far the room has moved over the terminal, in points: always whole cells, unless it was dragged.
+@derive(Copy, Eq, Show)
+pub struct Glass {
+    pub x: f32 = 0.0
+    pub y: f32 = 0.0
+    /// It was dragged, and stays there until something is typed.
+    pub is_held: bool = false
+}
+
+/// The largest text in which all of `size` is in the room, with its cell, but no larger than `pt`, of which `cell` is the cell. In the
+/// smallest text it can still be too large. `cell_at` measures the cell of a text, as its lines are whole pixels high.
+pub fn fitted(room: ui.Size, size: vt.GridSize, cell: ui.terminal.CellMetrics, pt: f32, cell_at: |f32| -> Option<ui.terminal.CellMetrics>) -> (ui.terminal.CellMetrics, f32) {
+    let (fitting, now) = (cell, pt)
+    while now > SMALLEST_PT && most_of(room, size, fitting) != (0.0, 0.0) {
+        let smaller = std.num.max<f32>(SMALLEST_PT, now - STEP_PT)
+        fitting = cell_at(smaller) ?? break
+        now = smaller
+    }
+    (fitting, now)
+}
+
+/// How far it can move: nothing when all is in the room, and otherwise the whole cells with which the last one is.
+priv fn most_of(room: ui.Size, size: vt.GridSize, cell: ui.terminal.CellMetrics) -> (f32, f32) {
+    (cells_over(size.cols, cell.cell_w, cell.pad_x, room.w), cells_over(size.rows, cell.cell_h, cell.pad_y, room.h))
+}
+
+/// The points that `count` cells take more than the room has, as whole cells.
+priv fn cells_over(count: u64, cell: f32, pad: f32, room: f32) -> f32 {
+    let over = count.to_f32() * cell + pad * 2.0 - room
+    if cell <= 0.0 || room <= 0.0 || over <= 0.0 { 0.0 } else { (over / cell).ceil() * cell }
+}
+
+/// Show the part with the cursor, unless it was dragged elsewhere. It goes by what is on the screen now and not by where it was, so
+/// the same screen is shown in the same way each time. True when it moved.
+pub fn Glass.follow(mut g: Glass, room: ui.Size, size: vt.GridSize, cell: ui.terminal.CellMetrics, cursor: vt.Cursor) -> bool {
+    let (most_x, most_y) = most_of(room, size, cell)
+    let to = if g.is_held { (g.x, g.y) } else {
+        (up_to(cursor.col, COLS_BESIDE, cell.cell_w, cell.pad_x, room.w), up_to(cursor.row, ROWS_UNDER, cell.cell_h, cell.pad_y, room.h))
+    }
+    g.move_to(std.num.min<f32>(to.0, most_x), std.num.min<f32>(to.1, most_y))
+}
+
+/// How far to move to have this cell in the room, with so many after it when there is room for those too.
+priv fn up_to(at: u64, after: u64, cell: f32, pad: f32, room: f32) -> f32 {
+    std.num.min<f32>(cells_over(at + 1 + after, cell, pad, room), at.to_f32() * cell)
+}
+
+priv fn Glass.move_to(mut g: Glass, x: f32, y: f32) -> bool {
+    let has_moved = g.x != x || g.y != y
+    g.x = x
+    g.y = y
+    has_moved
+}
+
+/// Move it by hand, to the right and down. False when there is nothing further that way: then it is for the program.
+pub fn Glass.drag(mut g: Glass, room: ui.Size, size: vt.GridSize, cell: ui.terminal.CellMetrics, dx: f32, dy: f32) -> bool {
+    let (most_x, most_y) = most_of(room, size, cell)
+    let has_moved = g.move_to((g.x + dx).clamp(0.0, most_x), (g.y + dy).clamp(0.0, most_y))
+    if has_moved { g.is_held = true }
+    // A finger that goes sideways also goes up or down a little, which is not meant for the program.
+    has_moved || (most_x > 0.0 && dx.abs() > dy.abs())
+}
+
+/// Something goes into the terminal: whoever types wants to see where.
+pub fn Glass.hear(mut g: Glass, input: ui.terminal.PaneInput) {
+    match input {
+        .Key(key) => if !(key.action is .Release) { g.is_held = false }
+        .Commit { .. } | .Preedit { .. } | .Paste(_) => g.is_held = false
+        _ => {}
+    }
+}
+
+/// Draw the terminal as it is seen in the room. Blood has no way to put a box elsewhere, but one that is larger than what it is in
+/// sticks out at the start when it is aligned to the end.
+pub fn Glass.through<Msg>(g: Glass, room: ui.Size, pane: ui.terminal.PaneState, mut v: ui.View<Msg>) {
+    if g.x <= 0.0 && g.y <= 0.0 { return ui.terminal.view_pane(pane, mut v) }
+    v.row("glass", ui.Box { w: .Fill, h: .Fill, align: .End, style: v.style(ui.Style { clip_children: true }) }) { mut v =>
+        v.col("across", ui.Box { w: .Fill, h: .Fixed(room.h + g.y), align: .End }) { mut v =>
+            v.col("whole", ui.Box { w: .Fixed(room.w + g.x), h: .Fill }) { mut v => ui.terminal.view_pane(pane, mut v) }
+        }
+    }
+}

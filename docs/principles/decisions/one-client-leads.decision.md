@@ -19,7 +19,7 @@ How it works is in the [terminal architecture](../../guides/terminal-architectur
 | --- | --- |
 | Opening a terminal leaves the lead where it is; only **Take over** moves it | A look from the phone would otherwise draw the screen at the computer all over again. The price is one tap on the phone when you want to work there, since a window stays connected to what it showed, also out of sight. The user chose this over the last one that opens it. |
 | The lead goes to another client when the one that has it is gone | The window has its size again as soon as the phone is put away. |
-| The others draw that size, smaller when it does not fit | You see what is there as it is, with the pointer where it belongs. Below 6 points Blood draws no smaller text: then the last columns and rows are cut off, and taking over is the way out. |
+| The others draw that size, smaller when it does not fit | You see what is there as it is, with the pointer where it belongs. Below 6 points Blood draws no smaller text: then the part with the cursor is shown, as whoever types wants to see where. It can be moved by hand, and stays there until you type. |
 | They are sent the whole screen when the size changes | Otherwise every client would have to wrap its rows at the same byte as the server. |
 | Only the client that leads is waited for | A phone on a bad connection may not hold up a program that is used at the computer. |
 

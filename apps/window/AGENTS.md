@@ -3,7 +3,7 @@
 ## Owns
 
 The desktop app's window, in Blood, for macOS and Linux: a client of the server like the phone, which also starts and stops
-the server that it uses. A package uses only the ones that its row names, and of what is shared with the server (`../api`, `../text`, `../flow`, `../places`) what its
+the server that it uses. A package uses only the ones that its row names, and of what is shared with the server (`../api`, `../text`, `../flow`, `../places`) or with the phone app (`../glass`) what its
 manifest names:
 
 | Package | What it is | Uses |
@@ -62,6 +62,8 @@ The rules of what may be done, which are the server's, and putting an installed 
 - The types of the API are in `../api` (`corvi_api`), which the server uses too; a workflow, with its rules and its files, is in `../flow`
   (`corvi_flow`), the reading and editing of YAML and JSON in `../text` (`corvi_text`), and where the folders are and which servers run in `../places` (`corvi_places`). Their tests run with the server's. `test/api.test.ts`
   holds the news that the window knows (`Topic` in `core/news.blood`) to `apps/api/shapes.json`.
+- How a terminal is seen that has the size of another client, and which part when it is larger than its room, is in `../glass` (`corvi_glass`),
+  which the phone app uses too. Its tests run with the window's.
 - The window finds `corvi` beside itself, starts it and ends it. One that dies is started again.
 - On Linux, helpers of the desktop do what Blood's toolkit does not: `notify-send`, `wl-paste`, `xdg-open`, and `hyprctl` or
   `swaymsg` to bring the window to the foreground.

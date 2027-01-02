@@ -19,6 +19,8 @@ pub struct Console {
     /// Whether the room here is the size of the terminal, for every client that shows it. Otherwise it has the columns and rows of
     /// another one.
     pub leads: bool = true
+    /// Which part is shown of a terminal that is larger than the room.
+    pub glass: corvi_glass.Glass = corvi_glass.Glass {}
     /// How often the connection was lost since a screen came.
     pub tries: u64 = 0
 }
@@ -106,26 +108,29 @@ pub fn Console.own_grid(c: Console, cell: ui.terminal.CellMetrics, more: f32) ->
 }
 
 /// Draws the columns and rows that another client decided in the room that is here: in the largest text in which they fit, but no
-/// larger than `pt`, of which `cell` is the cell. `cell_at` measures the cell of a smaller text, whose lines are whole pixels high.
-/// In the smallest text the last columns and rows can still be cut off.
+/// larger than `pt`, of which `cell` is the cell.
 pub fn Console.shrink_to_room(mut c: Console, cell: ui.terminal.CellMetrics, pt: f32, cell_at: |f32| -> Option<ui.terminal.CellMetrics>) {
-    let (size, fitting) = (pt, cell)
-    while size > SMALLEST_PT && !c.holds(fitting) {
-        let smaller = std.num.max<f32>(SMALLEST_PT, size - STEP_PT)
-        fitting = cell_at(smaller) ?? break
-        size = smaller
-    }
+    let (fitting, size) = corvi_glass.fitted(c.room(), c.pane.term.size(), cell, pt, cell_at)
     c.pane.set_metrics(fitting, size)
 }
 
-/// Blood's window draws no text smaller than this, and measures it as this.
-priv const SMALLEST_PT: f32 = 6.0
-priv const STEP_PT: f32 = 0.5
+pub fn Console.room(c: Console) -> ui.Size { ui.Size { w: c.width, h: c.height } }
 
-/// Whether all columns and rows are in the room with cells like this.
-priv fn Console.holds(c: Console, cell: ui.terminal.CellMetrics) -> bool {
-    let size = c.pane.term.size()
-    size.cols.to_f32() * cell.cell_w + cell.pad_x * 2.0 <= c.width && size.rows.to_f32() * cell.cell_h + cell.pad_y * 2.0 <= c.height
+/// Keep the cursor in sight when the terminal is larger than the room, which only that of another client is. What the pane asks is
+/// drawn over the room, so then it is shown from its first cell.
+pub fn Console.look(mut c: Console) {
+    let has_moved = if c.leads || c.pane.overlay is .SafePaste(_) {
+        std.mem.replace(mut c.glass, corvi_glass.Glass {}) != corvi_glass.Glass {}
+    } else { c.glass.follow(c.room(), c.pane.term.size(), c.pane.metrics, c.pane.term.cursor()) }
+    if has_moved { c.pane.dirty = true }
+}
+
+/// The wheel moved by this many points, or a touchpad: see another part of a terminal that is larger than the room. False when it is
+/// for the program.
+pub fn Console.drag(mut c: Console, dx: f32, dy: f32) -> bool {
+    if c.leads || !c.glass.drag(c.room(), c.pane.term.size(), c.pane.metrics, dx, dy) { return false }
+    c.pane.dirty = true
+    true
 }
 
 /// The whole screen came, for this pane that is empty. Answers the pane that it was on.
@@ -137,6 +142,7 @@ pub fn Console.start_over(mut c: Console, move fresh: ui.terminal.PaneState, dat
     c.letters = corvi_core.Letters {}
     c.print(std.bytes.of_str(data).view_of(), fonts, now_ns, mut ignored)
     c.is_unfit = true
+    c.glass = corvi_glass.Glass {}
     c.tries = 0
     old
 }

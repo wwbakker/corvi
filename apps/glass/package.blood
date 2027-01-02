@@ -1,0 +1,13 @@
+/// How a terminal that has the size of another client is seen in a room that may be too small for it: in which text, and which part
+/// of it. The window and the phone app draw it in the same way by this. It knows nothing of Corvi, and does no I/O.
+Package {
+    name: "corvi_glass"
+    src: "src"
+    // What the terminal pane brings along (`workspace.blood`). Nothing here uses it.
+    caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler]
+    deps: [
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+        Dep { name: "ui.terminal", source: .Blood, allow_ffi: true, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "vt", source: .Blood }
+    ]
+}

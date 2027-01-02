@@ -15,8 +15,10 @@ subagent). Arriving at a change or its dashboard starts nothing.
 
 **In several places at once.** Any number of windows and phones can have the same terminal open. All show what it prints, and you
 can type in each. A program has one size, so one of them decides the columns and rows: the one that had it open first. The others draw
-that size, in smaller text when it does not fit (what does not fit in the smallest text is cut off), and offer **Take over** (**Use it here** on the phone), which has the size decided there.
-When the one that decided it closes, or is a phone that is put away, another that still has the terminal open decides. A window keeps
+that size, in smaller text when it does not fit, and offer **Take over** (**Use it here** on the phone), which has the size decided there.
+When it does not fit in the smallest text either, you see the part with the cursor. Scroll or drag to see the rest; typing brings you back.
+
+When the one that decided the size closes, or is a phone that is put away, another that still has the terminal open decides. A window keeps
 each terminal that it showed open, also out of sight.
 
 A pane whose shell exited says that this shell ended; the change's other terminals are unaffected. Starting, connecting

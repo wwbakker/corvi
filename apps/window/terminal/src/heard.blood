@@ -37,11 +37,20 @@ priv fn extended_enter(key: vt.Key, mods: vt.KeyMods) -> Option<str> {
     .Some(if !mods.ctrl { "\u{1b}[13;2u" } else if mods.shift { "\u{1b}[13;6u" } else { "\u{1b}[13;5u" })
 }
 
+/// From a place in the room to the same place for the pane.
+priv fn Console.beyond(c: Console) -> (f32, f32) {
+    if c.leads || !(c.pane.overlay is .SafePaste(_)) { return (c.glass.x, c.glass.y) }
+    // Its question is drawn in the middle of the room, and the pane looks for the buttons in the middle of its columns and rows.
+    let (size, cell) = (c.pane.term.size(), c.pane.metrics)
+    ((size.cols.to_f32() * cell.cell_w + cell.pad_x * 2.0 - c.width) / 2.0, (size.rows.to_f32() * cell.cell_h + cell.pad_y * 2.0 - c.height) / 2.0)
+}
+
 /// What the window heard over a pane, as the pane takes it.
 pub fn heard_by(c: Console, e: ui.InputEvent) -> Option<ui.terminal.PaneInput> {
     let mods = mods_of(e.mods)
-    let (col, row) = c.pane.metrics.hit_cell(e.x, e.y, c.pane.term.size())
-    let (x_pt, y_pt) = (e.x, e.y)
+    let beyond = c.beyond()
+    let (x_pt, y_pt) = (e.x + beyond.0, e.y + beyond.1)
+    let (col, row) = c.pane.metrics.hit_cell(x_pt, y_pt, c.pane.term.size())
     match e.kind {
         .Down { button, clicks } => .Some(.PointerDown {
             button: button_of(button), col, row, x_pt, y_pt, mods, clicks: match clicks % 3 { 1 => .Single, 2 => .Double, _ => .Triple }
@@ -75,6 +84,12 @@ pub fn heard_by(c: Console, e: ui.InputEvent) -> Option<ui.terminal.PaneInput> {
         .Blur => .Some(.Focus(false))
         _ => .None
     }
+}
+
+/// The points that the wheel goes over, where a step of it is three lines.
+pub fn Console.wheeled(c: Console, dx: f32, dy: f32, precise: bool) -> (f32, f32) {
+    let one = if precise { 1.0 } else { c.pane.metrics.cell_h * 3.0 / wheel_step() }
+    (dx * one, dy * one)
 }
 
 /// The part of a line that the wheel leaves for the next time.

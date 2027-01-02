@@ -319,6 +319,82 @@ test "taking over asks for the size of the room here, and so does leading from t
     assert size.cols > 20 && d.m.asks.any({ ask => ask is .Resize { cols, rows, .. } && cols == size.cols && rows == size.rows })
 }
 
+/// Where the first cell is of the terminal in front, for a pointer: to the left of its room and over it when another part is shown.
+priv fn Desk.first_cell(d: Desk) -> (f32, f32) {
+    let shown = d.m.pane_area().child("glass").child("across").child("whole")
+    let at = d.w.rect_of(shown) ?? d.w.rect_of(d.m.pane_area()) ?? ui.Rect.zero()
+    let cell = d.m.consoles[0].pane.metrics
+    (at.x + cell.pad_x + cell.cell_w / 2.0, at.y + cell.pad_y + cell.cell_h / 2.0)
+}
+
+/// Whether the middle of this cell is drawn in the room.
+priv fn Desk.sees(d: Desk, row: u64, col: u64) -> bool {
+    let (from, cell) = (d.first_cell(), d.m.consoles[0].pane.metrics)
+    let (x, y) = (from.0 + col.to_f32() * cell.cell_w, from.1 + row.to_f32() * cell.cell_h)
+    d.w.rect_of(d.m.pane_area()) is .Some(room) && x > room.x && x < room.x + room.w && y > room.y && y < room.y + room.h
+}
+
+test "of a terminal that is larger than the room you see the part with the cursor, and the pointer is where it seems to be" {
+    let d = Desk.with_shell()
+    d.rests()
+    d.hears_screen("first\u{1b}[251;501Hneedle", 900, 300, false)
+    d.show()
+    assert d.sees(250, 500) && d.sees(250, 507) && !d.sees(0, 0)
+    // A click is on what is drawn there.
+    let (from, cell) = (d.first_cell(), d.m.consoles[0].pane.metrics)
+    let (x, y) = (from.0 + 502.0 * cell.cell_w, from.1 + 250.0 * cell.cell_h)
+    d.click_at(x, y)
+    d.click_at(x, y)
+    std.test.assert_eq("selected", d.m.consoles[0].selected(), "needle")
+    // It goes along with what is printed.
+    d.prints("\u{1b}[1;6H")
+    assert d.sees(0, 0) && d.sees(0, 5) && !d.sees(250, 500)
+}
+
+test "the buttons of the question before a paste can be clicked in a terminal of any size" {
+    let card = place_of(PANE).child("term_root").child("term_paste_backdrop").child("term_paste_card")
+    for (cols, rows) in [(900u64, 300u64), (60, 20)] {
+        let d = Desk.with_shell()
+        d.rests()
+        d.hears_screen("there\u{1b}[200;400H", cols, rows, false)
+        d.m.press(.Paste("one\ntwo"))
+        d.show()
+        d.m.consoles[0].pane.mark_presented()
+        assert d.click_on(card.child("actions").child("confirm_btn"))
+        assert !d.m.asks_to_paste()
+        std.test.assert_eq("pasted", d.sent(), "one\rtwo")
+    }
+}
+
+test "the wheel shows the rest of a terminal that is larger than the room, until you type" {
+    let d = Desk.with_shell()
+    d.rests()
+    d.hears_screen("first", 900, 300, false)
+    d.show()
+    let .Some(room) = d.w.rect_of(d.m.pane_area()) else { assert false; return }
+    let (x, y) = (room.x + 50.0, room.y + 50.0)
+    d.send(.Wheel { x, y, dx: 90000.0, dy: 90000.0, precise: true })
+    d.show()
+    assert d.sees(299, 899) && !d.sees(0, 0)
+    // What is printed does not take it away.
+    d.prints("more")
+    assert d.sees(299, 899)
+    d.m.press(.Commit { text: "l", composed: false })
+    d.show()
+    assert d.sees(0, 0) && !d.sees(299, 899)
+    std.test.assert_eq("typed", d.sent(), "l")
+}
+
+test "the size of a terminal that you decide is that of the room, so it is never shown in part" {
+    let d = Desk.with_shell()
+    d.rests()
+    d.prints("\u{1b}[999;999Hx")
+    // It has that many cells until the pause is over.
+    d.sized(700.0, 400.0)
+    d.show()
+    assert d.m.consoles[0].glass == corvi_glass.Glass {} && !d.m.consoles[0].drag(50.0, 50.0)
+}
+
 test "a terminal out of sight is asked for in the size of the room here, whatever size another client gave it" {
     let d = Desk.with_shell()
     d.rests()

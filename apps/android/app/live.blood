@@ -149,15 +149,16 @@ priv fn App.reported(mut a: App, code: i32, data: [u8]) {
     }
 }
 
-/// Touches that move the terminal rather than press something. A drag scrolls it, or turns the wheel
-/// of the program in it; two fingers change the text size.
+/// Touches that move the terminal rather than press something. A drag shows another part of it when it is larger than the screen,
+/// and else scrolls it, or turns the wheel of the program in it; two fingers change the text size.
 priv fn App.moved(mut a: App, ev: ui.engine.HostEvent, x: f32, y: f32) -> bool {
     if ev.kind == ui.android.EV_PINCH {
         a.console.zoom(std.f32.from_bits(ev.mods))
         return true
     }
     if ev.kind != ui.engine.EV_SCROLL { return false }
-    let input = ui.terminal.translate_host_event(ev, a.console.pane.metrics, a.console.pane.term.size(), x, y, ui.terminal.InputContext { platform: .Other }, "", mut a.console.tracker)
+    if a.console.drag(ev.a.to_f32() / 16.0, ev.b.to_f32() / 16.0) { return true }
+    let input = ui.terminal.translate_host_event(ev, a.console.pane.metrics, a.console.pane.term.size(), x + a.console.glass.x, y + a.console.glass.y, ui.terminal.InputContext { platform: .Other }, "", mut a.console.tracker)
     if input is .Some(scroll) { a.console.input(scroll, a.model, mut a.outbox) }
     true
 }
@@ -261,7 +262,8 @@ priv fn Live.fit_terminal(mut l: Live, handle: u64) needs { ui.WindowHost } {
     let .Some(room) = l.surface.inner.window.rect_of(pane_area()) else { return }
     let text_pt = ui.android.scaled_size(l.app.space.text_curve.view_of(), l.app.console.font_pt)
     let commands: Vec<corvi.Command> = []
-    l.app.console.fit(handle, text_pt, room, mut l.app.model, mut commands)
+    let notice = l.surface.inner.window.rect_of(page_id().child("notice"))
+    l.app.console.fit(handle, text_pt, room, if notice is .Some(it) { it.h } else { 0.0 }, mut l.app.model, mut commands)
     l.app.queue(commands)
     if l.app.console.pane.dirty {
         l.app.console.pane.dirty = false
