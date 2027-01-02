@@ -133,7 +133,7 @@ fn Model.reason_deed(mut m: Model, deed: ReasonDeed) {
             let reference = corvi_core.reference_to(m.config.grounds, own)
             let dir = parent_of(path)
             m.file_deed(.AskNew { dir: if m.config.grounds[own].kind == "principle" { "$dir/decisions" } else { dir }, is_folder: false })
-            m.config.child_of = .Some((reference, m.config.grounds[own].name()))
+            m.over.file.child_of = .Some((reference, m.config.grounds[own].name()))
         }
     }
 }

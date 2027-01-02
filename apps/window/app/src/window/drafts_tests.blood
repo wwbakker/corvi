@@ -5,7 +5,7 @@ namespace corvi_desktop
 priv fn begun() -> Vec<(Model, str)> {
     let idea = at_feedback("")
     idea.update(.Go(.NewIdea))
-    idea.update(.Type { field: .IdeaTitle, text: "Faster search" })
+    idea.update(.Idea(.Title("Faster search")))
     idea.update(.Go(.Events))
     let entry = at_feedback("")
     entry.update(.Show(.NewFeedback))
@@ -76,7 +76,7 @@ test "who stays at the question about terminals has what was begun, and is asked
 test "settings are asked about first, and what was begun after that" {
     let m = Model.opened()
     m.update(.Go(.NewIdea))
-    m.update(.Type { field: .IdeaTitle, text: "Faster search" })
+    m.update(.Idea(.Title("Faster search")))
     m.update(.Go(.Settings { page: 1 }))
     m.update(.Setting(.Put { path: ["archiveRoot"], value: "\"~/old\"" }))
     m.update(.Machine(.BeginAgain))
@@ -105,7 +105,7 @@ test "an idea that only its template and its project filled in is not begun" {
         let at = m.last_project() ?? 0
         m.idea_in(at)
         m.take_wizard(corvi_api.Wizard { plan: plan.clone() })
-        assert m.idea_plan() == plan.replace("\r\n", "\n") && !m.idea_repositories.is_empty()
+        assert m.idea_plan() == plan.replace("\r\n", "\n") && !m.idea.repositories.is_empty()
         std.test.assert_eq("untouched", m.drafts(), [])
         // The project gets others meanwhile: those of the idea are still the ones it was given.
         m.projects[at].repositories = []
@@ -114,10 +114,10 @@ test "an idea that only its template and its project filled in is not begun" {
         end.update(.Machine(.BeginAgain))
         assert end.wants_restart && end.dialog() is .None
         let chosen = m.clone()
-        chosen.idea_repositories.push(corvi_api.CheckoutSpec { path: "/code/mine" })
+        chosen.idea.repositories.push(corvi_api.CheckoutSpec { path: "/code/mine" })
         std.test.assert_eq("a repository of yours", chosen.drafts(), ["a new idea"])
         let named = m.clone()
-        named.update(.Type { field: .IdeaBranch, text: "mine" })
+        named.update(.Idea(.Branch("mine")))
         std.test.assert_eq("a branch of yours", named.drafts(), ["a new idea"])
         if m.paper("idea") is .Some(it) { m.papers[it].pad.put("${plan}Faster search") }
         std.test.assert_eq("a plan of yours", m.drafts(), ["a new idea"])

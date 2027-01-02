@@ -25,12 +25,17 @@ package. The folders of `app/src` are for people: Blood ignores them.
 
 Inside `app` some parts work the same way without being a package: git (`app/src/files/git.blood`), files that are made,
 moved and deleted (`placing.blood`), the tree (`tree.blood`), the directories of the disk (`disk.blood`), a feedback entry (`app/src/feedback/triage.blood`), moving
-what others name (`app/src/configuration/moving.blood`), and the dialogs of a schedule (`app/src/pages/schedule_form.blood`) and of a
-new terminal (`app/src/terminal/terminal_form.blood`). Each has a structure of its own with its own methods, never the
+what others name (`app/src/configuration/moving.blood`), the form of a new idea (`app/src/changes/idea_form.blood`), and the dialogs: of a
+schedule (`app/src/pages/schedule_form.blood`), a project (`app/src/pages/project_form.blood`), a new terminal (`app/src/terminal/terminal_form.blood`),
+what is asked before a change ends (`app/src/changes/asking.blood`), an issue (`app/src/changes/tracking.blood`), the name of a file
+(`app/src/files/file_form.blood`), that of anything else (`app/src/window/name_form.blood`), a file that is looked for
+(`app/src/files/file_search.blood`), deleting (`app/src/files/delete_form.blood`), a commit (`app/src/files/commit_form.blood`), a shelf
+(`app/src/files/shelve_form.blood`), skills to import (`app/src/configuration/skills_form.blood`) and a deploy (`app/src/pages/deploy_form.blood`). Each has a structure of its own with its own methods, never the
 window's `Model`, and answers with `WindowAsk`s, which `Model.do_asked` carries out. `test/parts.test.ts` holds them to that.
 
 What a dialog keeps is in `OpenDialog` (`app/src/window/over.blood`), and gone when it closes: open and close one only with
-`Model.open_dialog` and `Model.close_dialog`. Some dialogs still have fields in `Model`; give a new one its state there.
+`Model.open_dialog` and `Model.close_dialog`, and fill in what it begins with after that. Give a new dialog its state there. What `Model` has by
+the names in `Choice`, `Field` and `Flag` is what the window itself remembers: also the title of a new project, which stays after Cancel, the kind of a new file and the phone of an install.
 
 Every tree goes by `tree.blood` for its keys and `lines.blood` for its rows: change them there, for all of them. The keys that
 `Ctrl+Space` shows on a page are dealt out by `window/leader.blood` in the order of the parts a page gives it (`Model.parts`), and `window/found.blood` finds the controls

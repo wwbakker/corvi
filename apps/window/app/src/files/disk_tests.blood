@@ -27,19 +27,19 @@ test "a repository inside another one is added and taken out with the keyboard a
     d.press([.Right, .Right, .Down, .Right])
     std.test.assert_eq("its rows", d.disk_names(), "0/repositories 1archive 1example-api 1example-web 2apps 2packages 3icons 3themes 2scripts 1example-worker 1tools")
     d.press([.Down, .Enter])
-    assert d.m.idea_repositories.len() == 1 && d.m.idea_repositories[0].path == "/repositories/example-web/packages/icons"
+    assert d.m.idea.repositories.len() == 1 && d.m.idea.repositories[0].path == "/repositories/example-web/packages/icons"
     d.press([.Enter])
-    assert d.m.idea_repositories.is_empty()
+    assert d.m.idea.repositories.is_empty()
     // On a folder that is none, Enter unfolds.
     d.press([.Home, .Down, .Enter])
-    assert d.m.idea_repositories.is_empty() && d.m.disk(.Page).open.contains("/repositories/archive")
+    assert d.m.idea.repositories.is_empty() && d.m.disk(.Page).open.contains("/repositories/archive")
 }
 
 test "a click unfolds a repository, and two clicks or its button add it" {
     let d = on_repositories()
     let row = tree_rows_in(d.m.disk_keys(d.m.top_layer())).index(3)
     assert d.click_on(row)
-    assert d.m.idea_repositories.is_empty() && d.m.disk(.Page).open.contains("/repositories/example-web")
+    assert d.m.idea.repositories.is_empty() && d.m.disk(.Page).open.contains("/repositories/example-web")
     assert d.click_on(row.child("take"))
     assert d.m.is_picked(.Page, "/repositories/example-web") && d.m.disk(.Page).open.contains("/repositories/example-web")
     d.m.update(.Disk(.Press("/repositories/example-api")))
@@ -77,18 +77,18 @@ test "what is typed over the tree is a repository only when it is added" {
     }
     d.m.update(.CloseDialog)
     d.show()
-    assert d.m.disk(.Page).typed == .Some("/nowhere") && d.m.idea_repositories.is_empty()
+    assert d.m.disk(.Page).typed == .Some("/nowhere") && d.m.idea.repositories.is_empty()
     assert d.click("$PICKER/walk/at/add")
     assert d.m.is_picked(.Page, "/nowhere") && d.m.disk(.Page).typed is .None
     // Added twice, it stays.
     d.m.update(.Disk(.Path("/nowhere")))
     d.m.update(.Disk(.AddTyped))
-    assert d.m.idea_repositories.len() == 1
+    assert d.m.idea.repositories.len() == 1
     // And the idea is made without what was only typed.
     d.m.update(.Disk(.Path("/typed")))
-    d.m.update(.Type { field: .IdeaTitle, text: "Better" })
+    d.m.update(.Idea(.Title("Better")))
     d.m.post_idea()
-    assert d.m.is_making && d.m.idea_repositories.len() == 1
+    assert d.m.idea.is_making && d.m.idea.repositories.len() == 1
 }
 
 test "hidden folders are asked for while the first folder is still read, and an old problem goes" {
@@ -305,7 +305,7 @@ test "a page and the dialog over it each have a browser, a path and repositories
     d.show()
     assert d.m.is_looking(.Dialog) && d.m.disk(.Dialog).top == "/repositories/tools" && d.m.triage.new_repositories.len() == 2
     assert d.disk_names() == was && d.m.disk(.Page).path_shown() == "/typed"
-    assert d.m.idea_repositories.len() == 1 && d.m.is_picked(.Page, "/repositories/example-api") && !d.m.is_picked(.Page, "/repositories/tools/release") && d.m.suggested(.Page) == suggested
+    assert d.m.idea.repositories.len() == 1 && d.m.is_picked(.Page, "/repositories/example-api") && !d.m.is_picked(.Page, "/repositories/tools/release") && d.m.suggested(.Page) == suggested
     assert d.w.rect_of(place_of("$PICKER/picked-0")) is .Some(_) && d.w.rect_of(place_of("$PICKER/picked-1")) is .None
     // An answer for the one says nothing to the other, whatever its round.
     let round = d.m.disk(.Page).round
@@ -363,13 +363,13 @@ test "the menu of a row opens with a key, and gives the keyboard back" {
 test "a number with Alt takes a repository that was used lately" {
     let d = on_repositories()
     d.send(.Key { key: .Char { ch: '2' }, mods: ui.Mods { opt: true } })
-    assert d.m.idea_repositories.len() == 1 && d.m.is_picked(.Page, "/repositories/example-api")
+    assert d.m.idea.repositories.len() == 1 && d.m.is_picked(.Page, "/repositories/example-api")
 }
 
 test "the tree is where its keys are looked for, wherever repositories are picked" {
     let look = Msg.Disk(.Open { destination: .Repository, from: "", workspace: "default" })
     let places: Vec<Vec<Msg>> = [
-        [.Go(.NewIdea), .Flip(.IdeaRepositories)], [.Go(.Change { at: 2, view: .Dashboard }), .AskRepositories]
+        [.Go(.NewIdea), .Idea(.Repositories(true))], [.Go(.Change { at: 2, view: .Dashboard }), .AskRepositories]
         [.Go(.Workspace { at: 0, view: .Files }), .Show(.NewProject), look.clone()], [.Go(.Archive), .Show(.NewFeedback), look.clone()]
         [.Go(.Project { at: 1, view: .Overview }), look.clone()], [.Go(.Feedback), .OpenEntry("halted-row"), look.clone()]
         [.Go(.Settings { page: LOCATIONS }), .Disk(.Open { destination: .Setting(["archiveRoot"]), from: "", workspace: "" })]
@@ -506,7 +506,7 @@ test "pages after each other share no browser, path or late answer, and a page k
     m.sample = .None
     let look = Msg.Disk(.Open { destination: .Repository, from: "/a", workspace: "default" })
     m.update(.Go(.NewIdea))
-    m.idea_repositories = []
+    m.idea.repositories = []
     m.update(.ToggleRepository("/r/web"))
     m.update(.Disk(.Repository("/half")))
     m.update(look.clone())
@@ -521,7 +521,7 @@ test "pages after each other share no browser, path or late answer, and a page k
         assert m.disk(.Page).top.is_empty()
         m.update(.Disk(.Repository("/half")))
     }
-    assert m.idea_repositories == [corvi_api.CheckoutSpec { path: "/r/web" }]
+    assert m.idea.repositories == [corvi_api.CheckoutSpec { path: "/r/web" }]
 }
 
 test "a folder of a workspace on another computer is read there, also one in it" {
@@ -566,11 +566,11 @@ test "a repository is made and picked with the keyboard alone" {
     d.send(.Commit { text: "mail" })
     d.press([.Enter])
     std.test.assert_eq("its rows", d.disk_names(), "0/repositories 1archive 1example-api 1example-web 1example-worker 1tools 2mail 2release")
-    assert d.m.is_picked(.Page, "/repositories/tools/mail") && d.m.idea_repositories.len() == 1
+    assert d.m.is_picked(.Page, "/repositories/tools/mail") && d.m.idea.repositories.len() == 1
     assert d.m.disk(.Page).cursor == "/repositories/tools/mail" && d.m.disk(.Page).new is .None
     // The keyboard goes on in the tree, so Enter takes it out again.
     d.press([.Enter])
-    assert d.m.idea_repositories.is_empty()
+    assert d.m.idea.repositories.is_empty()
 }
 
 test "a new repository goes in the selected folder, and beside a selected repository unless its menu is asked" {
@@ -619,7 +619,7 @@ test "a name that is taken is kept with the reason, for another try" {
         assert d.m.disk(.Page).new is .Some(it) && it.name == name && it.making is .None && it.problem.is_empty() == (name == "  ")
         assert (d.w.rect_of(place_of("$PICKER/walk/naming/problem")) is .Some(_)) == (name == "tools")
     }
-    assert d.m.idea_repositories.is_empty()
+    assert d.m.idea.repositories.is_empty()
     d.m.update(.Disk(.NewName("mail")))
     d.m.update(.Disk(.Create))
     assert d.m.is_picked(.Page, "/repositories/mail") && d.m.disk(.Page).new is .None
@@ -714,7 +714,7 @@ test "the button for a new repository keeps its words while a path is typed over
 test "a repository is made only where it can be picked at once" {
     let look = Msg.Disk(.Open { destination: .Repository, from: "", workspace: "default" })
     let places: Vec<(Vec<Msg>, bool)> = [
-        ([.Go(.NewIdea), .Flip(.IdeaRepositories)], true), ([.Go(.Change { at: 2, view: .Dashboard }), .AskRepositories], true)
+        ([.Go(.NewIdea), .Idea(.Repositories(true))], true), ([.Go(.Change { at: 2, view: .Dashboard }), .AskRepositories], true)
         ([.Go(.Archive), .Show(.NewFeedback), look.clone()], true), ([.Go(.Feedback), .OpenEntry("halted-row"), look.clone()], true)
         // A dialog over the page of a project is not about that project.
         ([.Go(.Project { at: 1, view: .Overview }), .Show(.NewFeedback), look.clone()], true)

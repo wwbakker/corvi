@@ -149,22 +149,52 @@ test "a deploy goes where the version was proved before it" {
     assert corvi_core.promotion(["accept", "production"], (m.azure.rows.get("api") ?? AzureRow {}).held ?? []) == .Some(("v2", "production"))
     m.update(.Azure(.Ask { service: "api", version: "v2", environment: "production" }))
     assert m.asked_of("versions").len() == 1
-    m.granted(.Azure(.Versions { service: "api" }), 200, "[{\"runId\":3,\"buildNumber\":\"3\",\"version\":\"v3\",\"branch\":\"main\",\"deployedTo\":[]},{\"runId\":4,\"buildNumber\":\"4\",\"branch\":\"main\",\"deployedTo\":[],\"running\":true}]")
+    m.granted(.Azure(.Versions { turn: m.over.turn }), 200, "[{\"runId\":3,\"buildNumber\":\"3\",\"version\":\"v3\",\"branch\":\"main\",\"deployedTo\":[]},{\"runId\":4,\"buildNumber\":\"4\",\"branch\":\"main\",\"deployedTo\":[],\"running\":true}]")
     // The promoted one is no build of late: it is offered all the same, with where the row saw it.
-    assert m.azure.deploying.to_pick().len() == 3 && m.azure.deploying.hurdle().is_empty() && m.azure.deploying.has_running()
+    assert m.over.deploy.to_pick().len() == 3 && m.over.deploy.hurdle().is_empty() && m.over.deploy.has_running()
     m.update(.Azure(.Version("v3")))
-    assert m.azure.deploying.hurdle() == "v3 is not on accept yet: deploy it there first."
+    assert m.over.deploy.hurdle() == "v3 is not on accept yet: deploy it there first."
     m.update(.Azure(.Start))
     assert m.asked_of("/deploy?").is_empty()
     m.update(.Azure(.Environment(0)))
-    m.granted(.Azure(.Branches { service: "api" }), 200, "{\"default\":\"main\",\"branches\":[\"main\",\"try\"]}")
-    m.update(.Pick { choice: .PipelineBranch, option: 2 })
+    m.granted(.Azure(.Branches { turn: m.over.turn }), 200, "{\"default\":\"main\",\"branches\":[\"main\",\"try\"]}")
+    m.update(.Azure(.PickBranch(2)))
     m.update(.Azure(.Start))
     assert m.asked_of("/deploy?") == ["POST /ext/azure-devops/services/api/deploy?workspace=oss {\"version\":\"v3\",\"environment\":\"accept\",\"target\":{\"organization\":\"o\",\"project\":\"p q\",\"pipelineId\":4},\"branch\":\"try\"}"]
-    m.granted(.Azure(.Started { service: "api", told: "Deploying." }), 409, "{\"error\":\"the project changed\"}")
-    assert m.dialog() == .Some(.Deploy) && m.azure.deploying.problem == "the project changed"
-    m.granted(.Azure(.Started { service: "api", told: "Deploying." }), 200, "{\"runId\":1}")
+    m.granted(.Azure(.Started { service: "api", told: "Deploying.", turn: m.over.turn }), 409, "{\"error\":\"the project changed\"}")
+    assert m.dialog() == .Some(.Deploy) && m.over.deploy.problem == "the project changed"
+    m.granted(.Azure(.Started { service: "api", told: "Deploying.", turn: m.over.turn }), 200, "{\"runId\":1}")
     assert m.dialog() is .None && m.notice == "Deploying."
+}
+
+test "a deploy that is answered after its dialog was closed is told, and leaves the one that is open now" {
+    let answers: Vec<(u64, str, str)> = [(200, "{\"runId\":1}", "Deploying v2 to accept."), (409, "{\"error\":\"the project changed\"}", "The deploy of api did not start: the project changed")]
+    for (status, body, said) in answers {
+        let m = on_azure()
+        m.update(.Azure(.Ask { service: "api", version: "v2", environment: "accept" }))
+        m.update(.Azure(.Start))
+        let turn = m.over.turn
+        m.update(.CloseDialog)
+        m.update(.Azure(.Ask { service: "api", version: "v3", environment: "accept" }))
+        // What the first one looked up is not for this one either.
+        m.granted(.Azure(.Branches { turn }), 200, "{\"default\":\"main\",\"branches\":[\"main\"]}")
+        m.granted(.Azure(.Versions { turn }), 200, "[]")
+        m.granted(.Azure(.Started { service: "api", told: "Deploying v2 to accept.", turn }), status, body)
+        std.test.assert_eq("notice", m.notice, said)
+        assert m.dialog() == .Some(.Deploy) && m.over.deploy.version == "v3" && m.over.deploy.problem.is_empty()
+        assert m.over.deploy.branches is .None && m.over.deploy.versions is .None
+    }
+}
+
+test "the branch of a pipeline is typed when there are none to pick, and the next dialog begins without it" {
+    let m = on_azure()
+    m.update(.Azure(.Ask { service: "api", version: "v2", environment: "accept" }))
+    m.granted(.Azure(.Branches { turn: m.over.turn }), 400, "{\"error\":\"no access\"}")
+    m.update(.Azure(.TypeBranch(" try ")))
+    assert m.over.deploy.reads_from() == "try"
+    m.update(.CloseDialog)
+    m.update(.Azure(.Ask { service: "api", version: "v2", environment: "accept" }))
+    assert m.over.deploy.reads_from().is_empty() && m.over.deploy.branch.is_empty()
 }
 
 test "what a change left behind is deleted after a question that names its git" {

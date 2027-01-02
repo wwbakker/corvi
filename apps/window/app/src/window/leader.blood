@@ -278,7 +278,7 @@ priv const BODY_PLACE: str = "body/page/behind/sheet/scroll/content"
 priv fn Model.idea_parts(m: Model, mut slots: Vec<Option<KeyCap>>) {
     let form = "${SHEET_PLACE}/form"
     for one in ["${PAGE_PLACE}/title-bar/create", "${PAGE_PLACE}/title-bar/discard", "$form/plan", "$form/side/tabs"] { slots.push(part([one.clone()])) }
-    if m.has(.IdeaRepositories) { return m.repository_parts("$FIELDS_OF_IDEA/repositories", mut slots) }
+    if m.idea.shows_repositories { return m.repository_parts("$FIELDS_OF_IDEA/repositories", mut slots) }
     let issues: Vec<str> = []
     for phase in ["issue", "repos"] { for (tracker, _) in m.trackers(phase) { issues.push("$FIELDS_OF_IDEA/issue-$tracker") } }
     slots.push(part(issues.view_of()))

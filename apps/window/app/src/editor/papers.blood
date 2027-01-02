@@ -307,7 +307,7 @@ fn Model.pads_on_screen(m: Model) -> Vec<(str, ui.Id)> {
         out.push((ENTRY_DETAILS, paper_area(["body", "page", "behind", "sheet", "scroll", "content", "details", "text"])))
         out.push((ENTRY_COMMENT, paper_area(["body", "page", "behind", "sheet", "scroll", "content", "comment"])))
     }
-    if m.dialog() == .Some(.Issues) && m.tracking.is_new { return [(ISSUE_WORDS, paper_area(["dialog", "middle", "panel", "about", "text"]))] }
+    if m.dialog() == .Some(.Issues) && m.over.tracking.is_new { return [(ISSUE_WORDS, paper_area(["dialog", "middle", "panel", "about", "text"]))] }
     let part = m.bench_words()
     if !part.is_empty() && m.has_bench() {
         let path = m.bench_path()

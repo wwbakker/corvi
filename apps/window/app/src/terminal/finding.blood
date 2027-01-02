@@ -41,8 +41,6 @@ fn find_bar_over(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
         let w = if room > 0.0 && room < FIND_W { room } else { FIND_W }
         let is_whole = w >= FIND_WHOLE_W
         v.row("bar", ui.Box { w: .Fixed(w), h: .Fixed(FIND_H), gap: 2.0, align: .Center, style: st }) { mut v =>
-            // What is beside its parts is no terminal.
-            v.on_input { move _e => .Pass }
             if is_whole { v.row("icon", ui.Box { w: .Fixed(26.0), h: .Fill, align: .Center, justify: .Center }) { mut v => glyph(mut v, "glass", .Search, 14.0, p.muted) } }
             // They are the field's: keys of an overlay would go before those of the view beside the terminal.
             let keys: Vec<(ui.KeyIn, ui.Mods, Msg)> = [(.Escape, ui.Mods {}, .Find(.Close))]

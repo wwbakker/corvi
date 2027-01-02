@@ -344,7 +344,7 @@ test "the new idea has its repositories on a tab of their own, and its plan besi
     assert d.click("$form/side/tabs/Repositories/open")
     assert d.is_there("$form/plan") && !d.is_there("$inside/project") && d.is_there("$inside/repositories")
     assert d.click("$inside/repositories/recent/row-0/recent-0")
-    assert d.m.idea_repositories.len() == 1 && d.is_there("$form/side/tabs/Repositories · 1/open")
+    assert d.m.idea.repositories.len() == 1 && d.is_there("$form/side/tabs/Repositories · 1/open")
     assert d.click("$form/side/tabs/Idea/open")
     // One click picks a project.
     assert d.click_on(place_of("$inside/project/choices").index(0).child("choice-1")) && !d.m.idea_project().is_empty()
@@ -382,6 +382,44 @@ test "a click on a tab brings its terminal to the front, and a drag does not" {
     assert d.m.wishes.len() == 1 && d.m.wishes[0].request.body == "{\"action\":\"move\",\"from\":1,\"to\":0}"
 }
 
+/// Press and let go of the right button. `ui.Input` has no button, so this is the loop of `ui.Scene.input_with` with one.
+priv fn Desk.right_click_at(mut d: Desk, x: f32, y: f32) {
+    d.send(.Move { x, y })
+    for ev in [ui.Input.Down { x, y }, .Up { x, y }] {
+        let (driver, pump) = ui.engine.InputDriver.begin_input_with_meta(mut d.w, ev, 0u64, ui.engine.InputMeta { button: .Right })
+        loop {
+            match move pump {
+                .Done => break
+                .Draw => {
+                    draw(d.m, mut d.w.draft)
+                    pump = driver.after_draw(mut d.w)
+                }
+                .On { msg } => {
+                    let cmds = ui.dispatch_prepare(mut d.w)
+                    let more = answer(mut d.m, move msg, move cmds)
+                    ui.dispatch_enqueue(mut d.w, move more)
+                    pump = driver.after_on(mut d.w)
+                }
+            }
+        }
+        d.show()
+    }
+}
+
+test "the right button on a terminal's tab opens its menu, and does not select it" {
+    let d = Desk.opened([.Go(.Change { at: 2, view: .Plan })])
+    let own = d.m.terminals_of(.Change(2))
+    let was = d.m.terminal
+    for i in 0..own.len() {
+        let .Some(at) = d.w.rect_of(place_of("body/page/head/terminals").index(own[i])) else { assert false; return }
+        d.right_click_at(at.x + 40.0, at.y + 12.0)
+        assert d.m.hung is .Some(it) && it.menu.key == tab_menu(own[i], i, own.len(), .Pointer { x: 0.0, y: 0.0 }).key
+        d.m.update(.CloseMenu)
+        d.show()
+    }
+    assert own.len() == 2 && d.m.terminal == was
+}
+
 /// Type into the field that has the focus, a letter at a time. Shown: the window draws after each.
 priv fn Desk.type_in(mut d: Desk, text: str, is_shown: bool) {
     for b in std.bytes.of_str(text) {
@@ -397,7 +435,7 @@ test "what is typed into a field stays in order" {
         let d = Desk.opened([.Go(.NewIdea)])
         assert d.click("body/page/behind/sheet/form/side/fields/inside/title/entry/field")
         d.type_in("abcdefghijklmnopqrstuvwxyz", is_shown)
-        assert d.m.text(.IdeaTitle) == "abcdefghijklmnopqrstuvwxyz"
+        assert d.m.idea.title == "abcdefghijklmnopqrstuvwxyz"
     }
 }
 
@@ -434,15 +472,15 @@ test "every dialog has its title and its buttons in a low window too, also with 
     let skills = Desk.opened([])
     let all: Vec<corvi_api.ImportableSkill> = []
     for i in 0..40u64 { all.push(corvi_api.ImportableSkill { name: "skill-$i", folder: "/skills", folder_label: "/skills" }) }
-    skills.m.config.skills = .Some(all)
     skills.m.open_dialog(.ImportSkills)
+    skills.m.over.skills.all = .Some(all)
     std.test.assert_eq("skills", skills.cut_off(500.0), "")
     let sessions = Desk.opened([.Go(.Project { at: 1, view: .Overview }), .Show(.NewTerminal)])
     for i in 0..10u64 { sessions.m.over.terminal.sessions.push(corvi_api.HarnessSession { harness: "claude", id: "s$i", cwd: "", where_: "", updated_at: "" }) }
     std.test.assert_eq("sessions", sessions.cut_off(500.0), "")
     let commit = Desk.opened([.Go(.Change { at: 2, view: .Files }), .Files(.AskCommit)])
-    commit.m.cabinet.git.problem = "Not all of it could be committed."
-    for i in 0..3u64 { commit.m.cabinet.git.results.push(corvi_api.CommitResult { repo: "/r$i", name: "r$i", ok: false, error: "A hook refused it." }) }
+    commit.m.over.commit.problem = "Not all of it could be committed."
+    for i in 0..3u64 { commit.m.over.commit.results.push(corvi_api.CommitResult { repo: "/r$i", name: "r$i", ok: false, error: "A hook refused it." }) }
     assert commit.m.dialog() == .Some(.Commit)
     std.test.assert_eq("commit", commit.cut_off(500.0), "")
     let picture = Desk.opened([.Go(.Feedback)])

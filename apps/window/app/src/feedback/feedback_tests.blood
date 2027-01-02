@@ -305,7 +305,7 @@ test "an entry is commented, marked, merged, turned into a change and deleted" {
     m.update(.Triage(.PickMerge("e2")))
     m.update(.Triage(.Merge))
     std.test.assert_eq("merge", m.sent(), "POST /feedback/e1/merge?workspace=default {\"sources\":[\"e2\"]}\n")
-    m.granted(.EntryMerged, 200, "{\"entry\":${entry_json("e1", ",\"description\":\"Slow\"$PLAIN_ORIGIN")},\"merged\":[\"e2\"]}")
+    m.granted(.EntryMerged { turn: m.over.turn }, 200, "{\"entry\":${entry_json("e1", ",\"description\":\"Slow\"$PLAIN_ORIGIN")},\"merged\":[\"e2\"]}")
     assert m.dialog() is .None
     m.update(.Flip(.ConvertAgent))
     m.update(.ConvertEntry)
@@ -942,6 +942,26 @@ test "an entry leads to a finished one that was not read" {
     assert one.description == "Fast" && m.typed_part(.Description) == "Fast"
 }
 
+test "a merge that is done after its dialog was closed leaves the one that is open now" {
+    let m = at_feedback("${entry_json("e1", ",\"description\":\"Slow\"$PLAIN_ORIGIN")},${entry_json("e2", ",\"description\":\"Slower\"$PLAIN_ORIGIN")}")
+    m.update(.OpenEntry("e1"))
+    m.update(.Triage(.AskMerge))
+    m.update(.Triage(.PickMerge("e2")))
+    m.update(.Triage(.Merge))
+    let turn = m.over.turn
+    m.update(.CloseDialog)
+    m.update(.Triage(.AskMerge))
+    assert m.over.merging.is_empty()
+    m.granted(.EntryMerged { turn }, 200, "{\"entry\":${entry_json("e1", ",\"description\":\"Slow\"$PLAIN_ORIGIN")},\"merged\":[\"e2\"]}")
+    assert m.dialog() == .Some(.MergeEntries)
+    m.update(.Show(.NewFeedback))
+    m.granted(.EntryMerged { turn }, 409, "{\"error\":\"It is gone.\"}")
+    assert m.dialog() == .Some(.NewFeedback) && m.triage.problem.is_empty() && m.notice == "The entries were not merged: It is gone."
+    m.update(.Triage(.AskMerge))
+    m.granted(.EntryMerged { turn: m.over.turn }, 409, "{\"error\":\"It is gone.\"}")
+    assert m.dialog() == .Some(.MergeEntries) && m.triage.problem == "It is gone."
+}
+
 test "a search for entries to merge reads the finished ones too" {
     let m = at_feedback("")
     m.shelf.all_read = []
@@ -950,7 +970,7 @@ test "a search for entries to merge reads the finished ones too" {
     m.update(.Triage(.AskMerge))
     m.follow()
     assert !m.sent().contains("GET /feedback?workspace=default ") && m.unread_finished().is_empty()
-    m.update(.Type { field: .OtherSearch, text: "old" })
+    m.update(.Triage(.SearchOthers("old")))
     m.follow()
     assert m.sent().contains("GET /feedback?workspace=default ") && !m.unread_finished().is_empty()
     m.granted(.AllEntries { workspace: "default" }, 200, "{\"entries\":[${entry_json("e1", ",\"description\":\"Slow\"$PLAIN_ORIGIN")},${finished_entry("e2", "Old")}]}")

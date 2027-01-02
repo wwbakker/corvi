@@ -104,9 +104,9 @@ test "New change on Change archive starts in the project that was used last" {
     for to in [Screen.Change { at: change, view: .Plan }, .Archive] { m.update(.Go(to)) }
     m.update(.NewIdeaHere)
     assert m.idea_workspace() == "default" && m.idea_project() == "the-interface"
-    assert m.idea_repositories.map({ one => one.path.clone() }) == m.projects[web].repositories.map({ one => one.path.clone() })
+    assert m.idea.repositories.map({ one => one.path.clone() }) == m.projects[web].repositories.map({ one => one.path.clone() })
     // One that was begun stays where it is.
-    m.update(.Type { field: .IdeaTitle, text: "Search" })
+    m.update(.Idea(.Title("Search")))
     for to in [Screen.Project { at: tests, view: .Overview }, .Archive] { m.update(.Go(to)) }
     m.update(.NewIdeaHere)
     assert m.screen == .NewIdea && m.idea_project() == "the-interface" && m.idea_name() == "Search"
@@ -162,7 +162,7 @@ test "the empty title of an idea says what it will be called" {
     let m = after([.Go(.NewIdea)])
     assert m.title_hint().starts_with("named by")
     m.update(written("# Search every change"))
-    assert m.title_hint() == "Search every change" && m.text(.IdeaTitle).is_empty()
+    assert m.title_hint() == "Search every change" && m.idea.title.is_empty()
 }
 
 test "an idea without a name is not created" {
@@ -234,7 +234,7 @@ test "discarding an idea leaves nothing of it, and going elsewhere keeps it" {
 }
 
 test "a change that is started in a project belongs to it" {
-    let m = after([.NewIdeaIn(1), .Type { field: .IdeaTitle, text: "Search" }, .CreateIdea])
+    let m = after([.NewIdeaIn(1), .Idea(.Title("Search")), .CreateIdea])
     assert m.changes[m.changes.len() - 1].project == "the-interface"
 }
 

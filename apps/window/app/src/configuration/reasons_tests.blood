@@ -63,7 +63,7 @@ test "a child decision follows from the one that is open" {
     let (m, _) = on_decision()
     m.update(.Reason(.Open("workspace:principles/simple")))
     m.update(.Reason(.AddChild))
-    m.update(.Type { field: .FileName, text: "one-window" })
+    m.update(.Files(.NameTyped("one-window")))
     m.update(.Files(.Name))
     let asked = m.sent()
     assert asked.contains("\"file\":\"principles/decisions/one-window.decision.md\"") && asked.contains("  - id: simple\\n    because: Why it follows from simple.")

@@ -8,24 +8,6 @@ const AZURE_READS: u64 = 4
 /// What was read of a service, and why the last read failed.
 pub struct AzureRow { held: Option<Vec<corvi_api.Deployed>> = Option.None, problem: str = "", main: Option<corvi_api.MainBuilds> = Option.None, main_problem: str = "" }
 
-/// The deploy that is being put together.
-pub struct Deploying {
-    service: str = ""
-    /// Taken when the dialog opens: a later read must not move it.
-    target: Option<corvi_api.DeployTarget> = Option.None
-    environments: Vec<str> = []
-    environment: u64 = 0
-    version: str = ""
-    /// What the row offered, and where the row saw it.
-    offered: str = ""
-    offered_on: Vec<str> = []
-    versions: Option<Vec<corvi_api.Buildable>> = Option.None
-    branches: Option<corvi_api.PipelineBranches> = Option.None
-    is_listing: bool = false
-    is_busy: bool = false
-    problem: str = ""
-}
-
 pub struct Azure {
     listing: Option<corvi_api.AzureServices> = Option.None
     problem: str = ""
@@ -37,7 +19,6 @@ pub struct Azure {
     rows: Map<str, AzureRow> = Map.new()
     /// Reads that are out.
     out: u64 = 0
-    deploying: Deploying = Deploying {}
 }
 
 @derive(Eq, Show)
@@ -48,6 +29,9 @@ pub enum AzureDeed {
     Environment(u64)
     Version(str)
     Branches
+    /// The branch the pipeline is read from: one of those, or typed.
+    PickBranch(u64)
+    TypeBranch(str)
     Start
 }
 
@@ -57,9 +41,10 @@ pub enum AzureErrand {
     List { is_fresh: bool }
     Held { service: str }
     Main { service: str }
-    Versions { service: str }
-    Branches { service: str }
-    Started { service: str, told: str }
+    /// For the dialog of this turn.
+    Versions { turn: u64 }
+    Branches { turn: u64 }
+    Started { service: str, told: str, turn: u64 }
 }
 
 /// The workspaces that use it.
@@ -136,37 +121,8 @@ priv fn AzureRow.is_deploying(r: AzureRow) -> bool {
 
 /// The builds of the service in the dialog, again while one of them runs.
 fn Model.follow_deploy(mut m: Model) {
-    let of = "$AZURE/${corvi_core.escaped(m.azure.deploying.service)}"
-    let service = m.azure.deploying.service.clone()
-    m.want(in_workspace(m.azure_workspace(), "$of/versions", "refresh=1${target_query(m.azure.deploying.target)}"), .AzureBuilds, .Azure(.Versions { service }))
-}
-
-fn Deploying.has_running(d: Deploying) -> bool {
-    if d.versions is .Some(all) { for one in all { if one.running ?? false { return true } } }
-    false
-}
-
-/// What can be picked: the builds, and what the row offered when it is not one of them.
-fn Deploying.to_pick(d: Deploying) -> Vec<corvi_api.Buildable> {
-    let .Some(all) = d.versions else { return [] }
-    let out: Vec<corvi_api.Buildable> = []
-    let is_listed = d.offered.is_empty()
-    for one in all { if one.version == d.offered { is_listed = true } }
-    if !is_listed { out.push(corvi_api.Buildable { run: 0, number: "", version: d.offered.clone(), branch: "", finished_at: "", deployed_to: d.offered_on.clone(), running: .None, started_at: "", expected_ms: .None }) }
-    for one in all { out.push(one.clone()) }
-    out
-}
-
-/// Why it cannot go there: an environment gets what the one before it has proved.
-fn Deploying.hurdle(d: Deploying) -> str {
-    if d.environment == 0 || d.environment >= d.environments.len() || d.version.is_empty() { return "" }
-    let before = d.environments[d.environment - 1].clone()
-    for one in d.to_pick() {
-        if one.version != d.version { continue }
-        for on in one.deployed_to { if on == before { return "" } }
-        return "${d.version} is not on $before yet: deploy it there first."
-    }
-    ""
+    let of = "$AZURE/${corvi_core.escaped(m.over.deploy.service)}"
+    m.want(in_workspace(m.azure_workspace(), "$of/versions", "refresh=1${target_query(m.over.deploy.target)}"), .AzureBuilds, .Azure(.Versions { turn: m.over.turn }))
 }
 
 fn Model.azure_deed(mut m: Model, deed: AzureDeed) {
@@ -180,44 +136,36 @@ fn Model.azure_deed(mut m: Model, deed: AzureDeed) {
             for i in 0..listing.environments.len() { if listing.environments[i] == environment { at = i } }
             let on: Vec<str> = []
             if m.azure.rows.get_view(service) is .Some(row) && row.held is .Some(held) { on = corvi_core.settled_on(version, held.view_of()) }
-            m.azure.deploying = Deploying {
+            m.open_dialog(.Deploy)
+            m.over.deploy = DeployForm {
                 service: service.clone(), target: corvi_core.deploy_target_of(listing, service), environments: listing.environments.clone(), environment: at
                 version: version.clone(), offered: version.clone(), offered_on: move on
             }
-            m.picks.insert(.PipelineBranch, 0)
-            m.write(.PipelineBranch, "")
-            m.open_dialog(.Deploy)
         }
-        .Environment(at) => m.azure.deploying.environment = at
-        .Version(version) => m.azure.deploying.version = version.clone()
+        .Environment(at) => m.over.deploy.environment = at
+        .Version(version) => m.over.deploy.version = version.clone()
+        .PickBranch(at) => m.over.deploy.branch_at = at
+        .TypeBranch(text) => m.over.deploy.branch = text.clone()
         .Branches => {
-            m.azure.deploying.is_listing = true
-            let target = target_query(m.azure.deploying.target)
-            let path = in_workspace(m.azure_workspace(), "$AZURE/${corvi_core.escaped(m.azure.deploying.service)}/pipeline-branches", if target.is_empty() { "" } else { target[1..target.len()].clone() })
-            m.wishes.push(Wish { request: corvi_core.Request.read(path), then: .Azure(.Branches { service: m.azure.deploying.service.clone() }) })
+            m.over.deploy.is_listing = true
+            let target = target_query(m.over.deploy.target)
+            let path = in_workspace(m.azure_workspace(), "$AZURE/${corvi_core.escaped(m.over.deploy.service)}/pipeline-branches", if target.is_empty() { "" } else { target[1..target.len()].clone() })
+            m.wishes.push(Wish { request: corvi_core.Request.read(path), then: .Azure(.Branches { turn: m.over.turn }) })
         }
         .Start => {
-            if m.azure.deploying.is_busy || m.azure.deploying.version.is_empty() || !m.azure.deploying.hurdle().is_empty() { return }
-            let .Some(target) = m.azure.deploying.target.clone() else { return }
-            m.azure.deploying.is_busy = true
-            m.azure.deploying.problem = ""
-            let service = m.azure.deploying.service.clone()
-            let version = m.azure.deploying.version.clone()
-            let environment = m.azure.deploying.environments[m.azure.deploying.environment].clone()
-            let branch = m.deploy_branch()
+            if m.over.deploy.is_busy || m.over.deploy.version.is_empty() || !m.over.deploy.hurdle().is_empty() { return }
+            let .Some(target) = m.over.deploy.target.clone() else { return }
+            m.over.deploy.is_busy = true
+            m.over.deploy.problem = ""
+            let service = m.over.deploy.service.clone()
+            let version = m.over.deploy.version.clone()
+            let environment = m.over.deploy.environments[m.over.deploy.environment].clone()
+            let branch = m.over.deploy.reads_from()
             let told = "Deploying $version to $environment${if branch.is_empty() { "" } else { " from $branch" }}."
             let body = std.json.encode(corvi_api.DeployRequest { version, environment, target, branch })
-            m.wishes.push(Wish { request: corvi_core.Request { method: "POST", path: in_workspace(m.azure_workspace(), "$AZURE/${corvi_core.escaped(service)}/deploy", ""), body }, then: .Azure(.Started { service, told }) })
+            m.wishes.push(Wish { request: corvi_core.Request { method: "POST", path: in_workspace(m.azure_workspace(), "$AZURE/${corvi_core.escaped(service)}/deploy", ""), body }, then: .Azure(.Started { service, told, turn: m.over.turn }) })
         }
     }
-}
-
-/// The branch the pipeline itself is read from; empty for its own.
-priv fn Model.deploy_branch(m: Model) -> str {
-    let .Some(all) = m.azure.deploying.branches else { return "" }
-    if all.branches.is_empty() { return m.text(.PipelineBranch).trim() }
-    let n = m.picked(.PipelineBranch)
-    if n > 0 && n <= all.branches.len() { all.branches[n - 1].clone() } else { "" }
 }
 
 /// A read that `want_azure` counted is not out any more.
@@ -262,24 +210,16 @@ fn Model.azure_heard(mut m: Model, errand: AzureErrand, status: u64, body: str) 
             if is_good && (try std.json.decode<corvi_api.MainBuilds>(body)) is .Ok(it) { row.main = .Some(move it) }
             m.azure.rows.insert(service.clone(), move row)
         }
-        .Versions { service } => if service == m.azure.deploying.service && !m.azure.deploying.is_busy {
-            m.azure.deploying.problem = trouble
-            if is_good && (try std.json.decode<Vec<corvi_api.Buildable>>(body)) is .Ok(it) {
-                for one in it { if m.azure.deploying.version.is_empty() { m.azure.deploying.version = one.version.clone() } }
-                m.azure.deploying.versions = .Some(move it)
+        .Versions { turn } => if turn == m.over.turn { m.over.deploy.take_versions(status, body) }
+        .Branches { turn } => if turn == m.over.turn { m.over.deploy.take_branches(status, body) }
+        .Started { service, told, turn } => {
+            let is_awaited = turn == m.over.turn
+            if is_awaited { m.over.deploy.is_busy = false }
+            if !is_good {
+                if is_awaited { m.over.deploy.problem = trouble } else { m.notice = "The deploy of $service did not start: $trouble" }
+                return
             }
-        }
-        .Branches { service } => if service == m.azure.deploying.service {
-            m.azure.deploying.is_listing = false
-            if is_good && (try std.json.decode<corvi_api.PipelineBranches>(body)) is .Ok(it) { m.azure.deploying.branches = .Some(move it) }
-            // The field can still be typed in.
-            else { m.azure.deploying.branches = .Some(corvi_api.PipelineBranches { default: "", branches: [], error: trouble }) }
-        }
-        .Started { service, told } => {
-            m.azure.deploying.is_busy = false
-            m.azure.deploying.problem = trouble
-            if !is_good { return }
-            if m.dialog() == .Some(.Deploy) { m.close_dialog() }
+            if is_awaited { m.close_dialog() }
             m.notice = told.clone()
             // What it changes is seen at once.
             m.shelf.asked.retain({ one => !one.path.starts_with("$AZURE/${corvi_core.escaped(service)}/deployments") })
@@ -392,52 +332,52 @@ priv fn meter(mut v: ui.View<Msg>, p: Palette, key: str, share: f32) {
 }
 
 fn deploy_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
-    title(mut v, p, "Deploy ${m.azure.deploying.service}")
-    if !m.azure.deploying.problem.is_empty() { prose(mut v, "problem", m.azure.deploying.problem, 13.0, p.error) }
-    let names = m.azure.deploying.environments.clone()
-    segments(mut v, p, "environments", names.view_of(), m.azure.deploying.environment) { i => .Azure(.Environment(i)) }
-    let choices = m.azure.deploying.to_pick()
+    title(mut v, p, "Deploy ${m.over.deploy.service}")
+    if !m.over.deploy.problem.is_empty() { prose(mut v, "problem", m.over.deploy.problem, 13.0, p.error) }
+    let names = m.over.deploy.environments.clone()
+    segments(mut v, p, "environments", names.view_of(), m.over.deploy.environment) { i => .Azure(.Environment(i)) }
+    let choices = m.over.deploy.to_pick()
     let st = v.style(well_style(p))
     v.col("versions", ui.Box { h: .Fixed(230.0), style: st }) { mut v =>
         v.scroll("scroll", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(6.0) }) { mut v =>
             v.col("all", ui.Box { gap: 2.0 }) { mut v =>
-                if m.azure.deploying.versions is .None { say(mut v, "reading", "Reading what the builds produced…", 13.0, ui.FACE_REGULAR, p.muted) }
+                if m.over.deploy.versions is .None { say(mut v, "reading", "Reading what the builds produced…", 13.0, ui.FACE_REGULAR, p.muted) }
                 else if choices.len() == 0 { prose(mut v, "none", "No builds with a version. Is there a build pipeline for this?", 13.0, p.muted) }
                 for i in 0..choices.len() { version_row(m, p, i, choices[i], mut v) }
             }
         }
     }
-    let hurdle = m.azure.deploying.hurdle()
+    let hurdle = m.over.deploy.hurdle()
     if !hurdle.is_empty() { prose(mut v, "hurdle", hurdle, 13.0, p.warn) }
-    if m.azure.deploying.target is .None { prose(mut v, "nowhere", "This page does not know which Azure DevOps organisation it was read from. Set it in the settings.", 13.0, p.warn) }
-    let help = if m.azure.deploying.branches is .Some(it) && !it.error.is_empty() { it.error.clone() } else { "The branch the pipeline definition is read from; the default is its own." }
+    if m.over.deploy.target is .None { prose(mut v, "nowhere", "This page does not know which Azure DevOps organisation it was read from. Set it in the settings.", 13.0, p.warn) }
+    let help = if m.over.deploy.branches is .Some(it) && !it.error.is_empty() { it.error.clone() } else { "The branch the pipeline definition is read from; the default is its own." }
     labelled(mut v, p, "branch", "Pipeline version", help) { mut v =>
-        if m.azure.deploying.branches is .Some(it) {
-            if it.branches.is_empty() { entry(m, mut v, p, .PipelineBranch, "entry", "Pipeline version", "branch the pipeline is read from", .Fixed(34.0)) }
+        if m.over.deploy.branches is .Some(it) {
+            if it.branches.is_empty() { entry_of(mut v, p, "entry", "Pipeline version", "branch the pipeline is read from", .Fixed(34.0), false, m.over.deploy.branch) { move text => Msg.Azure(.TypeBranch(text)) } }
             else {
                 let names: Vec<str> = [if it.default.is_empty() { "default branch" } else { "default branch (${it.default})" }]
                 for one in it.branches { names.push(one.clone()) }
-                select(m, mut v, p, .PipelineBranch, .Fill, names.view_of())
+                select_of(m, mut v, p, "pipeline-branch", option_at(names.view_of(), m.over.deploy.branch_at), names.view_of(), .Some(m.over.deploy.branch_at)) { i => Msg.Azure(.PickBranch(i)) }
             }
         } else {
             v.row("default", ui.Box { gap: 10.0, align: .Center }) { mut v =>
                 say(mut v, "name", "default branch", 13.0, ui.FACE_REGULAR, p.text)
-                button(mut v, p, "change", if m.azure.deploying.is_listing { "Reading…" } else { "Change" }, if m.azure.deploying.is_listing { .Off } else { .Plain }, .Azure(.Branches))
+                button(mut v, p, "change", if m.over.deploy.is_listing { "Reading…" } else { "Change" }, if m.over.deploy.is_listing { .Off } else { .Plain }, .Azure(.Branches))
             }
         }
     }
-    let at = m.azure.deploying.environment
+    let at = m.over.deploy.environment
     let environment = if at < names.len() { names[at].clone() } else { "" }
-    let can = !m.azure.deploying.is_busy && !m.azure.deploying.version.is_empty() && !environment.is_empty() && hurdle.is_empty() && m.azure.deploying.target is .Some(_)
+    let can = !m.over.deploy.is_busy && !m.over.deploy.version.is_empty() && !environment.is_empty() && hurdle.is_empty() && m.over.deploy.target is .Some(_)
     // The last one is what cannot be taken back.
     let tone: Tone = if !can { .Off } else if at + 1 == names.len() { .Accent } else { .Primary }
-    let version = if m.azure.deploying.version.is_empty() { "…" } else { m.azure.deploying.version.clone() }
-    actions(m, mut v, p, if m.azure.deploying.is_busy { "Starting…" } else { "Deploy $version to $environment" }, tone, .Azure(.Start))
+    let version = if m.over.deploy.version.is_empty() { "…" } else { m.over.deploy.version.clone() }
+    actions(m, mut v, p, if m.over.deploy.is_busy { "Starting…" } else { "Deploy $version to $environment" }, tone, .Azure(.Start))
 }
 
 priv fn version_row(m: Model, p: Palette, at: u64, one: corvi_api.Buildable, mut v: ui.View<Msg>) {
     let is_running = one.running ?? false
-    let on = !is_running && one.version == m.azure.deploying.version
+    let on = !is_running && one.version == m.over.deploy.version
     let st = v.style(ui.Style { bg: .Some(if on { p.selection } else { ui.Color.clear() }), hover_bg: .Some(if on { p.selection } else { p.hover }), radius: 5.0, pad: ui.Insets.xy(9.0, 0.0) })
     v.row_ix(at, ui.Box { h: .Fixed(28.0), gap: 9.0, align: .Center, style: st }) { mut v =>
         if !is_running && !one.version.is_empty() { v.on_click(.Azure(.Version(one.version.clone()))) }
@@ -446,7 +386,7 @@ priv fn version_row(m: Model, p: Palette, at: u64, one: corvi_api.Buildable, mut
         if !one.finished_at.is_empty() { say(mut v, "when", m.shelf.zone.moment(one.finished_at), 11.5, ui.FACE_REGULAR, p.muted) }
         if is_running { progress_bar(m, p, "progress", one.started_at, one.expected_ms, mut v) }
         if one.deployed_to.len() > 0 {
-            let last = m.azure.deploying.environments[m.azure.deploying.environments.len() - 1].clone()
+            let last = m.over.deploy.environments[m.over.deploy.environments.len() - 1].clone()
             let is_there = false
             for name in one.deployed_to { if name == last { is_there = true } }
             say(mut v, "where", "on ${std.text.join(one.deployed_to, " and ")}", 11.5, ui.FACE_REGULAR, if is_there { p.ok } else { p.warn })

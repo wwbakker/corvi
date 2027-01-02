@@ -1,0 +1,59 @@
+/// The dialog that commits. It knows no window; its message is on the paper `commit`, which stays when the dialog closes.
+namespace corvi_desktop
+
+pub struct CommitForm {
+    /// Which files it takes: repository and path.
+    ticked: Vec<str> = []
+    /// What came of it in each repository, when not all of them could.
+    results: Vec<corvi_api.CommitResult> = []
+    is_busy: bool = false
+    problem: str = ""
+}
+
+/// What is staged goes into a commit, or everything when nothing is.
+fn CommitForm.of(locals: Vec<corvi_api.LocalStatus>) -> CommitForm {
+    let staged: Vec<str> = []
+    let all: Vec<str> = []
+    for local in locals {
+        for f in local.files {
+            all.push(tick_key(local.repo, f.path))
+            if f.staged { staged.push(tick_key(local.repo, f.path)) }
+        }
+    }
+    CommitForm { ticked: if staged.len() > 0 { staged } else { all } }
+}
+
+fn CommitForm.tick(mut f: CommitForm, key: str) { if f.ticked.contains(key) { f.ticked.retain({ one => one != key }) } else { f.ticked.push(key.clone()) } }
+
+fn CommitForm.commit(mut f: CommitForm, mut g: Git, b: Browse, message: str, turn: u64, mut out: Vec<WindowAsk>) {
+    if message.is_empty() || f.ticked.len() == 0 || f.is_busy { return }
+    let files: Map<str, Vec<str>> = Map.new()
+    for local in g.locals_in(b) {
+        let picked: Vec<str> = []
+        for one in local.files { if f.ticked.contains(tick_key(local.repo, one.path)) { picked.push(one.path.clone()) } }
+        if picked.len() > 0 { files.insert(local.repo.clone(), move picked) }
+    }
+    f.problem = ""
+    f.is_busy = true
+    g.ask(b, "POST", "/commit", std.json.encode(corvi_api.CommitRequest { message: message.clone(), files: move files }), .Committed { turn }, mut out)
+}
+
+/// The answer. When the dialog that asked is gone, all of it is told in a notice, and this one stays as it is.
+fn CommitForm.heard(mut f: CommitForm, is_awaited: bool, status: u64, body: str, mut out: Vec<WindowAsk>) -> Option<Gone> {
+    if is_awaited { f.is_busy = false }
+    let Ok(results) = try std.json.decode<Vec<corvi_api.CommitResult>>(body) else {
+        let why = corvi_core.refusal_of(status, body)
+        if is_awaited { f.problem = why } else { out.push(.Say("Nothing was committed: $why")) }
+        return .None
+    }
+    let done: Vec<str> = []
+    let failed: Vec<str> = []
+    for one in results { if one.ok { done.push("${one.name}: ${one.hash}") } else { failed.push("${one.name}: ${one.error}") } }
+    if is_awaited {
+        f.results = move results
+        if failed.is_empty() { out.push(.CloseDialog) }
+    }
+    if failed.is_empty() { out.push(.Say("Committed ${std.text.join(done, ", ")}.")) }
+    else if !is_awaited { out.push(.Say("${if done.is_empty() { "" } else { "Committed ${std.text.join(done, ", ")}. " }}Not committed: ${std.text.join(failed, " · ")}")) }
+    .Some(.Patch)
+}

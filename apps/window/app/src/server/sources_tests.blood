@@ -288,8 +288,8 @@ test "the questions of every server are known" {
 test "a new idea is made where its workspace lives" {
     let m = both()
     m.go(.NewIdea)
-    m.picks.insert(.IdeaWorkspace, 1)
-    m.write(.IdeaTitle, "Far")
+    m.update(.Pick { choice: .IdeaWorkspace, option: 1 })
+    m.idea.title = "Far"
     m.follow()
     let asked = m.goes_out()
     assert asked.contains("GET /remote/acme/api/wizard?workspace=main ") && asked.contains("GET /remote/acme/api/repos/recent?workspace=main ")

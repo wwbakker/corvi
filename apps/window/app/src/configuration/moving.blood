@@ -16,6 +16,8 @@ pub struct Moving {
     /// It goes where what names it cannot follow: another place, or out of a checkout's own configuration.
     is_leaving: bool
     references: Vec<corvi_api.ConfigReference>
+    /// Of the dialog that asked for its name; none when it was pasted or dragged.
+    turn: Option<u64>
 }
 
 /// Files on their way from one place to another.
@@ -69,14 +71,14 @@ priv fn area_of(file: str) -> str {
 }
 
 /// Look for what names a file before it moves.
-fn Moves.look(mut s: Moves, b: Browse, from: str, to_mount: u64, to: str, git: bool, mut out: Vec<WindowAsk>) {
+fn Moves.look(mut s: Moves, b: Browse, from: str, to_mount: u64, to: str, git: bool, turn: Option<u64>, mut out: Vec<WindowAsk>) {
     let .Some((mount, file)) = b.spot(from) else { return }
     let root = b.mounts[mount].root.clone()
     // The folder of the area itself has no place in it either.
     let is_leaving = mount != to_mount || (root.tag == "checkout" && (area_of(file) == file || area_of(file) != area_of(to)))
     let asked = "/config/references?${corvi_core.root_query(root)}&from=${corvi_core.escaped(file)}"
     if !is_leaving { asked.push("&to=${corvi_core.escaped(to)}") }
-    s.moving = .Some(Moving { of: b.key.clone(), from: from.clone(), mount, file, to_mount, to: to.clone(), git, is_leaving, references: [] })
+    s.moving = .Some(Moving { of: b.key.clone(), from: from.clone(), mount, file, to_mount, to: to.clone(), git, is_leaving, references: [], turn })
     out.push(sent("GET", asked, "", .Config(.References)))
 }
 
@@ -92,13 +94,13 @@ fn Moves.go(mut s: Moves, b: Browse, rewrite: bool, mut out: Vec<WindowAsk>) -> 
     let root = b.mounts[it.mount].root.clone()
     if !it.is_leaving {
         let body = std.json.encode(corvi_api.ConfigMove { root: root.clone(), from: it.file.clone(), to: it.to.clone(), rewrite, git })
-        out.push(sent("POST", "/config/move${corvi_core.root_within(root)}", body, .Config(.Moved { from: it.from.clone(), mount: it.mount })))
+        out.push(sent("POST", "/config/move${corvi_core.root_within(root)}", body, .Config(.Moved { from: it.from.clone(), mount: it.mount, turn: it.turn })))
         return .Going
     }
     if root.tag == "workspace" { return s.carry(b, it.from, it.mount, it.file, it.to_mount, it.to, true, mut out) }
     let to_root: Option<corvi_api.FileRoot> = if it.mount == it.to_mount { .None } else { .Some(b.mounts[it.to_mount].root.clone()) }
     let body = std.json.encode(corvi_api.FileMove { root: root.clone(), from: it.file.clone(), to: it.to.clone(), to_root, git })
-    out.push(sent("POST", "/files/move${corvi_core.root_within(root)}", body, .Placed { from: it.from.clone(), kind: .Moved { mount: it.to_mount } }))
+    out.push(sent("POST", "/files/move${corvi_core.root_within(root)}", body, .Placed { from: it.from.clone(), kind: .Moved { mount: it.to_mount }, turn: it.turn }))
     .Going
 }
 

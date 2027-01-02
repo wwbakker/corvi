@@ -34,9 +34,9 @@ test "several are moved one after the other, and it stops at the one that fails"
     m.update(.Files(.Paste("web/src")))
     let first = m.sent()
     assert first.contains("POST /files/copy") && first.contains("\"from\":\"a.ts\"") && !first.contains("PLAN.md")
-    m.granted(.Placed { from: "web/a.ts", kind: .Copied { mount: 0 } }, 200, "{\"file\":\"src/a.ts\"}")
+    m.granted(.Placed { from: "web/a.ts", kind: .Copied { mount: 0 }, turn: .None }, 200, "{\"file\":\"src/a.ts\"}")
     assert m.sent().contains("\"from\":\"PLAN.md\"")
-    m.granted(.Placed { from: "PLAN.md", kind: .Copied { mount: 0 } }, 409, "{\"error\":\"There is one.\"}")
+    m.granted(.Placed { from: "PLAN.md", kind: .Copied { mount: 0 }, turn: .None }, 409, "{\"error\":\"There is one.\"}")
     std.test.assert_eq("notice", m.notice.clone(), "Copied 1 of 2. PLAN.md failed: There is one.")
     assert m.cabinet.work.queue is .None
 }
@@ -44,14 +44,14 @@ test "several are moved one after the other, and it stops at the one that fails"
 test "deleting several says what all of them lose, and does it in turn" {
     let m = with_two()
     m.update(.Files(.AskDelete("web/a.ts")))
-    assert m.dialog() == .Some(.DeleteFile) && m.cabinet.work.deleting.len() == 2
+    assert m.dialog() == .Some(.DeleteFile) && m.over.deleting.paths.len() == 2
     let _ = m.sent()
     m.update(.Files(.Delete))
     assert m.sent().is_empty()
-    m.granted(.Assessed { path: "web/a.ts" }, 200, "{\"file\":\"a.ts\",\"kind\":\"file\",\"files\":1,\"lost\":[],\"lostCount\":0,\"revision\":\"r1\"}")
-    assert m.cabinet.work.deletion() is .None && m.sent().contains("GET /files/deletion?")
-    m.granted(.Assessed { path: "PLAN.md" }, 200, "{\"file\":\"PLAN.md\",\"kind\":\"file\",\"files\":1,\"lost\":[{\"path\":\"PLAN.md\",\"reason\":\"untracked\"}],\"lostCount\":1,\"revision\":\"r2\"}")
-    let Some(all) = m.cabinet.work.deletion() else { std.test.fail_msg("nothing assessed"); return }
+    m.granted(.Assessed { turn: m.over.turn }, 200, "{\"file\":\"a.ts\",\"kind\":\"file\",\"files\":1,\"lost\":[],\"lostCount\":0,\"revision\":\"r1\"}")
+    assert m.over.deleting.deletion() is .None && m.sent().contains("GET /files/deletion?")
+    m.granted(.Assessed { turn: m.over.turn }, 200, "{\"file\":\"PLAN.md\",\"kind\":\"file\",\"files\":1,\"lost\":[{\"path\":\"PLAN.md\",\"reason\":\"untracked\"}],\"lostCount\":1,\"revision\":\"r2\"}")
+    let Some(all) = m.over.deleting.deletion() else { std.test.fail_msg("nothing assessed"); return }
     assert all.files == 2 && all.lost_count == 1
     m.update(.Files(.Delete))
     assert m.sent().contains("revision=r1")
@@ -95,8 +95,89 @@ test "after a click on a row the keys go through the tree" {
 test "an answer about what was asked before does not count for this" {
     let m = on_files()
     m.update(.Files(.AskDelete("web/a.ts")))
+    let turn = m.over.turn
     m.update(.CloseDialog)
     m.update(.Files(.AskDelete("PLAN.md")))
-    m.granted(.Assessed { path: "web/a.ts" }, 200, "{\"file\":\"a.ts\",\"kind\":\"file\",\"files\":1,\"lost\":[],\"lostCount\":0,\"revision\":\"r1\"}")
-    assert m.cabinet.work.deletion() is .None
+    m.granted(.Assessed { turn }, 200, loses("r1"))
+    assert m.over.deleting.deletion() is .None
+}
+
+priv fn loses(revision: str) -> str { "{\"file\":\"x\",\"kind\":\"file\",\"files\":1,\"lost\":[],\"lostCount\":0,\"revision\":\"$revision\"}" }
+
+/// Ask whether these two may be deleted, up to where you can say yes.
+priv fn Model.ask_two(mut m: Model, one: str, other: str) {
+    m.cabinet.picked = [one.clone(), other.clone()]
+    m.update(.Files(.AskDelete(one.clone())))
+    for path in [one.clone(), other.clone()] { m.granted(.Assessed { turn: m.over.turn }, 200, loses("r-$path")) }
+    assert m.over.deleting.deletion() is .Some(_)
+}
+
+/// A change with four files of its own, of which a and b are being deleted, in the dialog of the turn that is given back.
+priv fn on_removing() -> (Model, u64) {
+    let m = on_change()
+    m.update(.Go(.Change { at: 0, view: .Files }))
+    m.follow()
+    m.update(.Files(.Side(true)))
+    m.follow()
+    let entries: Vec<str> = []
+    for name in ["a", "b", "c", "d"] { entries.push("{\"name\":\"$name\",\"path\":\"$name\",\"kind\":\"file\"}") }
+    m.granted(.Listing { tree: "change a", dir: "" }, 200, "{\"entries\":[${std.text.join(entries, ",")}]}")
+    m.ask_two("a", "b")
+    let _ = m.sent()
+    m.update(.Files(.Delete))
+    assert m.sent().contains("revision=r-a")
+    let turn = m.over.turn
+    (move m, turn)
+}
+
+test "only what you said yes to is deleted, also when you are asked about other files meanwhile" {
+    let (m, _) = on_removing()
+    m.update(.CloseDialog)
+    m.ask_two("c", "d")
+    // One after the other: these wait for the first two.
+    m.update(.Files(.Delete))
+    let _ = m.sent()
+    m.granted(.Removed { path: "a" }, 200, "{}")
+    let next = m.sent()
+    assert next.contains("DELETE /files?") && next.contains("revision=r-b") && !next.contains("revision=r-d")
+    m.granted(.Removed { path: "b" }, 200, "{}")
+    assert m.notice == "2 entries are deleted." && !m.sent().contains("DELETE")
+    assert m.dialog() == .Some(.DeleteFile) && m.over.deleting.paths == ["c", "d"] && m.cabinet.picked == ["c", "d"]
+    m.update(.Files(.Delete))
+    assert m.sent().contains("revision=r-c")
+}
+
+test "a delete goes on in its own tree when another is on screen" {
+    let (m, _) = on_removing()
+    m.update(.CloseDialog)
+    m.update(.Go(.Change { at: 1, view: .Files }))
+    m.follow()
+    let _ = m.sent()
+    m.granted(.Removed { path: "a" }, 200, "{}")
+    let next = m.sent()
+    assert next.contains("DELETE /files?root=change&change=a&file=b&")
+}
+
+test "a delete that is refused asks again in its own dialog, and is a notice when that was closed" {
+    let (m, turn) = on_removing()
+    m.granted(.Removed { path: "a" }, 409, "{\"error\":\"It changed.\"}")
+    assert m.dialog() == .Some(.DeleteFile) && m.over.turn > turn && m.over.deleting.problem == "It changed." && m.cabinet.work.removal is .None
+    let (n, _) = on_removing()
+    n.update(.CloseDialog)
+    n.update(.Show(.NewFeedback))
+    n.granted(.Removed { path: "a" }, 409, "{\"error\":\"It changed.\"}")
+    assert n.dialog() == .Some(.NewFeedback) && n.notice == "Deleted 0 of 2. a failed: It changed." && n.cabinet.work.removal is .None
+}
+
+test "a file can be named while others are being deleted, and neither takes the other for its own" {
+    let (m, _) = on_removing()
+    m.update(.CloseDialog)
+    m.update(.Files(.AskRename("c")))
+    m.update(.Files(.NameTyped("e")))
+    m.granted(.Removed { path: "a" }, 200, "{}")
+    let _ = m.sent()
+    m.update(.Files(.Name))
+    assert !m.sent().is_empty() && m.cabinet.work.is_busy
+    m.granted(.Removed { path: "b" }, 200, "{}")
+    assert m.cabinet.work.is_busy && m.dialog() == .Some(.NameFile)
 }

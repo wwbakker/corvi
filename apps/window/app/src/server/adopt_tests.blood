@@ -96,9 +96,9 @@ test "the terminal that comes to the front on the server does here too, and a re
 test "a tab gets another name and another place" {
     let m = at_work()
     m.update(.AskName(1))
-    assert m.dialog() == .Some(.RenameTerminal) && m.text(.TerminalName) == "L w2"
-    m.update(.Type { field: .TerminalName, text: "" })
-    m.update(.RenameTerminal)
+    assert m.dialog() == .Some(.RenameTerminal) && m.over.name.text == "L w2"
+    m.update(.Name(""))
+    m.update(.Rename)
     assert m.wishes[0].request.body == "{\"action\":\"rename\",\"window\":\"w2\",\"title\":\"\"}"
     m.update(.MoveTab { from: 1, to: 0 })
     assert m.wishes[1].request.body == "{\"action\":\"move\",\"from\":1,\"to\":0}"

@@ -31,7 +31,8 @@ pub enum Then {
     Entry
     EntrySaved
     EntryMade { is_picture: bool }
-    EntryMerged
+    /// The `turn` is that of the dialog in which they were picked.
+    EntryMerged { turn: u64 }
     Commented
     Converted
     /// The new entry has its mark for automated pickup.
@@ -50,8 +51,8 @@ pub enum Then {
     Ran { label: str, is_script: bool }
     Description
     Ended { change: str, ending: Ending }
-    /// A change that was made, or made whole again.
-    Provisioned { is_new: bool }
+    /// A change was made, of the idea with this turn; none for one that was opened again.
+    Provisioned { idea: Option<u64> }
     /// The parts of a dashboard.
     Cards { change: str }
     Checkouts { change: str }
@@ -70,13 +71,17 @@ pub enum Then {
     Local { change: str, repo: str }
     Patch { path: str }
     Shelves { change: str }
-    AllFiles { of: corvi_api.FileRoot }
-    Placed { from: str, kind: Placing }
-    Assessed { path: str }
+    /// The `turn` is that of the dialog in which a file is looked for.
+    AllFiles { of: corvi_api.FileRoot, turn: u64 }
+    /// The `turn` is that of the dialog which asked for a name; none for what was pasted or dragged.
+    Placed { from: str, kind: Placing, turn: Option<u64> }
+    /// The `turn` is that of the dialog which asks before they are deleted.
+    Assessed { turn: u64 }
     Removed { path: str }
-    Committed
+    /// For the dialog of this turn, as the shelf is.
+    Committed { turn: u64 }
     Pushed
-    ShelvedAway
+    ShelvedAway { turn: u64 }
     ShelfBack { id: str }
     ShelfGone { id: str }
     /// Something of the projects, their schedules and their orchestrators.
@@ -91,7 +96,8 @@ pub enum Then {
     Setting(SettingErrand)
     Config(ConfigErrand)
     Bench(BenchErrand)
-    Issues(IssueErrand)
+    /// The issues of a tracker, for the dialog of this turn.
+    Issues { turn: u64, errand: IssueErrand }
     Branches { path: str }
     /// What is in a folder of the disk, for a tree that was asked for in this round.
     Disk { of: Layer, path: str, round: u64 }
@@ -173,8 +179,8 @@ fn Model.close_window(mut m: Model, at: u64) {
     if at >= m.terminals.len() { return }
     if m.terminals[at].busy {
         m.settle()
-        m.ending = m.terminals[at].window.clone()
         m.open_dialog(.EndTerminal)
+        m.over.ending = m.terminals[at].window.clone()
     } else { m.end_window(m.terminals[at].window.clone()) }
 }
 
@@ -193,9 +199,7 @@ fn Model.select_window(mut m: Model, at: u64) {
 }
 
 /// Give a terminal the name that was typed; none gives it back its own.
-fn Model.rename_window(mut m: Model) {
-    let window = m.ending.clone()
-    let title = m.text(.TerminalName).trim()
+fn Model.rename_window(mut m: Model, window: str, title: str) {
     m.settle()
     for t in m.terminals.clone() {
         if t.window == window { m.act(t.owner, corvi_api.WindowAction { action: "rename", window: window.clone(), title: .Some(title.clone()) }) }
@@ -240,7 +244,7 @@ priv fn Model.take_in(mut m: Model, then: Then, status: u64, body: str) {
         }
         .Kept { name } => m.kept(name, status, body)
         .Answers { change } => m.answers_sent(change, status, body)
-        .Entry | .EntrySaved | .EntryMade { .. } | .EntryMarked | .EntryMerged | .Commented | .Converted | .EntryPicture { .. } => m.entry_heard(then, status, body)
+        .Entry | .EntrySaved | .EntryMade { .. } | .EntryMarked | .EntryMerged { .. } | .Commented | .Converted | .EntryPicture { .. } => m.entry_heard(then, status, body)
         // What could not be read is not old by that: it would be read again without end.
         .Flow { .. } => if is_good { m.shelve(then, body) } else if status != 0 { m.notice = corvi_core.refusal_of(status, body) }
         .FlowSent { change } => {
@@ -262,15 +266,15 @@ priv fn Model.take_in(mut m: Model, then: Then, status: u64, body: str) {
             } else { m.notice = corvi_core.refusal_of(status, body) }
         }
         .Ended { change, ending } => m.ended(change, ending, status, body)
-        .Provisioned { is_new } => m.provisioned(is_new, status, body)
+        .Provisioned { idea } => m.provisioned(idea, status, body)
         // What a click on a row did is told; what was only read again fails quietly.
         .Card { .. } | .CardRows { .. } => if is_good { m.shelve(then, body) } else if status != 0 { m.notice = corvi_core.refusal_of(status, body) }
         .Sought { change } => m.change_sought(change, status, body)
         .EntryRead { entry } => m.entry_read(entry, status, body)
         .Questions | .Events { .. } | .Entries { .. } | .AllEntries { .. } | .Pointers | .Templates { .. } | .Scripts { .. } | .Prompts { .. } | .Cards { .. } | .Checkouts { .. } | .Progress { .. } | .Notes { .. }
         | .Summary { .. } | .Wizard { .. } | .Recent { .. } | .IdeaProfiles { .. } | .Branches { .. } => if is_good { m.shelve(then, body) }
-        .Listing { .. } | .Opened { .. } | .Local { .. } | .Patch { .. } | .Shelves { .. } | .AllFiles { .. } | .Placed { .. } | .Assessed { .. } | .Removed { .. } | .Committed | .Pushed
-        | .ShelvedAway | .ShelfBack { .. } | .ShelfGone { .. } => m.filed(then, status, body)
+        .Listing { .. } | .Opened { .. } | .Local { .. } | .Patch { .. } | .Shelves { .. } | .AllFiles { .. } | .Placed { .. } | .Assessed { .. } | .Removed { .. } | .Committed { .. } | .Pushed
+        | .ShelvedAway { .. } | .ShelfBack { .. } | .ShelfGone { .. } => m.filed(then, status, body)
         .Office(paperwork) => m.office_heard(paperwork, status, body)
         .Insights(what) => m.insight_heard(what, status, body)
         .Talks(talk) => m.talk_heard(talk, status, body)
@@ -281,7 +285,7 @@ priv fn Model.take_in(mut m: Model, then: Then, status: u64, body: str) {
         .NewRepository { of, number } => m.repository_made(of, number, status, body)
         .Config(errand) => m.config_heard(errand, status, body)
         .Bench(errand) => m.bench_heard(errand, status, body)
-        .Issues(errand) => m.issue_heard(errand, status, body)
+        .Issues { turn, errand } => m.issue_heard(turn, errand, status, body)
         .Azure(errand) => m.azure_heard(errand, status, body)
         .Attached { serial } => m.attached(serial, status, body)
         .Told | .Windows { .. } => if !is_good { m.notice = corvi_core.refusal_of(status, body) }

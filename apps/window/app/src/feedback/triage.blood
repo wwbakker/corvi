@@ -34,6 +34,8 @@ pub enum TriageDeed {
     AskWaits
     Wait(str)
     AskMerge
+    /// Look for what the entry waits for, or for the entries to merge.
+    SearchOthers(str)
     PickMerge(str)
     Merge
     DropComment(str)
@@ -65,7 +67,6 @@ pub struct Triage {
     tag: str = ""
     /// Only the entries of this project, by its `project_key`, or with an empty one those without a project.
     project: Option<str> = .None
-    merging: Vec<str> = []
     /// The repositories picked for the entry, and for a new one.
     repositories: Vec<corvi_api.CheckoutSpec> = []
     /// What the form of the open entry filled in from the project that was picked.
@@ -89,8 +90,6 @@ pub struct Triage {
     /// Text that is pasted unless a picture's file was copied, and the pad it goes to.
     unsure: str = ""
     unsure_on: str = ""
-    /// The picture that is shown large, by the path it is at.
-    shown: str = ""
     /// The highest number a picture of a new entry got.
     last: u64 = 0
 }
@@ -293,8 +292,6 @@ fn Triage.saved(mut t: Triage, one: corvi_api.FeedbackEntry, typed: Map<EntryPar
     }
     out
 }
-
-fn Triage.pick_merge(mut t: Triage, id: str) { if t.merging.contains(id) { t.merging.retain({ one => one != id }) } else { t.merging.push(id.clone()) } }
 
 // --- The pictures of a new entry
 

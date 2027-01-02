@@ -49,13 +49,13 @@ fn kind_at(kind: str) -> u64 {
 
 /// Whether a kind can be made in the folder that the dialog is about.
 fn Model.takes_new(m: Model, kind: str) -> bool {
-    m.cabinet.work.naming is .NewFile { dir } && m.browse() is .Some(b) && m.cabinet.browses[b].takes_kind(dir, kind)
+    m.over.file.naming is .NewFile { dir } && m.browse() is .Some(b) && m.cabinet.browses[b].takes_kind(dir, kind)
 }
 
 /// The kind that a name of the new file says, together with its folder, and whether Corvi reads that kind there. A name
 /// can lead to another folder.
 priv fn Model.kind_said(m: Model, name: str) -> (str, bool) {
-    let .NewFile { dir } = m.cabinet.work.naming else { return ("", false) }
+    let .NewFile { dir } = m.over.file.naming else { return ("", false) }
     let .Some(b) = m.browse() else { return ("", false) }
     let path = joined(dir, name)
     let .Some((_, own)) = m.cabinet.browses[b].spot(path) else { return ("", false) }
@@ -68,7 +68,7 @@ priv fn Model.kind_said(m: Model, name: str) -> (str, bool) {
 /// The kind of the new file: the one that its name says, and else the one that is chosen. One that is not read there is
 /// any other file.
 fn Model.kind_asked(m: Model) -> u64 {
-    let (said, is_read) = m.kind_said(m.text(.FileName).trim())
+    let (said, is_read) = m.kind_said(m.over.file.name())
     if !said.is_empty() { return kind_at(if is_read { said } else { "" }) }
     let chosen = m.picked(.NewKind)
     if m.takes_new(KINDS_TO_MAKE[chosen].kind) { chosen } else { kind_at("") }
@@ -78,8 +78,8 @@ fn Model.kind_asked(m: Model) -> u64 {
 fn Model.choose_kind(mut m: Model, at: u64) {
     let is_new = m.kind_asked() != at
     m.picks.insert(.NewKind, at)
-    let name = m.text(.FileName).trim()
-    if is_new && !m.kind_said(name).0.is_empty() { m.write(.FileName, if last_part(name) == "SKILL.md" { parent_of(name) } else { corvi_core.identity_of(name) }) }
+    let name = m.over.file.name()
+    if is_new && !m.kind_said(name).0.is_empty() { m.over.file.text = if last_part(name) == "SKILL.md" { parent_of(name) } else { corvi_core.identity_of(name) } }
 }
 
 /// The new file under a name, and what it starts with.
@@ -87,7 +87,7 @@ fn Model.new_of_kind(m: Model, name: str) -> (str, str) {
     let kind = KINDS_TO_MAKE[m.kind_asked()].kind
     if kind.is_empty() { return (name.clone(), "") }
     let file = if !m.kind_said(name).0.is_empty() { name.clone() } else if kind == "skill" { "$name/SKILL.md" } else { "$name${ending_of(kind)}" }
-    let path = if m.cabinet.work.naming is .NewFile { dir } { joined(dir, file) } else { file.clone() }
+    let path = if m.over.file.naming is .NewFile { dir } { joined(dir, file) } else { file.clone() }
     (file, corvi_core.starter(kind, last_part(if kind == "skill" { parent_of(path) } else { corvi_core.identity_of(path) })))
 }
 
@@ -143,6 +143,6 @@ fn kind_grid(m: Model, p: Palette, mut v: ui.View<Msg>) {
         }
     }
     let ending = ending_of(KINDS_TO_MAKE[on].kind)
-    let is_said = !m.kind_said(m.text(.FileName).trim()).0.is_empty()
+    let is_said = !m.kind_said(m.over.file.name()).0.is_empty()
     prose(mut v, "told", if ending.is_empty() || is_said { KINDS_TO_MAKE[on].about } else { "${KINDS_TO_MAKE[on].about} Corvi adds $ending to its name." }, 12.0, p.muted)
 }

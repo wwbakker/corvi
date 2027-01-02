@@ -222,8 +222,6 @@ priv fn terminal_tab(m: Model, p: Palette, at: u64, on: bool, place: u64, widths
     v.row("tab", ui.Box { w: .Fill, h: .Fill, gap: 8.0, align: .Center, style: st }) { mut v =>
         v.on_click(.Terminal(at))
         v.on_drag { e => tab_dragged(e, widths, place, m.is_carried(place), .Terminal(at)) }
-        let count = widths.len()
-        v.on_input { move e => if m.has_menus() { hung_tab(e, at, place, count) } else { .Pass } }
         v.describe(if on { ui.SELECTED } else { 0 }, m.terminals[at].name)
         glyph(mut v, "icon", if m.terminals[at].agent { .Agent } else { .Terminal }, 13.0, if m.terminals[at].agent { m.terminals[at].agent_state.color(p) } else { p.nav_muted })
         clipped(mut v, "name", m.terminals[at].name, 12.5, ui.FACE_REGULAR, ink)
@@ -235,6 +233,8 @@ priv fn terminal_tab(m: Model, p: Palette, at: u64, on: bool, place: u64, widths
             glyph(mut v, "alone", .Close, 9.0, p.nav_faint)
         }
     }
+    let count = widths.len()
+    v.on_input { move e => if m.has_menus() { hung_tab(e, at, place, count) } else { .Pass } }
     if on {
         v.col("under", ui.Box { w: .Fill, h: .Fill, justify: .End }) { mut v => tab_line(mut v, p, .Fill, .Fixed(3.0)) }
         v.decorative()

@@ -79,43 +79,60 @@ fn Model.ask_delete(mut m: Model, b: u64, path: str) {
     let paths = m.targets(b, path)
     if !m.may_change(b, paths.view_of()) { return }
     m.ask_about_files(.DeleteFile)
+    m.over.deleting.paths = move paths
     let asks: Vec<WindowAsk> = []
-    m.cabinet.work.begin_delete(m.cabinet.browses[b], move paths, mut asks)
+    m.over.deleting.assess_next(m.cabinet.browses[b], m.over.turn, mut asks)
     m.do_asked(move asks)
 }
 
-fn Model.delete_next(mut m: Model, b: u64) {
+/// You said yes. Nothing else is deleted until these are gone.
+fn Model.delete_asked(mut m: Model, b: u64) {
+    if m.cabinet.work.removal is .Some(_) { return }
+    let .Some(removal) = m.over.deleting.removal(m.cabinet.browses[b], m.over.turn) else { return }
+    m.cabinet.work.removal = .Some(move removal)
+    m.remove_next(b)
+}
+
+priv fn Model.remove_next(mut m: Model, b: u64) {
     let asks: Vec<WindowAsk> = []
-    m.cabinet.work.delete_next(m.cabinet.browses[b], mut asks)
+    m.cabinet.work.remove_next(m.cabinet.browses[b], mut asks)
     m.do_asked(move asks)
 }
 
-/// One of them is gone, or was refused.
+/// One of them is gone, or was refused. Another tree and another dialog may be on screen by now.
 fn Model.removed(mut m: Model, path: str, status: u64, body: str) {
-    m.cabinet.work.is_busy = false
     m.outdate(.Files)
     m.outdate(.Local)
-    let total = m.cabinet.work.deleting.len()
+    let .Some(removal) = m.cabinet.work.removal.clone() else { return }
+    let total = removal.files.len()
+    let is_awaited = m.over.turn == removal.turn
     if status < 200 || status >= 300 {
         let why = corvi_core.refusal_of(status, body)
-        if total > 1 && m.cabinet.work.deleted > 0 {
-            m.settle()
-            m.notice = "Deleted ${m.cabinet.work.deleted} of $total. ${last_part(path)} failed: $why"
+        m.cabinet.work.removal = .None
+        if is_awaited && removal.gone == 0 {
+            // What would be lost is another thing now: it is asked again.
+            m.file_deed(.AskDelete(path.clone()))
+            m.over.deleting.problem = why
             return
         }
-        // What would be lost is another thing now: it is asked again.
-        m.file_deed(.AskDelete(path.clone()))
-        m.cabinet.work.problem = why
+        if is_awaited { m.settle() }
+        m.notice = if total > 1 { "Deleted ${removal.gone} of $total. ${last_part(path)} failed: $why" } else { "$path was not deleted: $why" }
         return
     }
-    let Some(b) = m.browse() else { return }
-    let is_shown = match m.cabinet.browses[b].focus { .File { path: shown } => is_within(shown, path), .Diff { repo, file, .. } => is_within(m.cabinet.browses[b].path_in(repo, file), path), _ => false }
-    if is_shown { m.cabinet.browses[b].focus = .Nothing }
-    if m.cabinet.browses[b].spot(path) is .Some((i, file)) { m.drop_papers(m.cabinet.browses[b].mounts[i].root.clone(), file) }
-    if is_within(m.cabinet.browses[b].cursor, path) { m.cabinet.browses[b].cursor = parent_of(path) }
-    m.cabinet.work.deleted += 1
-    if m.cabinet.work.deleted < total { return m.delete_next(b) }
-    m.pick_none()
-    m.settle()
-    m.notice = if total == 1 { "$path is deleted." } else { "$total entries are deleted." }
+    let of: Option<u64> = .None
+    for i in 0..m.cabinet.browses.len() { if m.cabinet.browses[i].key == removal.of { of = .Some(i) } }
+    removal.gone += 1
+    let has_more = removal.gone < total && of is .Some(_)
+    m.cabinet.work.removal = if has_more { .Some(removal.clone()) } else { .None }
+    if of is .Some(b) {
+        let is_shown = match m.cabinet.browses[b].focus { .File { path: shown } => is_within(shown, path), .Diff { repo, file, .. } => is_within(m.cabinet.browses[b].path_in(repo, file), path), _ => false }
+        if is_shown { m.cabinet.browses[b].focus = .Nothing }
+        if m.cabinet.browses[b].spot(path) is .Some((i, file)) { m.drop_papers(m.cabinet.browses[b].mounts[i].root.clone(), file) }
+        if is_within(m.cabinet.browses[b].cursor, path) { m.cabinet.browses[b].cursor = parent_of(path) }
+        if has_more { return m.remove_next(b) }
+        // Who went on meanwhile may have picked others.
+        if is_awaited { m.pick_none() } else if m.browse() == .Some(b) { for (gone, _) in removal.files { m.cabinet.picked.retain({ one => !is_within(one, gone) }) } }
+    }
+    if is_awaited { m.settle() }
+    m.notice = if total == 1 { "$path is deleted." } else { "${removal.gone} entries are deleted." }
 }
