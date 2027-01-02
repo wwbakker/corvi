@@ -192,6 +192,48 @@ exec "${Bun.which("git")}" "$@"`,
   }
 }, 45_000);
 
+test("an older version that is checked out during a look stays as it is, and what is new comes on the branch", async () => {
+  const path = "changes/RH-1/PLAN.md";
+  const plan = join(corvi.root(), path);
+  const note = "changes/RH-1/extensions/notes/notes.md";
+  const held = join(corvi.root(), "held-look");
+  const asked = join(corvi.root(), "asked-look");
+  await writeFile(plan, "before the look\n");
+  await untilCommitted(path, "before the look");
+  const branch = await git(history(), "branch", "--show-current");
+  await writeFile(held, "");
+  // Git says that a branch is checked out, and Corvi hears it late.
+  await standIn(
+    corvi.root(),
+    "git",
+    `"${Bun.which("git")}" "$@"
+code=$?
+case "$PWD $*" in "${history()} "*symbolic-ref*) : > "${asked}"; while [ -e "${held}" ]; do sleep 0.02; done ;; esac
+exit $code`,
+  );
+  try {
+    await until("a look", async () => existsSync(asked));
+    // The first version has the plan, and not yet the notes.
+    const first = (await git(history(), "log", "--reverse", "--format=%h", "--", path)).split("\n")[0] ?? "";
+    await git(history(), "checkout", "--quiet", first);
+    const older = await head(history());
+    const read = await readFile(join(history(), path), "utf8");
+    const hadNotes = existsSync(join(history(), note));
+    await writeFile(plan, "written during the look\n");
+    await rm(held);
+    await someLooks();
+    expect(await head(history())).toBe(older);
+    expect(await readFile(join(history(), path), "utf8")).toBe(read);
+    expect(existsSync(join(history(), note))).toBe(hadNotes);
+    expect(await git(history(), "status", "--porcelain")).toBe("");
+  } finally {
+    await rm(held, { force: true });
+    await rm(join(corvi.root(), "bin", "git"), { force: true });
+    await git(history(), "checkout", "--quiet", branch);
+  }
+  await untilCommitted(path, "written during the look");
+}, 60_000);
+
 test("an edited copy is put right, and nothing is committed while an older version is checked out", async () => {
   const path = "changes/RH-1/PLAN.md";
   const plan = join(corvi.root(), path);

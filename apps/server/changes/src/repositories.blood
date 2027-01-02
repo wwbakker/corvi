@@ -92,16 +92,21 @@ priv fn latest_repositories(changes: Vec<Change>) -> Vec<corvi_api.Directory> ne
     all
 }
 
-/// The branches that the remotes have now, the default first and then the latest.
-pub fn remote_branches(path: str) -> corvi_api.BranchList needs { corvi_base.Commands, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+/// The branches that work can start from and go into, the default first and then the latest: those that the remotes have now, or its own
+/// when it has no remote.
+pub fn branches_to_start_from(path: str) -> corvi_api.BranchList needs { corvi_base.Commands, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
     let folder = folder_named(path)?
     if !is_there(folder) { fail corvi_base.wrong("not a repository: $folder") }
-    // Without the remote, what is known of it has to do.
-    let _ = corvi_git.run(folder, ["fetch", "--quiet", "--prune", "--no-tags", "origin"])
-    let first = corvi_git.default_remote_branch(folder)
+    let is_alone = corvi_git.remotes(folder).is_empty()
+    // When the remote cannot be reached, what is known of it has to do.
+    if !is_alone { let _ = corvi_git.run(folder, ["fetch", "--quiet", "--prune", "--no-tags", "origin"]) }
+    let first = if is_alone { corvi_git.default_branch(folder) } else { corvi_git.default_remote_branch(folder) }
+    // A new branch without a base starts from what is checked out, when no other is the usual one. Before the first commit nothing is.
+    if is_alone && first is .None && corvi_git.head(folder) is .Some(_) { first = corvi_git.branch(folder) }
     let names: Vec<str> = if first is .Some(name) { [name.clone()] } else { [] }
-    for name in corvi_git.lines_of(corvi_git.run(folder, ["for-each-ref", "--sort=-committerdate", "--format=%(refname:short)", "refs/remotes"]).out) {
-        if name.contains("/") && !name.ends_with("/HEAD") && first != .Some(name.clone()) { names.push(name.clone()) }
+    let place = if is_alone { "refs/heads" } else { "refs/remotes" }
+    for name in corvi_git.lines_of(corvi_git.run(folder, ["for-each-ref", "--sort=-committerdate", "--format=%(refname:lstrip=2)", place]).out) {
+        if (is_alone || name.contains("/") && !name.ends_with("/HEAD")) && first != .Some(name.clone()) { names.push(name.clone()) }
     }
     corvi_api.BranchList { branches: names, default: first ?? "" }
 }

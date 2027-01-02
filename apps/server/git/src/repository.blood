@@ -80,6 +80,9 @@ pub fn head(folder: str) -> Option<str> needs { corvi_base.Commands } { line(fol
 /// The branch that is checked out; none when no branch is.
 pub fn branch(folder: str) -> Option<str> needs { corvi_base.Commands } { line(folder, ["symbolic-ref", "--quiet", "--short", "HEAD"]) }
 
+/// Whether a branch is checked out. A git that gives no answer has not said no.
+pub fn is_on_a_branch(folder: str) -> bool needs { corvi_base.Commands } fails { corvi_base.Refusal } { answers(folder, ["symbolic-ref", "--quiet", "HEAD"])? }
+
 pub fn has_branch(folder: str, name: str) -> bool needs { corvi_base.Commands } fails { corvi_base.Refusal } {
     answers(folder, ["show-ref", "--verify", "--quiet", "refs/heads/$name"])?
 }
@@ -146,10 +149,12 @@ pub fn default_remote_branch(folder: str) -> Option<str> needs { corvi_base.Comm
     if name.starts_with("refs/remotes/origin/") { .Some(name["refs/remotes/".len()..name.len()].clone()) } else { .None }
 }
 
-/// Where work lands: the default branch of the remote, or a `main` or `master` of its own.
+/// Where work lands: the default branch of the remote, or a `main` or `master` of its own, or what the user has git call the first branch.
 pub fn default_branch(folder: str) -> Option<str> needs { corvi_base.Commands } {
     if default_remote_branch(folder) is .Some(name) { return .Some(name) }
-    for name in ["main", "master"] { if run(folder, ["show-ref", "--verify", "--quiet", "refs/heads/$name"]).is_ok() { return .Some(name.clone()) } }
+    let names: Vec<str> = ["main", "master"]
+    if line(folder, ["config", "--get", "init.defaultBranch"]) is .Some(name) { names.push(name) }
+    for name in names { if run(folder, ["show-ref", "--verify", "--quiet", "refs/heads/$name"]).is_ok() { return .Some(name.clone()) } }
     .None
 }
 

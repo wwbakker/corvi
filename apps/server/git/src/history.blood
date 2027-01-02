@@ -47,6 +47,25 @@ pub fn message_for(files: [corvi_api.ChangedFile]) -> str {
     std.text.join(lines, "\n")
 }
 
+/// Puts files back as the version has them that is checked out, and takes those away that it does not have. One that cannot be put back
+/// stops no other, and the first reason is told at the end.
+pub fn put_back(folder: str, paths: [str]) needs { corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
+    let first: Option<corvi_base.Refusal> = .None
+    for path in paths { if (try put_back_one(folder, path)) is .Err(refusal) { if first.is_none() { first = .Some(refusal) } } }
+    if first is .Some(refusal) { fail refusal }
+}
+
+fn put_back_one(folder: str, path: str) needs { corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
+    // Only what git says is not in that version goes: a git that gives no answer has not said so.
+    if !must(folder, ["ls-tree", "--name-only", "HEAD", "--", path.clone()])?.trim().is_empty() {
+        let _ = must(folder, ["checkout", "--quiet", "HEAD", "--", ":(literal)$path"])?
+        return
+    }
+    if (try std.sys.Fs.remove("$folder/$path")) is .Err(error) {
+        if error.kind != .NotFound { fail corvi_base.broken("could not take $folder/$path away: ${corvi_base.io_failure(error)}") }
+    }
+}
+
 /// Has git here know every file, whatever the user has it ignore everywhere: one who ignores `PLAN.md` in repositories of code
 /// would miss it without a word.
 pub fn ignore_nothing(folder: str) needs { corvi_base.Commands } fails { corvi_base.Refusal } {

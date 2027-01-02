@@ -9,12 +9,14 @@ import { suite } from "../src/suite.ts";
 
 // The hooks that somebody has for all repositories, here beside each.
 const hooks = { GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "core.hooksPath", GIT_CONFIG_VALUE_0: "../hooks" };
+const trunk = { GIT_CONFIG_COUNT: "1", GIT_CONFIG_KEY_0: "init.defaultBranch", GIT_CONFIG_VALUE_0: "trunk" };
 // Git knows who the user is, but not in the second workspace.
 const corvi = suite("suite-new-repository", {
   config: {
     workspaces: [
       { id: "named", name: "Named", settings: { env: identity } },
       { id: "nameless", name: "Nameless" },
+      { id: "trunk", name: "Trunk", settings: { env: { ...identity, ...trunk } } },
       { id: "hooked", name: "Hooked", settings: { env: { ...identity, ...hooks } } },
     ],
   },
@@ -97,4 +99,40 @@ test("hooks that the user has for all repositories do not refuse the first commi
     await chmod(join(folder, "hooks", hook), 0o755);
   }
   expect((await make(folder, "free", "hooked")).status).toBe(201);
+});
+
+test("work on a new repository starts from and lands in its first branch, whatever that is called", async () => {
+  const folder = await folderNamed("branches");
+  const { path } = (await make(folder, "fresh", "trunk")).body;
+  const first = await git(path, "rev-parse", "trunk");
+  // Something else is checked out, and has more.
+  await git(path, "switch", "--quiet", "--create", "aside");
+  await Bun.write(join(path, "more.md"), "more\n");
+  await git(path, "add", ".");
+  await git(path, "commit", "--quiet", "-m", "more");
+  // A tag of the same name makes no other name of a branch.
+  await git(path, "tag", "aside");
+  const asked = await api.get(`/api/repos/branches?path=${encodeURIComponent(path)}&workspace=trunk`);
+  expect(asked.body).toEqual({ branches: ["trunk", "aside"], default: "trunk" });
+  // As the window sends it when nothing is picked, and when the branch is picked from the list.
+  for (const [id, base] of [
+    ["NR-3", undefined],
+    ["NR-4", "trunk"],
+  ] as const) {
+    const checkouts = [{ path, location: "new", branch: { kind: "change" }, ...(base && { base }) }];
+    expect((await api.post("/api/changes", { id, workspace: "trunk", checkouts })).status).toBe(201);
+    const checkout = join(corvi.root(), "changes", id, "fresh");
+    expect(await git(checkout, "rev-parse", "HEAD")).toBe(first);
+    await Bun.write(join(checkout, "work.md"), `${id}\n`);
+    await git(checkout, "add", ".");
+    await git(checkout, "commit", "--quiet", "-m", id);
+    const said = async (): Promise<string> =>
+      JSON.stringify(
+        (await api.get(`/api/changes/${id}/cards/git/items?path=${encodeURIComponent(path)}`)).body,
+      );
+    expect(await said()).not.toContain("merged");
+    await git(path, "branch", "--force", "trunk", id);
+    expect(await said()).toContain("merged");
+    await git(path, "branch", "--force", "trunk", first);
+  }
 });

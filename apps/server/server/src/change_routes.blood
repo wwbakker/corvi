@@ -84,7 +84,11 @@ fn answer_change(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
         IDENTITY => return corvi_base.answer_json(200, corvi_api.Identity { changes: corvi_changes.Changes.all().map { it => it.id.clone() } })
         BROWSE => return corvi_base.answer_json(200, corvi_changes.browse(ask.query_value("workspace") ?? "", ask.query_value("path"), ask.query_value("hidden") == .Some("1"))?)
         RECENT => return corvi_base.answer_json(200, corvi_changes.recent_repositories(ask.query_value("workspace") ?? "", ask.query_value("project") ?? ""))
-        BRANCHES => return corvi_base.answer_json(200, corvi_changes.remote_branches(ask.query_value("path") ?? "")?)
+        BRANCHES => {
+            // As the change is made later: what git calls the first branch can be set for a workspace.
+            let env = corvi_settings.Settings.now().workspace(ask.query_value("workspace") ?? "").scope.env.clone()
+            return provide { corvi_base.InEnvironment(env) } { corvi_base.answer_json(200, corvi_changes.branches_to_start_from(ask.query_value("path") ?? "")?) }
+        }
         NEW_REPOSITORY => {
             let sent = corvi_base.read_body<corvi_api.NewRepository>(ask)?
             let env = corvi_settings.Settings.now().workspace(sent.workspace).scope.env.clone()
