@@ -212,23 +212,23 @@ priv fn Model.hear_clipboard(mut m: Model, mut outside: Outside) -> Need needs {
         m.wants_picture = false
         outside.look_at_clipboard(!m.unsure.is_empty())
     }
-    if m.triage.wants_picture {
-        m.triage.wants_picture = false
-        m.triage.is_awaiting = true
-        m.triage.problem = ""
-        outside.look_at_clipboard(!m.triage.unsure.is_empty())
+    if m.picture_ask.is_wanted {
+        m.picture_ask.is_wanted = false
+        m.picture_ask.is_awaited = true
+        m.tell_of_picture("")
+        outside.look_at_clipboard(!m.picture_ask.text.is_empty())
     }
     let copied = std.mem.take(mut outside.files)
-    if m.triage.is_awaiting && (!copied.is_empty() || std.mem.take(mut outside.is_bare)) {
-        m.triage.is_awaiting = false
+    if m.picture_ask.is_awaited && (!copied.is_empty() || std.mem.take(mut outside.is_bare)) {
+        m.picture_ask.is_awaited = false
         let found = picture_files(copied.view_of())
-        if found.is_empty() { m.paste_no_picture() } else { m.triage.forget_paste() }
+        if found.is_empty() { m.paste_no_picture() } else { m.picture_ask = PictureAsk {} }
         for path in found {
-            if (try std.sys.Fs.read(path)) is .Ok(data) { m.take_entry_picture(last_part(path), data) } else { m.triage.problem = "${last_part(path)} could not be read." }
+            if (try std.sys.Fs.read(path)) is .Ok(data) { m.take_entry_picture(last_part(path), data) } else { m.tell_of_picture("${last_part(path)} could not be read.") }
         }
         need = DRAW_AND_LOOK
     }
-    else if !m.triage.is_awaiting { need = m.paste_found(copied.view_of(), std.mem.take(mut outside.is_bare)) }
+    else if !m.picture_ask.is_awaited { need = m.paste_found(copied.view_of(), std.mem.take(mut outside.is_bare)) }
     if std.mem.take(mut outside.picture) is .Some(picture) {
         m.attach(picture)
         need = need.and(DRAW)

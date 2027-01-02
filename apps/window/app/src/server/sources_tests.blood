@@ -440,7 +440,7 @@ test "an entry of another server makes place for the list when its change has an
     m.update(.OpenEntry(id))
     m.granted(.Converted, 201, "{\"entry\":$entry,\"changeId\":\"a\",\"agentStarted\":true}")
     m.hearing = ""
-    assert m.entry.is_empty() && m.notice.starts_with("The change a is made.")
+    assert m.opened.id.is_empty() && m.notice.starts_with("The change a is made.")
 }
 
 test "a folder on two computers has the branches of each, on the page and in the dialog over it" {
@@ -448,7 +448,7 @@ test "a folder on two computers has the branches of each, on the page and in the
     m.update(.Go(.NewIdea))
     m.update(.ToggleRepository("/r/web"))
     m.update(.Show(.NewEntry))
-    m.triage.made_in = m.workspace_ids[1].clone()
+    m.new_entry.made_in = m.workspace_ids[1].clone()
     m.update(.ToggleRepository("/r/web"))
     m.follow()
     let answered = 0u64

@@ -311,8 +311,11 @@ pub struct Model {
     /// The terminal in front, by its place in `terminals`.
     terminal: u64 = 0
     questions: Vec<Question> = []
-    triage: Triage = Triage {}
-    entry_state: Option<EntryState> = Option.None
+    entry_list: EntryList = EntryList {}
+    /// The backlog entry that is open. It stays while you go to other pages.
+    opened: OpenedEntry = OpenedEntry {}
+    new_entry: NewEntry = NewEntry {}
+    picture_ask: PictureAsk = PictureAsk {}
     side_w: f32 = LIST_W
     /// The room beside that list, for a picture to fit in.
     shown_room: Room = Room {}
@@ -342,10 +345,6 @@ pub struct Model {
     plans: Vec<Plan> = []
     shelf: Shelf = Shelf {}
     events: Vec<Event> = []
-    /// The backlog entry that is open, by its id, its workspace, and the project on whose page it is open, by its `project_key`.
-    entry: str = ""
-    entry_in: str = ""
-    entry_at: str = ""
     bench: Bench = Bench.empty()
     /// Workflows of changes with edits on their way to the server.
     flow_drafts: Vec<FlowDraft> = []
@@ -434,7 +433,7 @@ pub fn Model.opened() -> Model {
 
 /// The window before any server has said something.
 pub fn Model.empty() -> Model {
-    let m = Model { entry_state: .Some(.Open) }
+    let m = Model {}
     // Any file, whose name can say its kind too.
     m.picks.insert(.NewKind, kind_at(""))
     m
@@ -586,7 +585,7 @@ fn Model.pick(mut m: Model, choice: Choice, option: u64) {
         .IdeaWorkflow => m.idea.choose_workflow(m.shelf.wizard, option)
         .BacklogTag => {
             let tags = m.entry_tags()
-            m.triage.tag = if option > 0 && option <= tags.len() { tags[option - 1].clone() } else { "" }
+            m.entry_list.tag = if option > 0 && option <= tags.len() { tags[option - 1].clone() } else { "" }
         }
         .EntryProject => m.pick_entry_project(option)
         .EntryChange => m.pick_entry_change(option)
@@ -737,7 +736,7 @@ priv fn Model.do_as_told(mut m: Model, move msg: Msg) {
         .Azure(deed) => m.azure_deed(deed)
         .Setting(deed) => m.setting_deed(deed)
         .AddEntry => m.save_entry()
-        .BacklogState(state) => m.entry_state = state
+        .BacklogState(state) => m.entry_list.state = state
         .Triage(deed) => m.triage_deed(move deed)
         .Choose { question, option } => if question < m.questions.len() { m.questions[question].chosen = option }
         .Answer { question, text } => if question < m.questions.len() {

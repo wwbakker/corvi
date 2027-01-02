@@ -303,7 +303,7 @@ test "a page and the dialog over it each have a browser, a path and repositories
     d.m.update(.Disk(.Take("/repositories/tools/release")))
     d.m.update(.ToggleRepository("/repositories/example-web"))
     d.show()
-    assert d.m.is_looking(.Dialog) && d.m.disk(.Dialog).top == "/repositories/tools" && d.m.triage.new_repositories.len() == 2
+    assert d.m.is_looking(.Dialog) && d.m.disk(.Dialog).top == "/repositories/tools" && d.m.new_entry.repositories.len() == 2
     assert d.disk_names() == was && d.m.disk(.Page).path_shown() == "/typed"
     assert d.m.idea.repositories.len() == 1 && d.m.is_picked(.Page, "/repositories/example-api") && !d.m.is_picked(.Page, "/repositories/tools/release") && d.m.suggested(.Page) == suggested
     assert d.w.rect_of(place_of("$PICKER/picked-0")) is .Some(_) && d.w.rect_of(place_of("$PICKER/picked-1")) is .None

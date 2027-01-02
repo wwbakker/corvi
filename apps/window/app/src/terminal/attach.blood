@@ -4,6 +4,16 @@ namespace corvi_desktop
 @derive(std.Json)
 struct Attached { path: str }
 
+/// A picture on the clipboard that is wanted for a backlog entry, the open one or a new one.
+pub struct PictureAsk {
+    is_wanted: bool = false
+    /// What the clipboard holds was looked at, and a picture comes a moment later.
+    is_awaited: bool = false
+    /// Text that is pasted unless a picture's file was copied, and the pad it goes to.
+    text: str = ""
+    into: str = ""
+}
+
 /// The clipboard was looked at once more: paste the files that are on it, or else the text. With neither, say so.
 fn Model.paste_found(mut m: Model, files: [str], is_bare: bool) -> Need {
     if files.is_empty() && !is_bare { return NOTHING }
@@ -18,16 +28,18 @@ fn Model.paste_found(mut m: Model, files: [str], is_bare: bool) -> Need {
 
 /// There is no picture on the clipboard after all: what was taken for the name of one is text.
 fn Model.paste_no_picture(mut m: Model) {
-    let text = std.mem.take(mut m.triage.unsure)
-    let name = std.mem.take(mut m.triage.unsure_on)
-    if !text.is_empty() { m.write_on(name, .Paste(text), Room {}) }
-    else { m.triage.problem = if name.is_empty() { "There is no picture on the clipboard." } else { NOTHING_TO_PASTE } }
+    let ask = std.mem.replace(mut m.picture_ask, PictureAsk {})
+    if !ask.text.is_empty() { m.write_on(ask.into, .Paste(ask.text), Room {}) }
+    else { m.tell_of_picture(if ask.into.is_empty() { "There is no picture on the clipboard." } else { NOTHING_TO_PASTE }) }
 }
+
+/// Where the picture was asked for: in the dialog of a new entry, or on the page of the one that is open.
+fn Model.tell_of_picture(mut m: Model, problem: str) { if m.dialog() == .Some(.NewEntry) { m.new_entry.problem = problem.clone() } else { m.opened.problem = problem.clone() } }
 
 /// Give a picture to the server, for the terminal in front.
 fn Model.attach(mut m: Model, move picture: Vec<u8>) {
-    if std.mem.take(mut m.triage.is_awaiting) {
-        m.triage.forget_paste()
+    if m.picture_ask.is_awaited {
+        m.picture_ask = PictureAsk {}
         m.take_entry_picture("paste-${m.shelf.zone.stamp(m.shelf.now)}.png", picture)
         return
     }

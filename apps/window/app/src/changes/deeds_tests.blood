@@ -235,7 +235,7 @@ test "a change says which backlog entry it came from, and that opens with a clic
     }
     assert d.texts().contains("+1 merged in")
     assert d.click("$line/entry")
-    assert d.m.screen == .Project { at: 1, view: .Backlog } && d.m.entry == "keys-help" && d.m.open_entry() is .Some(_)
+    assert d.m.screen == .Project { at: 1, view: .Backlog } && d.m.opened.id == "keys-help" && d.m.open_entry() is .Some(_)
     d.m.update(.Back)
     assert d.m.open_change() == d.m.place_of("PROJ-122")
 }

@@ -1,0 +1,64 @@
+/// A backlog entry that is being written: what it gets, and what is sent of it. It knows no window: what it wants done outside itself is a
+/// `WindowAsk`. What was begun stays when its dialog closes, so it is not in `OpenDialog`; it is replaced whole once the entry is there.
+namespace corvi_desktop
+
+/// A picture that goes with an entry that is still being written.
+pub struct Enclosed { name: str, data: Vec<u8> }
+
+pub struct NewEntry {
+    repositories: Vec<corvi_api.CheckoutSpec> = []
+    /// Those that it got from the project or the change that was picked last.
+    given: FilledIn = FilledIn {}
+    /// What goes with it; and the entry with its workspace and project, once it is there and the rest is not.
+    enclosed: Vec<Enclosed> = []
+    made: str = ""
+    made_in: str = ""
+    made_for: str = ""
+    /// Whether it gets a mark for automated pickup, and the workflow that was picked for it: empty is the one that is proposed.
+    takes_up: bool = true
+    workflow_picked: str = ""
+    /// The highest number a picture of it got.
+    last: u64 = 0
+    problem: str = ""
+    is_busy: bool = false
+}
+
+/// It has these repositories now, unless you chose some.
+fn NewEntry.give(mut n: NewEntry, move specs: Vec<corvi_api.CheckoutSpec>) { n.given.give(mut n.repositories, move specs, Stored {}) }
+
+// --- Its pictures
+
+/// What such a picture is called among those that are shown.
+priv const ENCLOSED: str = "backlog "
+
+fn enclosed_name(name: str) -> str { "$ENCLOSED$name" }
+
+/// Whether a picture belongs to a backlog entry: those are shown several at once, and smaller.
+fn Picture.is_of_backlog(p: Picture) -> bool { p.name.starts_with("/backlog/") || p.name.starts_with(ENCLOSED) }
+
+/// Have a picture go with it, and say what it is called there: two of the same second are two pictures.
+fn NewEntry.enclose(mut n: NewEntry, name: str, data: Vec<u8>) -> str {
+    n.last += 1
+    let own = if n.enclosed.any({ one => one.name == name }) { "${n.last}-$name" } else { name.clone() }
+    n.enclosed.push(Enclosed { name: own.clone(), data: data.clone() })
+    own
+}
+
+/// Send the next picture, one after another. False when there is none left.
+fn NewEntry.send_enclosed(mut n: NewEntry, mut out: Vec<WindowAsk>) -> bool {
+    if n.enclosed.is_empty() { return false }
+    n.is_busy = true
+    n.problem = ""
+    let one = n.enclosed[0].clone()
+    let request = corvi_core.Request { method: "POST", path: entry_path(n.made, n.made_in, "/images", "name=${corvi_core.escaped(one.name)}"), data: one.data.clone() }
+    out.push(.Send(Wish { request, then: .EntryMade { is_picture: true } }))
+    true
+}
+
+/// Send the mark for automated pickup: after the pictures, or the change could be made without them.
+fn NewEntry.send_mark(mut n: NewEntry, workflow: str, mut out: Vec<WindowAsk>) {
+    n.is_busy = true
+    n.problem = ""
+    let edit = corvi_api.BacklogPatch { pickup: .Some(.Some(corvi_api.BacklogPickup { workflow: workflow.clone() })) }
+    out.push(sent("PATCH", entry_path(n.made, n.made_in, "", ""), std.json.encode(edit), .EntryMarked))
+}

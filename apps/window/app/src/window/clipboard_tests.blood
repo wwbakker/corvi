@@ -5,18 +5,18 @@ test "what is pasted into a text is drawn at once, and with nothing to paste the
     let m = Model.opened()
     m.lay_out("plan", "markdown", "")
     assert m.paste_into("plan", "two") && m.words("plan") == "two" && m.notice.is_empty()
-    assert m.paste_into("plan", "") && m.words("plan") == "two" && m.notice == NOTHING_TO_PASTE && !m.triage.wants_picture
+    assert m.paste_into("plan", "") && m.words("plan") == "two" && m.notice == NOTHING_TO_PASTE && !m.picture_ask.is_wanted
 }
 
 test "in a backlog entry a paste is drawn too, unless it may be a picture, which is looked for" {
     let m = Model.opened()
     m.lay_out(NEW_DETAILS, "markdown", "")
-    if !std.os.macos() { assert m.paste_into(NEW_DETAILS, "two") && m.words(NEW_DETAILS) == "two" && !m.triage.wants_picture }
+    if !std.os.macos() { assert m.paste_into(NEW_DETAILS, "two") && m.words(NEW_DETAILS) == "two" && !m.picture_ask.is_wanted }
     let before = m.words(NEW_DETAILS)
     for text in ["", "/usr/bin"] {
-        m.triage.wants_picture = false
+        m.picture_ask.is_wanted = false
         assert !m.paste_into(NEW_DETAILS, text) && m.words(NEW_DETAILS) == before
-        assert m.triage.wants_picture && m.triage.unsure == text && m.triage.unsure_on == NEW_DETAILS
+        assert m.picture_ask.is_wanted && m.picture_ask.text == text && m.picture_ask.into == NEW_DETAILS
     }
 }
 
@@ -66,7 +66,7 @@ test "with nothing to type in, those keys paste a picture in a backlog entry, an
             let d = Desk.opened([open.clone()])
             assert d.w.focused().is_none()
             let _ = d.clip(key, mods)
-            assert d.m.triage.wants_picture == has_pictures && d.m.field_clip is .None
+            assert d.m.picture_ask.is_wanted == has_pictures && d.m.field_clip is .None
         }
     }
 }
@@ -78,7 +78,7 @@ test "a text that got the keyboard after one of those keys does not get the key"
     for clip in [FieldClip.Copy, FieldClip.Cut, FieldClip.Paste] {
         d.m.field_clip = .Some(clip)
         assert !d.m.clip_field(mut d.w)
-        assert d.m.field_clip is .None && d.m.pastes_into.is_empty() && !d.m.triage.wants_picture
+        assert d.m.field_clip is .None && d.m.pastes_into.is_empty() && !d.m.picture_ask.is_wanted
     }
 }
 

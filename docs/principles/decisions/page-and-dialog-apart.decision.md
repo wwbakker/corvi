@@ -18,8 +18,8 @@ The dialog's part is `OpenDialog` in `apps/window/app/src/window/over.blood`. On
 open, and each puts a whole new `OpenDialog` in place, so nobody has to empty anything. Fill in what a dialog begins with after
 `open_dialog`. An answer that is for a dialog has its `turn`, and is not taken by a later one: what was refused is then told in a notice.
 
-Two texts are an exception, since what you wrote stays when their dialog closes: a new backlog entry, which is kept with the page's state
-in `Triage`, and the title of a new project, which is `Field.ProjectTitle`.
+Two texts are an exception, since what you wrote stays when their dialog closes: a new backlog entry, which is a
+`NewEntry` in `Model`, and the title of a new project, which is `Field.ProjectTitle`.
 
 Give a new dialog its state in `OpenDialog`, as a structure that does not know `Model`, like `ScheduleForm` or `ProjectForm`. What is
 only one text is a field of `OpenDialog` itself.

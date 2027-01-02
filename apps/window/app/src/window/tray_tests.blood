@@ -324,7 +324,7 @@ test "a window begins again as another version only when nothing in it is lost" 
     let .Some(at) = comments.paper(ENTRY_COMMENT) else { assert false; return }
     comments.papers[at].pad.put("I saw it too")
     assert !comments.loses_nothing()
-    edits.triage.form.insert(.Description, "Another title")
+    edits.opened.form.insert(.Description, "Another title")
     assert !edits.unsaved_parts().is_empty() && !edits.loses_nothing()
     m.update(.Go(.Settings { page: 1 }))
     m.update(.Setting(.Put { path: ["archiveRoot"], value: "\"~/old\"" }))

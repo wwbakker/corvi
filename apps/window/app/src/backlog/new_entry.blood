@@ -1,0 +1,149 @@
+/// The dialog of a new backlog entry, in the window: what it is for, and how it is added.
+namespace corvi_desktop
+
+/// The project it is for, of the open ones of all workspaces.
+fn Model.entry_project(m: Model) -> Option<u64> {
+    let (n, all) = (m.picked(.EntryProject), m.open_projects())
+    if n > 0 && n <= all.len() { .Some(all[n - 1]) } else { .None }
+}
+
+/// The changes it can be about: those of its project's workspace, or all while there is none.
+fn Model.entry_changes(m: Model) -> Vec<u64> {
+    let project = m.entry_project()
+    let out: Vec<u64> = []
+    for i in 0..m.changes.len() {
+        if project is .Some(at) && m.workspace_id(m.changes[i].workspace) != m.projects[at].workspace { continue }
+        if m.shows_change(i) || m.open_change() == .Some(i) { out.push(i) }
+    }
+    out
+}
+
+fn Model.entry_change(m: Model) -> Option<u64> {
+    let (n, all) = (m.picked(.EntryChange), m.entry_changes())
+    if n > 0 && n <= all.len() { .Some(all[n - 1]) } else { .None }
+}
+
+/// The repositories it starts with: those of its change, each as a new checkout on the branch of the change it becomes, or else the
+/// one of its project.
+priv fn Model.give_entry_repositories(mut m: Model) {
+    let out: Vec<corvi_api.CheckoutSpec> = []
+    if m.entry_change() is .Some(at) { for one in m.changes[at].specs { out.push(corvi_api.CheckoutSpec { path: one.path.clone(), base: one.base.clone(), target: one.target.clone() }) } }
+    m.new_entry.give(if out.is_empty() { m.only_repository(m.entry_project()) } else { out })
+}
+
+/// Another project. The change that was picked stays while it is offered there.
+priv fn Model.put_entry_project(mut m: Model, option: u64) {
+    let change = m.name_picked(.EntryChange)
+    m.picks.insert(.EntryProject, option)
+    m.pick_again(.EntryChange, change)
+}
+
+/// Why a new entry has no project to pick from, and whether one can be made: then those of some workspace were read.
+fn Model.why_no_project(m: Model) -> (str, bool) {
+    let missing: Vec<str> = []
+    for id in m.workspace_ids {
+        if m.office.read.contains(id) { continue }
+        if m.answers(corvi_core.source_of(id)) && !m.office.unread.contains(id) { return ("The projects are still being read.", false) }
+        missing.push(m.workspace_name(id))
+    }
+    if m.workspace_ids.is_empty() { return ("The projects are still being read.", false) }
+    if missing.is_empty() { return ("An entry is for a project, and none is open.", true) }
+    ("An entry is for a project, and those of ${std.text.join(missing, ", ")} could not be read.", missing.len() < m.workspace_ids.len())
+}
+
+fn Model.pick_entry_project(mut m: Model, option: u64) {
+    if option == m.picked(.EntryProject) { return }
+    m.put_entry_project(option)
+    m.new_entry.give(m.only_repository(m.entry_project()))
+}
+
+/// A change says what the entry is for too, when its project is open.
+fn Model.pick_entry_change(mut m: Model, option: u64) {
+    m.picks.insert(.EntryChange, option)
+    if m.entry_change() is .Some(at) && m.project_of(at) is .Some(project) {
+        let all = m.open_projects()
+        for i in 0..all.len() { if all[i] == project { m.put_entry_project(i + 1) } }
+    }
+    m.give_entry_repositories()
+}
+
+/// The workspace a new entry goes to: the one it is in already, else that of its project, else that of what is open.
+fn Model.new_entry_workspace(m: Model) -> str {
+    if !m.new_entry.made_in.is_empty() { return m.new_entry.made_in.clone() }
+    if m.entry_project() is .Some(at) { m.projects[at].workspace.clone() } else { m.workspace_here() }
+}
+
+/// The project it is for, by its id.
+fn Model.new_entry_project(m: Model) -> str {
+    if !m.new_entry.made_in.is_empty() { return m.new_entry.made_for.clone() }
+    if m.entry_project() is .Some(at) { m.projects[at].id.clone() } else { "" }
+}
+
+/// The workflow a new entry is picked up with: what you picked, else that of the last time, else the usual one of its
+/// workspace. Empty when none of them is there.
+fn Model.new_entry_workflow(m: Model) -> str {
+    let workspace = m.new_entry_workspace()
+    let Some(wizard) = m.shelf.wizards.get_view(wizard_key(workspace, m.new_entry_project())) else { return "" }
+    for key in [m.new_entry.workflow_picked.clone(), m.habits.pickup_workflow.get(workspace) ?? ""] { if has_workflow(wizard.workflows.view_of(), key) { return key.clone() } }
+    let usual = usual_workflow(wizard)
+    if usual > 0 { wizard.workflows[usual - 1].key.clone() } else { "" }
+}
+
+/// The dialog of a new entry: an empty one for the project you are in or used last, unless one was begun before.
+fn Model.begin_backlog(mut m: Model) {
+    m.new_entry.problem = ""
+    m.new_entry.is_busy = false
+    m.lay_out(NEW_DETAILS, "markdown", "")
+    if !m.has_new_entry() {
+        m.clear_entry()
+        m.lay_out(NEW_DETAILS, "markdown", "")
+    }
+    if m.entry_project() is .Some(_) { return }
+    let Some(here) = m.project_here() else { return }
+    let all = m.open_projects()
+    for i in 0..all.len() { if all[i] == here { m.pick_entry_project(i + 1) } }
+}
+
+fn Model.clear_entry(mut m: Model) {
+    for f in [Field.EntryTitle, .EntryTags] { m.write(f, "") }
+    m.papers.retain({ one => one.pad.name != NEW_DETAILS })
+    for c in [Choice.EntryKind, .EntryProject, .EntryChange] { m.picks.insert(c, 0) }
+    m.new_entry = NewEntry {}
+}
+
+/// Whether the new entry names a project, as it has to. One that is there already was taken as it is.
+fn Model.has_entry_project(m: Model) -> bool { !m.new_entry.made.is_empty() || m.entry_project() is .Some(_) }
+
+fn Model.save_entry(mut m: Model) {
+    let title = m.text(.EntryTitle).trim()
+    if title.is_empty() || m.new_entry.is_busy || !m.has_entry_project() { return }
+    m.take_typed_repository()
+    if m.new_entry.takes_up {
+        m.new_entry.problem = pickup_problem(m.new_entry_workflow(), !m.new_entry.repositories.is_empty())
+        if !m.new_entry.problem.is_empty() { return }
+    }
+    // It is there already, and a picture or the mark was refused: only the rest is sent.
+    if !m.new_entry.made.is_empty() { return m.send_rest() }
+    let about = if m.entry_change() is .Some(at) { m.changes[at].id.clone() } else { "" }
+    let entry = corvi_api.NewBacklogEntry {
+        description: title.clone(), kind: .Some(NEW_ENTRY_KINDS[m.picked(.EntryKind)]), details: m.words(NEW_DETAILS).trim(), tags: corvi_core.tags_in(m.text(.EntryTags)), project: m.new_entry_project(), change: about.clone(), repositories: .Some(m.new_entry.repositories.clone())
+    }
+    m.new_entry.is_busy = true
+    m.new_entry.problem = ""
+    let path = "/backlog?workspace=${corvi_core.escaped(m.new_entry_workspace())}"
+    m.wishes.push(Wish { request: corvi_core.Request { method: "POST", path, body: std.json.encode(entry) }, then: .EntryMade { is_picture: false } })
+}
+
+/// The next picture of the new entry goes, and after the last its mark for automated pickup.
+fn Model.send_rest(mut m: Model) {
+    let asks: Vec<WindowAsk> = []
+    let is_sent = m.new_entry.send_enclosed(mut asks)
+    if !is_sent && m.new_entry.takes_up { m.new_entry.send_mark(m.new_entry_workflow(), mut asks) }
+    if asks.is_empty() { m.finish_entry() } else { m.do_asked(move asks) }
+}
+
+fn Model.finish_entry(mut m: Model) {
+    m.clear_entry()
+    if m.dialog() == .Some(.NewEntry) { m.settle() }
+    m.notice = "The entry is added to the backlog."
+}

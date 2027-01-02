@@ -5,7 +5,7 @@ namespace corvi_desktop
 priv fn Model.disk_owner(m: Model, of: Layer) -> str {
     if of is .Dialog { return if m.dialog() is .Some(dialog) { "$dialog" } else { "" } }
     if m.screen is .NewIdea { return if m.idea.shows_repositories { "NewIdea" } else { "" } }
-    "${m.screen} ${m.entry}"
+    "${m.screen} ${m.opened.id}"
 }
 
 fn Model.finder(m: Model, of: Layer) -> view Finder from m { if of is .Page { m.finder } else { m.over.finder } }

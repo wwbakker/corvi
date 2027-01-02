@@ -74,9 +74,9 @@ const NOTHING_TO_PASTE: str = "Nothing on the clipboard can be pasted here, or i
 /// True when the window has to be drawn again: what is on screen was drawn before this.
 fn Model.paste_into(mut m: Model, name: str, text: str) -> bool {
     if (name == ENTRY_DETAILS || name == ENTRY_COMMENT || name == NEW_DETAILS) && (text.is_empty() || may_be_files(text, std.os.macos())) {
-        m.triage.unsure = text.clone()
-        m.triage.unsure_on = name.clone()
-        m.triage.wants_picture = true
+        m.picture_ask.text = text.clone()
+        m.picture_ask.into = name.clone()
+        m.picture_ask.is_wanted = true
         return false
     }
     if text.is_empty() { m.notice = NOTHING_TO_PASTE } else { m.write_on(name, .Paste(text.clone()), Room {}) }

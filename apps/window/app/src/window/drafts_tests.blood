@@ -14,7 +14,7 @@ priv fn begun() -> Vec<(Model, str)> {
     let edits = at_backlog(entry_json("e1", ",\"description\":\"It hangs\"$PLAIN_ORIGIN"))
     edits.update(.OpenEntry("e1"))
     let comment = edits.clone()
-    edits.triage.form.insert(.Description, "It hangs at once")
+    edits.opened.form.insert(.Description, "It hangs at once")
     if comment.paper(ENTRY_COMMENT) is .Some(at) { comment.papers[at].pad.put("I saw it too") }
     [(idea, "a new idea"), (entry, "a new backlog entry"), (edits, "changes to a backlog entry"), (comment, "a comment")]
 }

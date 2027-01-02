@@ -218,7 +218,7 @@ fn Live.look(mut s: Live, mut slot: ui.app.WindowSlot<ui.app.Main, Msg>) -> Need
         let name = std.mem.take(mut s.m.pastes_into)
         is_pasted = s.m.paste_into(name, slot.sh.clipboard_read() ?? "")
         // The picture is looked for in the next turn.
-        if s.m.triage.wants_picture { need = AGAIN }
+        if s.m.picture_ask.is_wanted { need = AGAIN }
     }
     if s.m.clip_field_on(mut slot.session.scene, slot.sh.host_handle()) { is_pasted = true }
     let is_fit = s.fit_pads(slot) || is_relaid || is_pasted
