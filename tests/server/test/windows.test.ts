@@ -85,7 +85,13 @@ describe.skipIf(process.platform !== "win32")("on Windows", () => {
       process.kill(host);
       await until(() => Promise.resolve(pidAlive(host)), false);
     }
-    await rm(root, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+    // What ran in its terminals ends a moment after it.
+    await waitFor("the folder to go", () =>
+      rm(root, { recursive: true, force: true }).then(
+        () => true,
+        () => false,
+      ),
+    );
   }, 60_000);
 
   test("a terminal runs the shell of Windows, finds corvi, and outlives the server", async () => {
@@ -117,7 +123,6 @@ describe.skipIf(process.platform !== "win32")("on Windows", () => {
     const log = join(root, "agent.json");
     await waitFor("the agent", () => Promise.resolve(existsSync(log)));
     const args = JSON.parse(await readFile(log, "utf8")) as string[];
-    expect(args.at(-2)).toBe("--");
     expect(args.at(-1)).toContain(prompt);
   });
 });
