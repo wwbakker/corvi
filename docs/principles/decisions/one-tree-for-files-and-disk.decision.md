@@ -8,8 +8,8 @@ from:
 context: >
   The browser for repositories was a list of one directory without keys, in which a repository inside another could not be reached,
   while the tree of files had half of the keys that it needed.
-reviewed: 2026-12-29
+reviewed: 2027-01-02
 ---
 
-What the trees may do differs, and stays apart: the disk only shows directories and changes nothing. Each has a state of its own, as
-both can be on screen. They share plain functions over rows and a key (`files/tree.blood`), and how a row looks (`files/lines.blood`).
+What the trees may do differs, and stays apart: the disk shows directories, and can have a repository made, but changes nothing that
+is there. Each has a state of its own, as both can be on screen. They share plain functions over rows and a key (`files/tree.blood`), and how a row looks (`files/lines.blood`).

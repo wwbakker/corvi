@@ -14,6 +14,7 @@ Each line: name — summary; principles are in bold, and `also:` names a decisio
   - [library-gaps-wait-for-blood](decisions/library-gaps-wait-for-blood.decision.md) — What Blood's UI library cannot do yet waits for Blood; Corvi keeps no patched copy of it. (also: corvi-in-blood)
   - [modular-application](decisions/modular-application.decision.md) — Modularize the code, be explicit with internal dependencies. (also: innovation)
     - [packages-by-subject](decisions/packages-by-subject.decision.md) — A subject has one package that owns its rules, its files and its state; the compiler holds each to the packages that its manifest names. (also: local-reasoning)
+  - [new-repository-has-a-commit](decisions/new-repository-has-a-commit.decision.md) — A repository that Corvi makes for the user has an empty first commit, in the user's name. (also: joy-and-craft)
   - [phone-notices-over-tailscale](decisions/phone-notices-over-tailscale.decision.md) — The phone holds its own quiet connection to the server for notifications, instead of using a push service. (also: joy-and-craft)
   - [phone-updates-from-the-computer](decisions/phone-updates-from-the-computer.decision.md) — The phone gets its updates from the Corvi it is paired with, which builds them; another build means an update. (also: joy-and-craft)
   - [plain-files-on-disk](decisions/plain-files-on-disk.decision.md) — Corvi's configuration, changes and plans are inspectable Markdown and YAML files on disk, not rows in a database. (also: native-agent-based-development, local-reasoning, support-human-only-work)

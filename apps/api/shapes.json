@@ -190,6 +190,7 @@
     "POST /api/remotes/:source/availability/retry": "RemoteAvailabilities",
     "GET /api/remotes/availability": "RemoteAvailabilities",
     "GET /api/repos": "Directories",
+    "POST /api/repos": "Directory",
     "GET /api/repos/branches": "BranchList",
     "GET /api/repos/recent": "RecentRepositories",
     "GET /api/schedules/next": "ScheduleTimes",
@@ -268,6 +269,7 @@
     "POST /api/power/arm": "PowerTargets",
     "POST /api/power/disarm": "PowerTargets",
     "POST /api/projects": "ProjectCreate",
+    "POST /api/repos": "NewRepository",
     "PATCH /api/projects/:id": "ProjectUpdate",
     "POST /api/projects/:id/clone": "ProjectClone",
     "PUT /api/projects/:id/remote": "ProjectClone",
@@ -1452,6 +1454,7 @@
       "name": "string",
       "unsafe?": { "kind": "string", "text": "string" }
     },
+    "NewRepository": { "folder": "string", "name": "string", "workspace?": "string" },
     "ReposRequest": { "checkouts": ["CheckoutSpec"], "force?": "boolean" },
     "CheckTold": { "name": "string", "url?": "string", "reason?": "string", "job?": "string" },
     "ChecksAwaited": {

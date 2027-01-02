@@ -1,5 +1,5 @@
-/// Finding a repository or a folder: the folders of the computer as a tree, or a path that is typed. It changes nothing there. It knows
-/// no window: what is to be done with a folder that was picked is answered as a `DiskWish`.
+/// Finding a repository or a folder: the folders of the computer as a tree, or a path that is typed. It can have a repository made there,
+/// and changes nothing that is there. It knows no window: what is to be done with a folder that was picked is answered as a `DiskWish`.
 namespace corvi_desktop
 
 /// What is looked for, and so where it goes.
@@ -37,6 +37,11 @@ pub enum DiskDeed {
     CopyPath(str)
     /// This folder is the one.
     Use
+    /// Ask for the name of a new repository: in this folder, or where the selected one says.
+    AskNew(Option<str>)
+    NewName(str)
+    Create
+    DropNew
 }
 
 /// What the window does for it.
@@ -53,6 +58,21 @@ struct DiskFolder {
     /// None when the server does not say it: an older one says it only of the folders in it.
     is_repo: Option<bool> = Option.None
     inside: Vec<corvi_api.Directory>
+}
+
+/// More than there are parts that scroll around a browser.
+priv const TRIES: u32 = 4
+
+/// A repository that is to be made, while its name is asked for.
+struct NewRepository {
+    folder: str
+    name: str = ""
+    /// It was asked of the server, by this number.
+    making: Option<u64> = Option.None
+    /// Why the last try failed.
+    problem: str = ""
+    /// How often what scrolls it may still be moved to have it in sight: once for each part around it, and no more when it does not fit.
+    tries: u32 = TRIES
 }
 
 /// The field over the tree as it was drawn last.
@@ -85,12 +105,19 @@ pub struct Disk {
     /// The path that is typed over the tree since a folder was selected. It is of the tree alone: no form takes it for a repository.
     typed: Option<str> = Option.None
     field: PathField = PathField {}
+    /// How wide the tree was drawn last.
+    width: f32 = 0.0
     filter: str = ""
     is_hidden: bool = false
     typing: Typing = Typing {}
     problem: str = ""
     /// What was asked before this counts no more.
     round: u64 = 0
+    new: Option<NewRepository> = Option.None
+    /// How many were asked to be made, here and in the browsers before this one. It is apart from `round`, which other folders to show move on too.
+    asked: u64 = 0
+    /// A repository that was made, to be selected once its row is there.
+    coming: str = ""
 }
 
 /// Where a repository is looked for. The page has one and the dialog over it another, each gone with what it is in.
@@ -101,10 +128,10 @@ pub struct Finder {
 }
 
 /// A new one in the place of this one. It goes on counting, so that an answer for the old one is never taken for its own.
-fn Finder.next(f: Finder) -> Finder { Finder { disk: Disk { round: f.disk.round + 1 } } }
+fn Finder.next(f: Finder) -> Finder { Finder { disk: Disk { round: f.disk.round + 1, asked: f.disk.asked } } }
 
 fn Disk.begin(mut d: Disk, layer: Layer, of: str, destination: Destination, from: str, workspace: str, mut asks: Vec<WindowAsk>) {
-    d = Disk { layer, destination: .Some(destination.clone()), of: of.clone(), workspace: workspace.clone(), round: d.round + 1 }
+    d = Disk { layer, destination: .Some(destination.clone()), of: of.clone(), workspace: workspace.clone(), round: d.round + 1, asked: d.asked }
     d.start(from.trim(), mut asks)
 }
 
@@ -129,6 +156,7 @@ fn Disk.heard(mut d: Disk, path: str, round: u64, status: u64, body: str, mut as
     if status < 200 || status >= 300 || read is .Err(_) {
         let why = corvi_core.refusal_of(status, body)
         d.open.retain({ one => one != path || one == d.top })
+        if folder_over(d.coming) == path { d.coming = "" }
         if is_start {
             d.starting = .None
             // The folder to begin in may be gone: there is always one to begin from.
@@ -140,6 +168,8 @@ fn Disk.heard(mut d: Disk, path: str, round: u64, status: u64, body: str, mut as
     let .Ok(it) = read else { return }
     let at = if it.path.is_empty() { path.clone() } else { it.path.clone() }
     d.folders.retain({ one => one.path != at })
+    // Before it is selected: a new repository goes beside it when it is one.
+    d.folders.push(DiskFolder { path: at.clone(), is_repo: it.is_repo, inside: it.entries.clone() })
     if is_start {
         d.starting = .None
         d.top = at.clone()
@@ -150,7 +180,16 @@ fn Disk.heard(mut d: Disk, path: str, round: u64, status: u64, body: str, mut as
         d.put_cursor(at)
         if typed is .Some(text) && text.trim() != path { d.typed = typed.clone() }
     }
-    d.folders.push(DiskFolder { path: at, is_repo: it.is_repo, inside: it.entries.clone() })
+    if !d.coming.is_empty() && folder_over(d.coming) == at {
+        let made = std.mem.take(mut d.coming)
+        if it.entries.any({ one => one.path == made }) { d.put_cursor(made) }
+    }
+}
+
+/// The folder that a path of the disk is in.
+priv fn folder_over(path: str) -> str {
+    let over = parent_of(path)
+    if over.is_empty() { "/" } else { over }
 }
 
 priv fn Disk.inside(d: Disk, path: str) -> Option<u64> {
@@ -193,10 +232,18 @@ priv fn Disk.fold(mut d: Disk, path: str, mut asks: Vec<WindowAsk>) {
     }
 }
 
-/// Select a folder. Its path takes the place of what was typed.
+/// Select a folder. Its path takes the place of what was typed, and a new repository goes where it says.
 fn Disk.choose(mut d: Disk, path: str) {
+    let is_other = path != d.cursor
     d.cursor = path.clone()
     d.typed = .None
+    if is_other && d.new is .Some(it) && it.making is .None { d.new = .Some(NewRepository { folder: d.place_for_new(), ..it.clone() }) }
+}
+
+/// Where a new repository goes: in the selected folder, or beside it when that is a repository, as one in another is seldom meant.
+priv fn Disk.place_for_new(d: Disk) -> str {
+    if !d.is_repository(d.cursor) { return d.cursor.clone() }
+    d.up() ?? d.cursor.clone()
 }
 
 /// Select a folder whose row may be out of sight.
@@ -219,8 +266,7 @@ fn Disk.leave_hidden(mut d: Disk) {
 /// The folder over the one that is selected; none at the top of the disk.
 fn Disk.up(d: Disk) -> Option<str> {
     if d.cursor.is_empty() || d.cursor == "/" { return .None }
-    let up = parent_of(d.cursor)
-    .Some(if up.is_empty() { "/" } else { up })
+    .Some(folder_over(d.cursor))
 }
 
 /// What the field over the tree has in it: what is typed there, or else the path of the folder that is selected.
@@ -295,14 +341,72 @@ fn Disk.does(mut d: Disk, deed: DiskDeed, now_ns: u64, mut asks: Vec<WindowAsk>)
         .Hidden => {
             d.is_hidden = !d.is_hidden
             if !d.is_hidden { d.leave_hidden() }
-            d.round += 1
-            for one in d.open { d.ask(one, mut asks) }
-            // What was on its way counts no more.
-            if d.starting is .Some(path) && !d.open.contains(path) { d.ask(path, mut asks) }
+            d.read_again(mut asks)
         }
+        .AskNew(folder) => if !d.is_making() && !d.top.is_empty() {
+            // Asked again, it keeps its name.
+            let name = if d.new is .Some(it) { it.name.clone() } else { "" }
+            d.new = .Some(NewRepository { folder: if folder is .Some(it) { it.clone() } else { d.place_for_new() }, name })
+        }
+        .NewName(text) => if d.new is .Some(it) && it.making is .None { d.new = .Some(NewRepository { name: text.clone(), ..it.clone() }) }
+        .Create => d.create(mut asks)
+        // One that is on its way is made whatever you do.
+        .DropNew => if !d.is_making() { d.new = .None }
         _ => {}
     }
     .Nothing
+}
+
+// --- A new repository
+
+fn Disk.is_making(d: Disk) -> bool { d.new is .Some(it) && it.making is .Some(_) }
+
+priv fn Disk.create(mut d: Disk, mut asks: Vec<WindowAsk>) {
+    let Some(it) = d.new.clone() else { return }
+    if it.name.trim().is_empty() || it.making is .Some(_) { return }
+    d.asked += 1
+    let body = std.json.encode(corvi_api.NewRepository { folder: it.folder.clone(), name: it.name.trim().clone(), workspace: d.workspace.clone() })
+    asks.push(sent("POST", "/repos", body, .NewRepository { of: d.layer, number: d.asked }))
+    d.new = .Some(NewRepository { making: .Some(d.asked), problem: "", ..it })
+}
+
+/// The server made it, or said why not. One that was made is as good as found: it is selected, and taken.
+fn Disk.made(mut d: Disk, number: u64, status: u64, body: str, mut asks: Vec<WindowAsk>) -> DiskWish {
+    let Some(it) = d.new.clone() else { return .Nothing }
+    if it.making != .Some(number) { return .Nothing }
+    let read = try std.json.decode<corvi_api.Directory>(body)
+    if status < 200 || status >= 300 || read is .Err(_) {
+        d.new = .Some(NewRepository { making: .None, problem: corvi_core.refusal_of(status, body), tries: TRIES, ..it })
+        return .Nothing
+    }
+    let .Ok(made) = read else { return .Nothing }
+    d.new = .None
+    d.filter = ""
+    d.problem = ""
+    d.coming = made.path.clone()
+    // One whose name begins with a dot has a row only among the hidden ones.
+    if last_part(made.path).starts_with(".") { d.is_hidden = true }
+    if !is_within(it.folder, d.top) && d.top != "/" {
+        d.read_again(mut asks)
+        d.start(it.folder, mut asks)
+        return .Take(made.path.clone())
+    }
+    let at = it.folder.clone()
+    while at != d.top {
+        if !d.open.contains(at) { d.open.push(at.clone()) }
+        at = folder_over(at)
+    }
+    if !d.open.contains(d.top) { d.open.push(d.top.clone()) }
+    d.read_again(mut asks)
+    .Take(made.path.clone())
+}
+
+/// Read all folders again that are open.
+priv fn Disk.read_again(mut d: Disk, mut asks: Vec<WindowAsk>) {
+    d.round += 1
+    for one in d.open { d.ask(one, mut asks) }
+    // What was on its way counts no more.
+    if d.starting is .Some(path) && !d.open.contains(path) { d.ask(path, mut asks) }
 }
 
 priv fn Disk.pressed(mut d: Disk, key: ui.KeyIn, mut asks: Vec<WindowAsk>) -> DiskWish {

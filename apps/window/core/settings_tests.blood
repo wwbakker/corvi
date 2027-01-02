@@ -12,5 +12,5 @@ test "every kind of event is in a group, with a level that is known" {
 
 test "a directory is asked for by its path, or by where a workspace starts" {
     assert directories_path("", "", false) == "/repos" && directories_path("", "a b", true) == "/repos?workspace=a%20b&hidden=1"
-    assert directories_path("/a b", "x", false) == "/repos?path=%2Fa%20b"
+    assert directories_path("/a b", "", false) == "/repos?path=%2Fa%20b" && directories_path("/a b", "x", false) == "/repos?path=%2Fa%20b&workspace=x"
 }

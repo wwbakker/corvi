@@ -31,17 +31,27 @@ const DISK: [MadeFolder; 21] = [
     MadeFolder { path: "/repositories/tools/release", is_repo: true }
 ]
 
-/// What the server says is in a folder; none when there is no such folder.
-fn directories_of(path: str, is_hidden: bool) -> Option<corvi_api.Directories> {
+/// Makes a repository in a folder; none when its name is taken.
+fn Sample.make_repository(mut s: Sample, it: corvi_api.NewRepository) -> Option<str> {
+    let path = "${it.folder}/${it.name}"
+    if s.repositories.contains(path) || DISK.any({ one => one.path == path }) { return .None }
+    s.repositories.push(path.clone())
+    .Some(std.json.encode(corvi_api.Directory { path, name: it.name.clone(), is_repo: true }))
+}
+
+/// What the server says is in a folder, with the repositories that were made; none when there is no such folder.
+fn directories_of(made: [str], path: str, is_hidden: bool) -> Option<corvi_api.Directories> {
     let at = if path.is_empty() || path == "~" { REPOSITORIES.clone() } else if path.len() > 1 && path.ends_with("/") { path[0..path.len() - 1].clone() } else { path.clone() }
-    if at != "/" && !DISK.any({ one => one.path == at }) { return .None }
+    if at != "/" && !made.any({ one => one == at }) && !DISK.any({ one => one.path == at }) { return .None }
     let parent = if at == "/" { "" } else { at.clone() }
     let entries: Vec<corvi_api.Directory> = []
     for one in DISK {
         if parent_of(one.path) != parent || (last_part(one.path).starts_with(".") && !is_hidden) { continue }
         entries.push(corvi_api.Directory { path: one.path.clone(), name: last_part(one.path), is_repo: one.is_repo })
     }
-    let is_repo = DISK.any({ one => one.path == at && one.is_repo })
+    for one in made { if parent_of(one) == parent && (is_hidden || !last_part(one).starts_with(".")) { entries.push(corvi_api.Directory { path: one.clone(), name: last_part(one), is_repo: true }) } }
+    entries.sort_by_key({ one => one.name.clone() })
+    let is_repo = made.any({ one => one == at }) || DISK.any({ one => one.path == at && one.is_repo })
     .Some(corvi_api.Directories { path: at, is_repo: .Some(is_repo), entries: move entries })
 }
 

@@ -210,6 +210,11 @@ lately are over it: `Alt` and its number adds one.
 The field over the tree has the path of the selected directory. Type or paste another one there, and `Enter` starts the tree at it.
 The arrow beside the field selects the directory above, and starts the tree higher when it does not show that one yet.
 
+**New repository…** makes one: type its name, and `Enter` makes it and adds it. It comes in the selected directory, or beside it when
+that is a repository; the line with the name says where. **New repository in it…**, in the menu of a row, makes one in exactly that directory. It is made on
+the computer of the workspace, with an empty first commit in your name, so that a change can start from it at once, and without a
+remote. A project names its repositories by their address, so for a project you make one elsewhere and give it an `origin` first.
+
 The terminal's own shortcuts are on its cheat sheet, in the **Actions** menu, and in
 [terminals](terminals.md#keyboard-and-clipboard).
 

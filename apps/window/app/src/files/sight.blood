@@ -28,8 +28,26 @@ fn Model.find_cursors(mut m: Model, mut scene: ui.Scene<Msg>) -> bool {
             m.edit_finder(of) { mut it => it.disk.is_moved = false }
             if bring_in_sight(mut scene, m.disk_keys(of), at, m.now_ns) { is_new = true }
         }
+        if m.show_new_repository(of, scene) { is_new = true }
     }
     is_new
+}
+
+/// Have the line for a new repository in sight, through everything that scrolls it, and the keyboard in it when it was just asked for: a
+/// field out of sight does not take that. True when it has to be drawn again.
+priv fn Model.show_new_repository(mut m: Model, of: Layer, scene: ui.Scene<Msg>) -> bool {
+    let Some(it) = m.disk(of).new.clone() else { return false }
+    let line = under("${m.disk_place(of)}/naming")
+    // What is there may be drawn from before the answer, without the reason.
+    let last = if it.problem.is_empty() { line } else { line.child("problem") }
+    if it.tries == 0 || !m.is_browsing(of) || scene.rect_of(last) is .None { return false }
+    // The innermost part that has to move; the ones around it are seen to once that is drawn.
+    let way = way_to(scene, line)
+    let tries = if way is .Some(_) { it.tries - 1 } else { 0 }
+    m.edit_finder(of) { mut finder => finder.disk.new = .Some(NewRepository { tries, ..it.clone() }) }
+    if it.problem.is_empty() && scene.focused() != m.new_repository_field(of) { m.typed.next = m.new_repository_field(of) }
+    if way is .Some(push) { m.push = .Some(push) }
+    way is .Some(_) || m.typed.is_waiting()
 }
 
 /// A press that moves less than this, in points, is a click and not a drag: a hand is not still.
@@ -40,11 +58,15 @@ priv fn length_of(scene: ui.Scene<Msg>, id: ui.Id) -> u32 { if ui.engine.current
 
 /// See to the field over the tree of the disk. All of its path is selected when you come to it, so that another one that is
 /// typed or pasted takes its place. With the pointer that is when it lets go: until then you may be dragging over a part of it.
-/// True when it has to be drawn again.
+/// And see how wide the browser is. True when it has to be drawn again.
 fn Model.take_path(mut m: Model, mut scene: ui.Scene<Msg>) -> bool {
     let is_new = false
     for of in LAYERS {
         if !m.is_browsing(of) { continue }
+        if scene.rect_of(m.disk_keys(of)) is .Some(rect) && rect.w != m.disk(of).width {
+            m.edit_finder(of) { mut it => it.disk.width = rect.w }
+            is_new = true
+        }
         let id = under("${m.disk_place(of)}/at/path/in/field")
         let Some(rect) = scene.rect_of(id) else { continue }
         let was = m.disk(of).field

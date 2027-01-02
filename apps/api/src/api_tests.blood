@@ -27,7 +27,7 @@ test "a size is in the largest unit that fits" {
 test "a request that says no more than it has to is read" {
     let root = "\"root\":{\"_tag\":\"change\",\"change\":\"A\"}"
     let problems = [
-        unread<NewChange>("{}"), unread<ChangePatch>("{}"), unread<ReposRequest>("{\"checkouts\":[]}"), unread<Force>("{}"), unread<CardAct>("{}"), unread<PlanEdit>("{}"), unread<Text>("{}")
+        unread<NewChange>("{}"), unread<ChangePatch>("{}"), unread<ReposRequest>("{\"checkouts\":[]}"), unread<NewRepository>("{\"folder\":\"/f\",\"name\":\"n\"}"), unread<Force>("{}"), unread<CardAct>("{}"), unread<PlanEdit>("{}"), unread<Text>("{}")
         unread<AgentStart>("{\"harnessProfile\":\"p\"}"), unread<RunRequest>("{\"key\":\"k\"}"), unread<WindowAction>("{\"action\":\"new\"}")
         unread<TerminalStatus>("{\"sessionId\":\"s\",\"incarnation\":1,\"status\":\"working\"}"), unread<SubagentCreateRequest>("{\"profile\":\"p\"}"), unread<SubagentSend>("{\"text\":\"t\"}")
         unread<SubagentTurnRequest>("{\"text\":\"t\"}"), unread<FlowWrite>("{\"text\":\"t\"}"), unread<FlowAttach>("{\"template\":\"t\"}"), unread<FlowRequest>("{\"operation\":{\"op\":\"proceed\"},\"by\":\"user\"}")
