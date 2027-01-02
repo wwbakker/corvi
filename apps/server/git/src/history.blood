@@ -70,6 +70,6 @@ fn put_back_one(folder: str, path: str) needs { corvi_base.Commands, std.sys.Fs 
 /// would miss it without a word.
 pub fn ignore_nothing(folder: str) needs { corvi_base.Commands } fails { corvi_base.Refusal } {
     // Only once: git refuses who writes its configuration while somebody else does.
-    if line(folder, ["config", "--local", "--get", "core.excludesFile"]) == Option.Some("/dev/null") { return }
-    let _ = must(folder, ["config", "--local", "core.excludesFile", "/dev/null"])?
+    if line(folder, ["config", "--local", "--get", "core.excludesFile"]) == Option.Some(corvi_places.null_device()) { return }
+    let _ = must(folder, ["config", "--local", "core.excludesFile", corvi_places.null_device()])?
 }

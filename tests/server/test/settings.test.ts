@@ -157,7 +157,9 @@ test("a workspace has settings of its own over the others, and the first is wher
   expect(await opened("")).toBe(one!);
   const { workspaces, platform } = (await api.get("/api/workspaces")).body;
   expect(workspaces.map((workspace: { id: string }) => workspace.id)).toEqual(["home", "client"]);
-  expect(platform).toBe(process.platform === "darwin" ? "mac" : "linux");
+  expect(platform).toBe(
+    process.platform === "darwin" ? "mac" : process.platform === "linux" ? "linux" : "other",
+  );
 
   // A save that does not name them leaves them; an empty list is how they go.
   expect((await save({ notificationSound: true })).body.file.workspaces).toHaveLength(2);

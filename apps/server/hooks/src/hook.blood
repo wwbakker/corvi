@@ -121,7 +121,7 @@ fn ensure_reporter(desk: Desk, agent: Agent, session: str, owner: u64, log: Log)
         let command = std.sys.command(if has_proc() { "/proc/self/exe" } else { std.sys.Process.self_path()? })
         for word in ["reporter", agent.name(), session.clone(), "$owner"] { command.args.push(word.clone()) }
         // Not in a folder that somebody wants to remove.
-        command.cwd = "/"
+        command.cwd = if std.os.windows() { "C:/" } else { "/" }
         let child = std.sys.spawn_io(command, std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true, detached: true })?
         match move std.sys.IoChild.detach(move child) {
             .Ok(_) => {}

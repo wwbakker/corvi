@@ -16,6 +16,7 @@ const REPOSITORY = "https://github.com/ggml-org/whisper.cpp";
 const COMMIT = "96ec4d9823e9d0211944172da35f9f29134af990";
 
 const isMac = process.platform === "darwin";
+const isWindows = process.platform === "win32";
 
 const run = (
   command: string,
@@ -67,7 +68,7 @@ export const whisperSource = async (): Promise<string> => {
 
 const libraries = async (directory: string): Promise<readonly string[]> =>
   (await readdir(directory, { recursive: true }))
-    .filter((path) => path.endsWith(".a"))
+    .filter((path) => path.endsWith(isWindows ? ".lib" : ".a"))
     .map((path) => join(directory, path));
 
 const buildWhisper = async (): Promise<void> => {

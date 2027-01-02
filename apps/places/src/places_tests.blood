@@ -70,3 +70,22 @@ test "the servers of a state folder are the ones that run" {
         assert keeper_of(places, 4100) == own && keeper_of(places, 4000) == own && keeper_of(places, 4200) == 7 && keeper_of(places, 2) == 0 && keeper_of(places, 5) == 0
     }
 }
+
+test "a variable is found by its name, which Windows writes as it likes" {
+    let environment: Vec<(str, str)> = [("Path", "/a"), ("B", "b")]
+    std.test.assert_eq("as written", variable_in(environment, "Path"), .Some("/a"))
+    std.test.assert_eq("in capitals", variable_in(environment, "PATH"), if is_windows() { .Some("/a") } else { .None })
+}
+
+test "a whole disk is one, and a backslash is only a slash on Windows" {
+    assert is_top("/") && !is_top("/home")
+    std.test.assert_eq("a backslash", plain("a\\b"), if is_windows() { "a/b" } else { "a\\b" })
+    std.test.assert_eq("a disk", is_top("C:/"), is_windows())
+}
+
+@tag("windows") @target(os: "windows")
+test "Windows has its own shells, and programs by their extension" {
+    std.test.assert_eq("that of Git's terminal", shell(places_of([("SHELL", "/usr/bin/bash"), ("ComSpec", "C:/cmd.exe")])), "C:/cmd.exe")
+    std.test.assert_eq("a program", program_name("C:\\Program Files\\PowerShell\\PWSH.EXE"), "pwsh")
+    std.test.assert_eq("a path", native("C:/a/b"), "C:\\a\\b")
+}

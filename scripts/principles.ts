@@ -93,6 +93,7 @@ export const readPrinciples = async (
   const problems: string[] = [];
   const notes: string[] = [];
   const nodes = readdirSync(join(root, FOLDER), { recursive: true, encoding: "utf8" })
+    .map((path) => path.replaceAll("\\", "/"))
     .filter((path) => /\.(principle|decision)\.md$/.test(path))
     .sort()
     .flatMap((path) => {
@@ -128,7 +129,7 @@ export const readPrinciples = async (
     if (placed.has(node)) return;
     placed.add(node);
     const also = (parents.get(node) ?? []).filter((one) => one !== parent).map((one) => one.name);
-    const link = `[${node.name}](${relative(FOLDER, join(FOLDER, node.path))})`;
+    const link = `[${node.name}](${relative(FOLDER, join(FOLDER, node.path)).replaceAll("\\", "/")})`;
     lines.push(
       `${"  ".repeat(depth)}- ${node.isPrinciple ? `**${link}**` : link} — ${node.summary}${also.length === 0 ? "" : ` (also: ${also.join(", ")})`}`,
     );

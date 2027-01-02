@@ -212,6 +212,7 @@ pub fn main() -> u8 {
                 corvi_hooks.reporter()
                 return 0
             }
+            "launch" => return corvi_harnesses.launch(std.sys.Env.arg(1) ?? "")
             _ => return corvi_command.command()
         }
         match (try run()) {
@@ -238,6 +239,8 @@ fn run() -> u8
     // Before the signals are caught, so that one ends a server that still waits here.
     let .Some(right) = move right_to_serve(places)? else { return 1 }
     defer give_back(move right)
+    // Left by a process that had this number before.
+    let _ = try std.sys.Fs.remove(corvi_places.stop_path(places, std.sys.Process.pid().to_u64()))
     let signals = std.sys.Signals.open([.Int, .Term])?
     defer { let _ = try std.sys.Signals.close(move signals) }
     let shop = Shop.open(places)
@@ -364,7 +367,21 @@ fn right_to_serve(places: corvi_places.Places) -> Option<Vec<std.sys.Fs.Lock>> n
     .Some(move right)
 }
 
-/// What is done now and then, until a signal ends the server.
+/// Waits this long for somebody to end the server: with a signal, and on Windows with a file (`corvi_places.ask_to_end`).
+fn is_told_to_end(places: corvi_places.Places, signals: std.sys.SignalWatcher, within_ns: u64) -> bool needs { std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Signals } {
+    if !corvi_places.is_windows() { return !((try std.sys.Signals.wait(signals, .Some(within_ns))) is .Ok(.None)) }
+    let asked = corvi_places.stop_path(places, std.sys.Process.pid().to_u64())
+    let until = std.sys.Clock.now() + within_ns
+    while std.sys.Clock.now() < until {
+        if (try std.sys.Fs.remove(asked)) is .Ok(_) { return true }
+        if !((try std.sys.Signals.wait(signals, .Some(std.num.min(within_ns, STOP_LOOK_NS)))) is .Ok(.None)) { return true }
+    }
+    false
+}
+
+const STOP_LOOK_NS: u64 = 100_000_000
+
+/// What is done now and then, until somebody ends the server.
 fn tend(places: corvi_places.Places, signals: std.sys.SignalWatcher, shop: Shop)
     needs { Machine, corvi_base.Commands, corvi_base.News, corvi_changes.Changes, corvi_devices.Devices, corvi_event_log.EventLog, corvi_insights.Looks, corvi_remotes.Remotes, corvi_settings.Settings, SecondPort, corvi_terminals.Outfitter, corvi_terminals.PaneRules, std.sys.Process, std.sys.Signals } {
     let forget_at: u64 = 0
@@ -402,16 +419,12 @@ fn tend(places: corvi_places.Places, signals: std.sys.SignalWatcher, shop: Shop)
             runs_at = corvi_web.now_ms() + RUNS_MS
             corvi_insights.Looks.at_runs()
         }
-        match (try std.sys.Signals.wait(signals, .Some(look_ns))) {
-            .Ok(.None) => {
-                corvi_settings.Settings.look()
-                corvi_devices.Devices.look()
-                SecondPort.apply(false)
-                corvi_remotes.Remotes.apply()
-                corvi_insights.tell_news()
-            }
-            _ => return
-        }
+        if is_told_to_end(places, signals, look_ns) { return }
+        corvi_settings.Settings.look()
+        corvi_devices.Devices.look()
+        SecondPort.apply(false)
+        corvi_remotes.Remotes.apply()
+        corvi_insights.tell_news()
         if is_left(places) {
             corvi_base.say("the window is gone, so this server ends")
             return

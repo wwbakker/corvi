@@ -96,7 +96,7 @@ fn Walk.miss(mut walk: Walk, what: str) { if walk.gap.is_empty() { walk.gap = wh
 fn Walk.is_file(walk: Walk, path: str, kind: std.sys.FileKind) -> bool needs { std.sys.Fs } {
     if kind != .Symlink { return kind == .File }
     let Ok(to) = try std.sys.Fs.resolve(path) else { return false }
-    if !to.starts_with("${walk.root}/") { return false }
+    if !corvi_places.is_within(walk.root, to) { return false }
     if (try std.sys.Fs.lstat(to)) is .Ok(it) { it.kind == .File } else { false }
 }
 

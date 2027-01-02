@@ -1,0 +1,88 @@
+# What is specific to Windows, where much is another program: terminals over ConPTY, looking up and ending processes, batch files,
+# replacing a program that runs, libcurl over SChannel, and the installer. All else is tested on Linux alone (ci.yml).
+#
+# Apart from CI, as macos.yml is, so that nothing waits for it that does not change such a thing. A runner comes at once, so there
+# is no night for it: main is tested when such a thing is merged. For another branch: `gh workflow run Windows --ref <branch>`.
+name: Windows
+
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - .github/workflows/windows.yml
+      - apps/desktop/src/**
+      - apps/desktop/test/windows.test.ts
+      - apps/package.lock
+      - apps/places/**
+      - apps/server/base/src/commands.blood
+      - apps/server/harnesses/src/steps.blood
+      - apps/server/hooks/src/processes.blood
+      - apps/server/src/**
+      - apps/server/tls/**
+      - apps/window/app/package.blood
+      - apps/window/app/src/window/beside.blood
+      - apps/window/src/parts.ts
+      - apps/window/tray/**
+      - packages/blood/src/**
+      - packages/terminal-host/host/**
+      - packages/terminal-host/src/node/**
+      - tests/server/test/windows.test.ts
+  pull_request:
+    paths: *paths
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# As in ci.yml.
+concurrency:
+  group: windows-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test-windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    env:
+      CORVI_TEST_SERIAL: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .tool-versions
+      - run: bun install --frozen-lockfile
+      # The compiler, what it built before, and libcurl. A new one each day, saved by main alone, as in ci.yml.
+      - id: today
+        shell: bash
+        run: echo "date=$(date -u +%F)" >> "$GITHUB_OUTPUT"
+      - id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/corvi
+            ~/.cache/blood
+          key: test-${{ runner.os }}-${{ hashFiles('packages/blood/src/**', 'packages/terminal-host/host/package.*', 'apps/package.lock', 'apps/server/src/libcurl.ts') }}-${{ steps.today.outputs.date }}
+          restore-keys: test-${{ runner.os }}-${{ hashFiles('packages/blood/src/**', 'packages/terminal-host/host/package.*', 'apps/package.lock', 'apps/server/src/libcurl.ts') }}-
+      # As a user does it, which also builds the window.
+      - name: Install
+        run: bun run app:install
+      - if: ${{ !cancelled() }}
+        shell: cmd
+        run: '"%LOCALAPPDATA%\corvi\bin\corvi.cmd" start --list'
+      # The launcher, an install over a Corvi that runs, a server with its terminals, and an agent.
+      - if: ${{ !cancelled() }}
+        run: bun run test windows.test.ts
+      - if: ${{ !cancelled() }}
+        run: bun run test apps/server/test/trials -t libcurl
+      - if: ${{ !cancelled() }}
+        run: bun ../packages/blood/src/node/main.ts test places server/base --tag windows
+        working-directory: apps
+      - if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        run: bun packages/blood/src/node/main.ts cache prune --max-gb 3
+      - if: github.ref == 'refs/heads/main' && steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/corvi
+            ~/.cache/blood
+          key: ${{ steps.cache.outputs.cache-primary-key }}

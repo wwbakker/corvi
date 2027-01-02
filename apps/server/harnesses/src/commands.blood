@@ -118,42 +118,51 @@ fn opencode_script(sender: Sender) -> str {
     }
 }
 
+/// Whether opencode gets a session with a first message before it opens.
+fn WindowStart.makes_session(start: WindowStart) -> bool { start.harness == "opencode" && !start.prompt.is_empty() && start.resumed.is_empty() && !start.new_session.is_empty() }
+
 /// The line for `sh -c` that a window runs, without its warnings.
 pub fn window_command(start: WindowStart) -> str {
+    if start.makes_session() {
+        let script = opencode_script(if start.has_plugin { .Plugin } else { .Opencode })
+        let all: Vec<str> = ["sh", "-c", script, "opencode", start.new_session.clone(), opencode_session(start.new_session, "", start.model, start.folder)]
+        if !start.has_plugin { all.push("--prompt") }
+        all.push(pastable(start.prompt))
+        return "exec ${shell_line(all)}"
+    }
+    "exec ${std.text.join(window_words(start, { word => shell_word(word) }), " ")}"
+}
+
+/// The program of a window and its arguments, with everything that is not a word of Corvi's own as `quote` makes it.
+fn window_words(start: WindowStart, quote: |str| -> str) -> Vec<str> {
     let words: Vec<str> = []
     match start.harness {
         "claude" => {
-            words.push("exec claude")
-            if !start.model.is_empty() { words.push("--model ${shell_word(start.model)}") }
-            if is_effort(start.effort) { words.push("--effort ${shell_word(start.effort)}") }
+            words.push("claude")
+            if !start.model.is_empty() { words.append_cloned(["--model", quote(start.model)]) }
+            if is_effort(start.effort) { words.append_cloned(["--effort", quote(start.effort)]) }
             let refused = refused_tools(start.manners)
-            if !refused.is_empty() { words.push("--disallowedTools $refused") }
-            if !start.resumed.is_empty() { words.push("--resume ${shell_word(start.resumed)}") }
-            if !start.prompt.is_empty() { words.push("-- ${message_word(start.prompt)}") }
+            if !refused.is_empty() { words.append_cloned(["--disallowedTools", refused]) }
+            if !start.resumed.is_empty() { words.append_cloned(["--resume", quote(start.resumed)]) }
+            if !start.prompt.is_empty() { words.append_cloned(["--", quote(pastable(start.prompt))]) }
         }
         "opencode" => {
-            if !start.prompt.is_empty() && start.resumed.is_empty() && !start.new_session.is_empty() {
-                let script = opencode_script(if start.has_plugin { .Plugin } else { .Opencode })
-                let all: Vec<str> = ["sh", "-c", script, "opencode", start.new_session.clone(), opencode_session(start.new_session, "", start.model, start.folder)]
-                if !start.has_plugin { all.push("--prompt") }
-                all.push(pastable(start.prompt))
-                return "exec ${shell_line(all)}"
-            }
-            words.push("exec opencode --standalone")
-            if !start.resumed.is_empty() { words.push("--session ${shell_word(start.resumed)}") }
-            if !start.prompt.is_empty() { words.push("--prompt ${message_word(start.prompt)}") }
+            words.append_cloned(["opencode", "--standalone"])
+            if !start.resumed.is_empty() { words.append_cloned(["--session", quote(start.resumed)]) }
+            if !start.prompt.is_empty() { words.append_cloned(["--prompt", quote(pastable(start.prompt))]) }
         }
         "antigravity" => {
-            words.append_cloned(["exec agy", shell_line(agy_words(start.folder, start.model, start.effort))])
-            if !start.prompt.is_empty() { words.push("-i ${message_word(start.prompt)}") }
+            words.push("agy")
+            for word in agy_words(start.folder, start.model, start.effort) { words.push(quote(word)) }
+            if !start.prompt.is_empty() { words.append_cloned(["-i", quote(pastable(start.prompt))]) }
         }
         _ => {
-            words.push("exec pi")
-            if !start.resumed.is_empty() { words.push("--session ${shell_word(start.resumed)}") }
-            if !start.prompt.is_empty() { words.push("-- ${message_word(start.prompt)}") }
+            words.push("pi")
+            if !start.resumed.is_empty() { words.append_cloned(["--session", quote(start.resumed)]) }
+            if !start.prompt.is_empty() { words.append_cloned(["--", quote(pastable(start.prompt))]) }
         }
     }
-    std.text.join(words, " ")
+    words
 }
 
 /// The program that a subagent runs, and what it is given. The same one opens it again.

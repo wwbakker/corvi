@@ -76,8 +76,8 @@ export const hostBuildId = (hostPackage: string = HOST_PACKAGE): string => {
   return hash.digest("hex").slice(0, 12);
 };
 
-/** The host's name as a program. */
-export const HOST_PROGRAM = "corvi-terminal-host";
+/** The host's name as a program on this computer. */
+export const HOST_PROGRAM = process.platform === "win32" ? "corvi-terminal-host.exe" : "corvi-terminal-host";
 
 /** Where `bun run build:host` puts the host with this id, and where it is started from. */
 export const hostProgram = (id: string = hostBuildId()): string =>

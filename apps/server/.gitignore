@@ -1,3 +1,4 @@
 out/
 # whisper.cpp, built by `bun run voice:setup`
 speech/whisper/
+tls/curl/

@@ -30,6 +30,7 @@ import { budget } from "@corvi/test-support/wait";
 /** Every test file under `root`, by its path from there. */
 export const testFiles = (root: string): readonly string[] =>
   [...new Bun.Glob("**/*.test.ts").scanSync({ cwd: root })]
+    .map((file) => file.replaceAll("\\", "/"))
     .filter((file) => !file.split("/").includes("node_modules"))
     .sort();
 
@@ -160,7 +161,9 @@ const main = async (): Promise<number> => {
 
   // Nothing of the terminal of Corvi that this may run in, and one shell everywhere: that of CI.
   for (const variable of PANE_VARIABLES) delete process.env[variable];
-  process.env.SHELL = process.env.CORVI_TEST_SHELL || "/bin/bash";
+  process.env.SHELL =
+    process.env.CORVI_TEST_SHELL ||
+    (process.platform === "win32" ? process.env.COMSPEC || "cmd.exe" : "/bin/bash");
   const base = testTempBase();
   claimRunPidFile(base, name, process.pid);
   const root = mkdtempSync(join(base, `corvi-${name}-root-`));

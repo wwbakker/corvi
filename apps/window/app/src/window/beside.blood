@@ -14,15 +14,16 @@ struct Beside {
 
 /// `program` is the window's own path.
 fn beside_of(program: str) -> Beside {
-    let folder = std.path.parent(program) ?? "/"
-    if !folder.ends_with(".app/Contents/MacOS") { return Beside { programs: folder, bundle: "", window: program.clone() } }
+    let path = corvi_places.plain(program)
+    let folder = std.path.parent(path) ?? "/"
+    if !folder.ends_with(".app/Contents/MacOS") { return Beside { programs: folder, bundle: "", window: path.clone() } }
     let bundle = folder[0..folder.len() - "/Contents/MacOS".len()].clone()
-    Beside { programs: "$bundle/Contents/Resources/programs", bundle, window: program.clone() }
+    Beside { programs: "$bundle/Contents/Resources/programs", bundle, window: path.clone() }
 }
 
 /// The checkout that this Corvi was built from, which its updates come through. The installer writes it down.
 priv fn Beside.checkout(beside: Beside) -> str needs { std.sys.Fs } {
-    let path = (std.sys.Fs.read_text("${beside.programs}/checkout") ?? "").trim()
+    let path = corvi_places.plain((std.sys.Fs.read_text("${beside.programs}/checkout") ?? "").trim())
     if !path.is_empty() && (std.sys.Fs.exists(path) ?? false) { path } else { beside.programs.clone() }
 }
 
@@ -172,15 +173,31 @@ fn server_line(beside: Beside, port: u16, window: u32, fonts: Option<str>) -> st
 priv fn Served.begin(mut served: Served) needs { std.sys.Clock, std.sys.Fs, std.sys.Process } {
     let log = served.places.log()
     if (try std.path.parent(log)) is .Ok(folder) { let _ = try std.sys.Fs.make_dir_all(folder) }
-    let shell = served.places.set_variable("SHELL") ?? (if std.os.macos() { "/bin/zsh" } else { "/bin/bash" })
-    let command = std.sys.command("/bin/sh")
-    let line = server_line(served.beside, served.port, std.sys.Process.pid(), served.places.variable(FONTS_BEFORE))
-    for word in ["-c", "exec \"$$1\" -ilc \"$$2\" >>\"$$3\" 2>&1", "corvi", shell, line, log] { std.sys.arg(mut command, word) }
+    let command = if std.os.windows() {
+        let cmd = std.sys.command("${served.beside.programs}/corvi.exe")
+        std.sys.arg(mut cmd, "serve")
+        // There is no login shell to ask, so it has what the window has.
+        let own: [(str, str); 3] = [("CORVI_PORT", "${served.port}"), ("CORVI_APP_KIND", "app"), ("CORVI_WINDOW", "${std.sys.Process.pid()}")]
+        let environment = served.places.environment.filter { it => !own.any({ mine => corvi_places.is_same_variable(mine.0, it.0) }) }
+        for (name, value) in own { environment.push((name.clone(), value.clone())) }
+        cmd.env = .Some(environment.map { it => "${it.0}=${it.1}" })
+        cmd
+    } else {
+        let shell = served.places.set_variable("SHELL") ?? (if std.os.macos() { "/bin/zsh" } else { "/bin/bash" })
+        let cmd = std.sys.command("/bin/sh")
+        let line = server_line(served.beside, served.port, std.sys.Process.pid(), served.places.variable(FONTS_BEFORE))
+        for word in ["-c", "exec \"$$1\" -ilc \"$$2\" >>\"$$3\" 2>&1", "corvi", shell, line, log.clone()] { std.sys.arg(mut cmd, word) }
+        cmd
+    }
     std.sys.in_dir(mut command, served.beside.checkout())
     served.began_ns = std.sys.Clock.now()
     served.has_answered = false
     served.is_late = false
-    let options = std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true, detached: true }
+    let options = if std.os.windows() {
+        std.sys.SpawnOptions { stdin: .Null, stdout: .File { path: log.clone(), append: true }, stderr: .File { path: log, append: true }, own_group: true, reset_sigpipe: true, detached: true }
+    } else {
+        std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, reset_sigpipe: true, detached: true }
+    }
     if (try std.sys.spawn_io(command, options)) is .Ok(child) { served.child.push(move child) }
 }
 
@@ -216,7 +233,7 @@ fn Served.restart(mut served: Served) -> bool needs { std.sys.Clock, std.sys.Fs,
         let .Some(turn) = move turn_to_start(served.places) else { return false }
         served.take_turn(move turn)
     }
-    let _ = try std.sys.Process.kill(served.child[0].pid().to_u64(), 15)
+    corvi_places.ask_to_end(served.places, served.child[0].pid().to_u64())
     served.ending_ns = .Some(std.sys.Clock.now())
     true
 }
@@ -293,10 +310,10 @@ priv fn Served.is_there(mut served: Served) -> bool needs { std.sys.Process } {
 /// Asks it to end, and waits for that: what it does is finished first. The window is gone by then.
 fn Served.end(move served: Served) needs { std.sys.Fs, std.sys.Process } {
     served.end_turn()
-    let Served { child, turn, .. } = move served
+    let Served { child, turn, places, .. } = move served
     give_up(move turn)
     child.drain_with({ move child =>
-        let _ = try std.sys.Process.kill(child.pid().to_u64(), 15)
+        corvi_places.ask_to_end(places, child.pid().to_u64())
         if (try child.wait_within(STOP_NS)) is .Ok(.Some(_)) { let _ = try child.close_exit() } else { child.abort() }
     })
 }

@@ -26,7 +26,7 @@ struct Catalogue {
 }
 
 fn last_part(path: str) -> str {
-    let parts = path.split("/").filter { it => !it.is_empty() }
+    let parts = corvi_places.plain(path).split("/").filter { it => !it.is_empty() }
     if parts.is_empty() { path.clone() } else { parts[parts.len() - 1].clone() }
 }
 

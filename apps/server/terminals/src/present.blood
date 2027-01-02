@@ -1,7 +1,7 @@
 /// What a window is called, and what of it is shown.
 namespace corvi_terminals
 
-const SHELLS: [str; 6] = ["zsh", "bash", "sh", "fish", "-zsh", "-bash"]
+const SHELLS: [str; 9] = ["zsh", "bash", "sh", "fish", "-zsh", "-bash", "cmd", "powershell", "pwsh"]
 /// What the host keeps with a terminal, for a server that starts later: the subagent in it, the agent it was started
 /// with, and the script it runs.
 pub const SUBAGENT: str = "subagentId"
@@ -9,17 +9,20 @@ pub const AGENT: str = "agent"
 pub const SCRIPT: str = "script"
 
 fn last_part(path: str) -> str {
-    let parts = path.split("/")
+    let parts = corvi_places.plain(path).split("/")
     if parts.is_empty() { "" } else { parts[parts.len() - 1].clone() }
 }
 
 /// A folder as it is shown: from `root` when it is in there, and else `outside`.
 fn seen_from(root: str, folder: str, outside: str) -> str {
-    if folder == root { return last_part(root) }
-    if folder.starts_with("$root/") { folder[root.len() + 1..folder.len()].clone() } else { outside.clone() }
+    let (one, other) = (corvi_places.plain(root), corvi_places.plain(folder))
+    if other == one { return last_part(one) }
+    let prefix = if one.ends_with("/") { one.clone() } else { "$one/" }
+    if other.starts_with(prefix) { other[prefix.len()..other.len()].clone() } else { outside.clone() }
 }
 
 fn is_shell(program: str) -> bool {
+    let program = corvi_places.program_name(program)
     for one in SHELLS { if one == program { return true } }
     false
 }

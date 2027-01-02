@@ -15,7 +15,7 @@ const SHA256 = "fe471e538392f51910faab985fa8e192a39dd3426125edd15b71b3680df0e749
 
 /** The font in the folder `cache`. None when it cannot be had now: the window works without, with boxes for icons. */
 export const iconFont = async (
-  cache = join(homedir(), ".cache", "corvi", "nerd-fonts"),
+  cache = join(process.env.HOME || process.env.USERPROFILE || homedir(), ".cache", "corvi", "nerd-fonts"),
   get: (url: string) => Promise<Response> = fetch,
 ): Promise<string | undefined> => {
   const folder = join(cache, RELEASE);

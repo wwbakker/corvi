@@ -2,7 +2,7 @@
 /// of the files are its own too.
 namespace corvi_voice
 
-const PROGRAM: str = "whisper-stream"
+const PROGRAM: str = if std.os.windows() { "whisper-stream.exe" } else { "whisper-stream" }
 const MODEL: str = "model.bin"
 /// The one to have when nobody chose: it hears English, and is quick on most computers.
 const USUAL_MODEL: str = "base.en"

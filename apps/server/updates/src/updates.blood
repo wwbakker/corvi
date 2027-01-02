@@ -253,7 +253,7 @@ pub layer InWorkshop(shop: Workshop): Updates needs { corvi_base.Commands, corvi
 
 /// The path of a checkout that a request names.
 fn whole_path(path: str) -> str fails { corvi_base.Refusal } {
-    if !path.starts_with("/") { fail corvi_base.wrong("path has to be the whole path of a checkout") }
+    if !corvi_places.is_absolute(path) { fail corvi_base.wrong("path has to be the whole path of a checkout") }
     path.clone()
 }
 

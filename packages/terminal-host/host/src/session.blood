@@ -50,13 +50,15 @@ pub fn Live.terminal(live: Live) -> i32 { pty.Pty.wait_handle(live.pty).as_raw_f
 /// Read what is there, once, onto the end of `into`. Answers whether there was anything.
 pub fn Live.read(mut live: Live, mut into: std.bytes.Bytes) -> bool needs { pty.PtySys, std.os.Libc } {
     if live.is_silent { return false }
-    match try pty.Pty.read_some(mut live.pty, mut into) {
+    // A descriptor here does not wait. Windows has none: there `read_some` waits until the program prints something.
+    let read = if std.os.windows() { try pty.Pty.read_within(mut live.pty, mut into, std.time.millis(0)) } else { try pty.Pty.read_some(mut live.pty, mut into) }
+    match read {
         .Ok(count) => {
             live.is_silent = count == 0
             count > 0
         }
         .Err(error) => {
-            live.is_silent = error.kind != .WouldBlock
+            live.is_silent = error.kind != .WouldBlock && error.kind != .TimedOut
             false
         }
     }
@@ -77,9 +79,12 @@ pub fn Live.give_typed(mut live: Live) needs { pty.PtySys, std.os.Libc } {
 }
 
 /// Tell the program that its terminal closes. Only the program: what it started is its own to end.
-pub fn Live.hang_up(live: Live) needs { std.sys.Process } {
+pub fn Live.hang_up(mut live: Live) needs { pty.PtySys, std.sys.Process } {
+    if live.ends_at is .Some(_) { return }
+    // Windows has no such signal: there its terminal ends it. Elsewhere that would also tell what it started.
+    if std.os.windows() { let _ = try pty.Pty.signal(mut live.pty, .Hangup) }
     // Its pid is its own until it is reaped, which is after `ends_at` is set.
-    if live.ends_at is .None { let _ = try std.sys.Process.kill(live.record.pid, std.os.SIGHUP) }
+    else { let _ = try std.sys.Process.kill(live.record.pid, std.os.SIGHUP) }
 }
 
 /// What `session.list` says of it.

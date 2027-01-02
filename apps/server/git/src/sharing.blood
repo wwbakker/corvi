@@ -95,7 +95,7 @@ pub fn fetch_origin(folder: str) needs { corvi_base.Commands } fails { corvi_bas
 
 /// Pushes what is committed to the branch of this name.
 pub fn push_origin(folder: str, branch: str) needs { corvi_base.Commands } fails { corvi_base.Refusal } {
-    let _ = must_answer(run_unasked(folder, ["-c", "core.hooksPath=/dev/null", "push", "--quiet", "--no-recurse-submodules", "--set-upstream", "origin", "HEAD:refs/heads/$branch"], REMOTE_SECONDS))?
+    let _ = must_answer(run_unasked(folder, ["-c", "core.hooksPath=${corvi_places.null_device()}", "push", "--quiet", "--no-recurse-submodules", "--set-upstream", "origin", "HEAD:refs/heads/$branch"], REMOTE_SECONDS))?
 }
 
 /// The branches of `origin`, as they were at the last fetch.

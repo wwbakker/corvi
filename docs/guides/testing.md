@@ -188,7 +188,11 @@ its pull requests. `bun run ci:watch` does that for this commit or any pull requ
 - A macOS job that is cancelled without a step got no runner: nothing was tested, and the next hour of the night tries again. One
   that failed is about all that was merged since the last one that tested and passed. In
   `gh run list --workflow macOS --branch main` a green run of less than a minute had nothing to test, and does not count.
-- Do not claim that something works on macOS from a run on Linux. Say which checks were skipped, apart from what passed.
+- On Windows too it runs [only what is specific to that](../principles/decisions/windows-platform.decision.md), when a pull request
+  or a merge changes such a thing (the paths in `.github/workflows/windows.yml`): the installer and its launcher, terminals, batch
+  files, processes and libcurl. Tests for it are in files called `windows.test.ts`, and in Blood have `@tag("windows")`.
+  `gh workflow run Windows --ref <branch>` runs it for another branch.
+- Do not claim that something works on macOS or Windows from a run on Linux. Say which checks were skipped, apart from what passed.
 - Terminals under test run `/bin/bash`. `CORVI_TEST_SHELL=/bin/zsh` tries another.
 
 ## What must stay protected

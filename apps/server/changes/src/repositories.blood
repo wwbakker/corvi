@@ -25,12 +25,12 @@ pub fn browse(workspace: str, path: Option<str>, with_hidden: bool) -> corvi_api
     let all: Vec<corvi_api.Directory> = []
     for name in names {
         if name.starts_with(".") && !with_hidden { continue }
-        let path = if folder == "/" { "/$name" } else { "$folder/$name" }
+        let path = std.path.join(folder, name)
         // A link to a folder is as good as one.
         let found = corvi_base.stat_of(path) ?? continue
         if found.kind == .Dir { all.push(entry_of(path, is_there("$path/.git"))) }
     }
-    corvi_api.Directories { is_repo: .Some(is_there(if folder == "/" { "/.git" } else { "$folder/.git" })), path: folder, entries: all }
+    corvi_api.Directories { is_repo: .Some(is_there("${std.path.join(folder, ".git")}")), path: folder, entries: all }
 }
 
 /// Makes a repository with this name in a folder that is there. What has the name already is left as it is, so asking twice is refused.
@@ -43,7 +43,7 @@ pub fn new_repository(folder: str, name: str) -> corvi_api.Directory needs { cor
         .Err(error) => fail corvi_base.wrong("could not read $within: ${corvi_base.io_failure(error)}")
     }
     if around.kind != .Dir { fail corvi_base.wrong("not a folder: $within") }
-    let path = if within == "/" { "/$name" } else { "$within/$name" }
+    let path = std.path.join(within, name)
     // It fails when anything has the name, so what is taken away below was made here.
     if (try std.sys.Fs.create_dir_mode(path, 0o777)) is .Err(error) {
         if error.kind == .Exists { fail corvi_base.conflict("$path is already there") }

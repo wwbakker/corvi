@@ -25,7 +25,7 @@ pub fn create(draft: Draft, images: [str]) -> Entry
 }
 
 fn must_be_file(path: str) needs { std.sys.Fs } fails { corvi_base.Refusal } {
-    if !path.starts_with("/") { fail corvi_base.wrong("an image path must be absolute: $path") }
+    if !corvi_places.is_absolute(path) { fail corvi_base.wrong("an image path must be absolute: $path") }
     let stat = corvi_base.stat_of(path) ?? fail corvi_base.wrong("no such file: $path")
     if stat.kind != .File { fail corvi_base.wrong("not a file: $path") }
 }

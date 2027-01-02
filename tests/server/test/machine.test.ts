@@ -81,7 +81,12 @@ test("arming is for this run of the server, and names what it is for", async () 
 
 test("when the countdown is over the computer is powered off, once, and a refusal is told", async () => {
   const calls = (): Promise<string[]> => linesOf(powerOffCalls(hasty.root()));
-  const command = process.platform === "linux" ? "systemctl poweroff" : "osascript -e tell application";
+  const command =
+    process.platform === "linux"
+      ? "systemctl poweroff"
+      : process.platform === "win32"
+        ? "shutdown /s /t 0"
+        : "osascript -e tell application";
   const state = async (): Promise<object> => (await hasty.api.get("/api/power")).body;
   await Bun.write(powerOffDenied(hasty.root()), "");
   await hasty.api.post("/api/power/arm", { targets: [""] });

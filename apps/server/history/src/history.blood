@@ -94,22 +94,27 @@ fn copy_new(folder: str, files: [Kept], before: str) -> Copied needs { std.sys.F
         let signature = corvi_base.signature_of(file.from)
         if signature == "absent" { continue }
         let to = "$folder/${file.to}"
-        if !known.contains("$signature ${corvi_base.signature_of(to)} ${file.to}") {
-            let done: Result<(), std.sys.IoError> = try {
+        let look = "$signature ${corvi_base.signature_of(to)} ${file.to}"
+        if !known.contains(look) {
+            let is_right: Result<bool, std.sys.IoError> = try {
                 let bytes = std.sys.Fs.read(file.from)?
-                if !((try std.sys.Fs.read(to)) is .Ok(there) && there == bytes) {
+                let is_same = (try std.sys.Fs.read(to)) is .Ok(there) && there == bytes
+                if !is_same {
                     std.sys.Fs.make_dir_all(std.path.parent(to) ?? folder)?
                     paths.push(file.to.clone())
                     corvi_base.write_with(to, bytes, 0o600)?
                 }
+                is_same
             }
-            if done is .Err(error) {
+            if is_right is .Err(error) {
                 // It went away since.
                 if error.kind != .NotFound { problem = "could not copy ${file.from}: ${corvi_base.io_failure(error)}" }
                 continue
             }
+            // One that was just made can be edited or taken away before it is looked at, which would then count as right. So the next look reads it.
+            if is_right is .Ok(false) { continue }
         }
-        looks.push("$signature ${corvi_base.signature_of(to)} ${file.to}")
+        looks.push(look)
     }
     Copied { paths, looks: std.text.join(looks, "\n"), problem }
 }

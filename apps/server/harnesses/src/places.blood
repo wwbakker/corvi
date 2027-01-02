@@ -11,14 +11,14 @@ fn is_path(entry: str) -> bool { entry == "." || entry == ".." || entry == "~" |
 
 /// The same for a package, whose name can have a slash in it.
 fn is_package_path(entry: str) -> bool {
-    entry == "." || entry == ".." || entry == "~" || entry.starts_with("./") || entry.starts_with("../") || entry.starts_with("/") || entry.starts_with("~/")
+    entry == "." || entry == ".." || entry == "~" || entry.starts_with("./") || entry.starts_with("../") || corvi_places.is_absolute(entry) || entry.starts_with("~/")
 }
 
 /// The full path of an entry; none when it is relative and there is nothing that it starts from.
 fn placed(entry: str, base: str, home: str) -> Option<str> {
     if entry == "~" { return .Some(std.path.normalize(home)) }
     if entry.starts_with("~/") { return .Some(std.path.normalize("$home/${entry[2..entry.len()]}")) }
-    if entry.starts_with("/") { return .Some(std.path.normalize(entry)) }
+    if corvi_places.is_absolute(entry) { return .Some(std.path.normalize(entry)) }
     if base.is_empty() { .None } else { .Some(std.path.normalize("$base/$entry")) }
 }
 
@@ -40,7 +40,7 @@ pub fn fields_at(fields: corvi_configuration.ProfileFields, base: str, home: str
 }
 
 /// Whether a path is a folder or in it.
-pub fn is_within(folder: str, path: str) -> bool { path == folder || folder == "/" || path.starts_with("$folder/") }
+pub fn is_within(folder: str, path: str) -> bool { corvi_places.is_within(folder, path) }
 
 /// What the places in a file start from: its workspace's folder or its checkout. Nothing for one that Corvi ships.
 fn base_of(folders: [corvi_configuration.Folder], file: corvi_configuration.ConfigFile) -> str {

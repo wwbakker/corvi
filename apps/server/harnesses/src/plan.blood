@@ -92,7 +92,7 @@ fn Planner.sort(planner: Planner, part: Part, entries: [str]) -> Sorted {
     let sorted = Sorted {}
     for entry in entries {
         if part.is_place(entry) {
-            if entry.starts_with("/") { if !sorted.paths.contains(entry) { sorted.paths.push(entry.clone()) } } else {
+            if corvi_places.is_absolute(entry) { if !sorted.paths.contains(entry) { sorted.paths.push(entry.clone()) } } else {
                 let message = "\"$entry\" is a path, but a ${planner.source} profile has no directory to resolve it from"
                 sorted.warnings.push(Warning { kind: "unresolved-path", section: part.word(), about: entry.clone(), message })
             }

@@ -39,7 +39,7 @@ fn begin_as(program: str, variables: [(str, str)]) needs { std.sys.Env, std.sys.
 /// monospace font that was chosen: `memory` is the folder with the file that the window wrote for that, or empty. It returns when there
 /// is nothing to arrange.
 fn arrange_fonts(program: str, places: corvi_places.Places, memory: str) needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.ProcSys } {
-    if std.os.macos() || places.variable(FONTS_BEFORE).is_some() { return }
+    if std.os.macos() || std.os.windows() || places.variable(FONTS_BEFORE).is_some() { return }
     let before = places.set_variable(FONTS) ?? ""
     let chosen = "$memory/fonts.conf"
     let base = if !memory.is_empty() && (std.sys.Fs.exists(chosen) ?? false) { chosen } else if before.is_empty() { SYSTEM_FONTS.clone() } else { before.clone() }
@@ -70,6 +70,7 @@ fn without_fonts(places: corvi_places.Places) -> Vec<(str, str)> {
 /// What to put before a command, for a program that has nothing to do with the fonts of the window. A browser that is started
 /// with them keeps them for as long as it runs.
 fn plainly(places: corvi_places.Places) -> Vec<str> {
+    if std.os.windows() { return [] }
     let .Some(before) = places.variable(FONTS_BEFORE) else { return [] }
     let words: Vec<str> = ["env", "-u", FONTS_BEFORE.clone()]
     if before.is_empty() {
@@ -84,7 +85,7 @@ const ICON: str = "ec19"
 
 /// Finds the other faces of the monospace font. Answers whether it has the icons that programs print by itself.
 fn Model.find_faces(mut m: Model) -> bool needs { std.sys.Process } {
-    if std.os.macos() { return false }
+    if std.os.macos() || std.os.windows() { return false }
     let faces: Vec<str> = []
     for style in ["bold", "italic", "bold:italic"] { faces.push(told_by(["fc-match", "--format=%{file}", "monospace:$style"])) }
     if !faces.any({ face => face.is_empty() }) { m.faces = move faces }
@@ -95,6 +96,6 @@ fn Model.find_faces(mut m: Model) -> bool needs { std.sys.Process } {
 /// Which emoji the system has in colour. The question is the first that Blood itself asks, so its font is the one that is drawn with. When
 /// Blood would go on to other names, this answers that there are none, and the terminal has them in one colour.
 fn coloured_here() -> corvi_core.Coloured needs { std.sys.Process } {
-    if std.os.macos() { return .Anything }
+    if std.os.macos() || std.os.windows() { return .Anything }
     corvi_core.coloured_in(told_by(["fc-match", "--format=${corvi_core.COLOURED}", "emoji:color=true"]))
 }

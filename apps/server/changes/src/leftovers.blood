@@ -197,7 +197,7 @@ fn part_of(worktree: str) -> Option<str> needs { std.sys.Fs } {
     let text = (corvi_base.read_if_there("$worktree/.git") ?? .None) ?? return .None
     if !text.starts_with("gitdir:") { return .None }
     let written = text["gitdir:".len()..text.len()].trim()
-    if written.starts_with("/") { return .Some(written.clone()) }
+    if corvi_places.is_absolute(written) { return .Some(written.clone()) }
     // Relative to where the worktree really is, which is somewhere else when a link leads to the archive.
     let real = (try std.sys.Fs.resolve(worktree)).ok() ?? worktree.clone()
     .Some(std.path.normalize("$real/$written"))

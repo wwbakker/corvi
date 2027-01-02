@@ -31,7 +31,7 @@ pub fn repository_id(path: str) -> str needs { Changes, corvi_base.Commands, std
 
 /// The same for a repository as a record names it: by its address, or by a folder.
 pub fn identity_of(written: str) -> str needs { Changes, corvi_base.Commands, std.sys.Fs } {
-    if written.starts_with("/") { return repository_id(written) }
+    if corvi_places.is_absolute(written) { return repository_id(written) }
     if corvi_git.read_address(written) is .Some(it) { it.id.clone() } else { written.clone() }
 }
 
@@ -90,7 +90,7 @@ pub struct Located {
 
 /// Finds a repository that a record names. An older Corvi wrote folders down, and one that has no origin is still there.
 pub fn locate(workspace: str, written: str) -> Located needs { Changes, corvi_base.Commands, corvi_settings.Settings, std.sys.Fs } {
-    if written.starts_with("/") {
+    if corvi_places.is_absolute(written) {
         let path = if is_there("$written/.git") { written.clone() } else { "" }
         return Located { id: repository_id(written), url: written.clone(), path, problem: "a folder of one computer, not the address of a repository" }
     }

@@ -52,7 +52,7 @@ fn address(url: str, host: str, path: str) -> Option<Address> {
 }
 
 fn address_on_disk(path: str) -> Option<Address> {
-    if !path.starts_with("/") { return .None }
+    if !corvi_places.is_absolute(path) { return .None }
     let steps = steps_of(std.path.normalize(path))
     if steps.is_empty() { return .None }
     .Some(Address { url: "file://$path", id: "file:///${std.text.join(steps, "/")}", name: steps[steps.len() - 1].clone() })
@@ -61,7 +61,7 @@ fn address_on_disk(path: str) -> Option<Address> {
 /// Reads an address in any of the ways git writes one. None for what is none, such as a path within a folder.
 pub fn read_address(text: str) -> Option<Address> {
     let text = text.trim().clone()
-    if text.starts_with("/") { return address_on_disk(text) }
+    if corvi_places.is_absolute(text) { return address_on_disk(text) }
     if cut_at(text, "://") is .Some((scheme, rest)) {
         let scheme = scheme.lower()
         if scheme == "file" { return address_on_disk(rest) }
@@ -92,7 +92,7 @@ pub fn origin_of(folder: str) -> Option<Address> needs { corvi_base.Commands } {
 pub fn clone_from(address: Address, folder: str) needs { corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } { clone_with([], address, folder)? }
 
 /// The same without any hooks, also those the user has for all repositories: for one of Corvi's own, that nobody has seen yet.
-pub fn clone_alone(address: Address, folder: str) needs { corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } { clone_with(["-c", "core.hooksPath=/dev/null"], address, folder)? }
+pub fn clone_alone(address: Address, folder: str) needs { corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } { clone_with(["-c", "core.hooksPath=${corvi_places.null_device()}"], address, folder)? }
 
 fn clone_with(options: Vec<str>, address: Address, folder: str) needs { corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
     let ran = run_unasked("", with_paths(options, ["clone", "--quiet", "--", address.url.clone(), folder.clone()]).view_of(), CLONE_SECONDS)

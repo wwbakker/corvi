@@ -13,18 +13,22 @@ import { isolatedEnv, withoutPaneVariables } from "./isolation.ts";
 /** The programs of the harnesses that Corvi knows. */
 export const HARNESS_PROGRAMS = ["pi", "claude", "opencode", "agy"] as const;
 
+const PROGRAM_EXTENSIONS = process.platform === "win32" ? ["", ".exe", ".cmd", ".bat"] : [""];
+
 const onPath = (program: string, path: string): boolean =>
   path
     .split(delimiter)
     .filter((dir) => dir !== "")
-    .some((dir) => {
-      try {
-        accessSync(join(dir, program), constants.X_OK);
-        return true;
-      } catch {
-        return false;
-      }
-    });
+    .some((dir) =>
+      PROGRAM_EXTENSIONS.some((extension) => {
+        try {
+          accessSync(join(dir, `${program}${extension}`), constants.X_OK);
+          return true;
+        } catch {
+          return false;
+        }
+      }),
+    );
 
 /** `path` with a stand-in for each harness program it does not have, in a folder under `tmp`
  * placed last: a server then offers every harness on every machine, as one with all of them
@@ -36,7 +40,10 @@ export const withHarnessStandIns = (tmp: string, path: string): string => {
   if (missing.length === 0) return path;
   const bin = join(tmp, "harness-bin");
   mkdirSync(bin, { recursive: true });
-  for (const program of missing) writeFileSync(join(bin, program), "#!/bin/sh\n", { mode: 0o755 });
+  for (const program of missing) {
+    if (process.platform === "win32") writeFileSync(join(bin, `${program}.cmd`), "@echo off\r\n");
+    else writeFileSync(join(bin, program), "#!/bin/sh\n", { mode: 0o755 });
+  }
   return path === "" ? bin : `${path}${delimiter}${bin}`;
 };
 

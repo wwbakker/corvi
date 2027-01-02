@@ -243,11 +243,27 @@ const run = async (
 /** A folder to put first on a sandbox's PATH, with the program that powers a computer off: it refuses that one thing, and
  * does all else. Whoever clicks through a sandbox may press that button too. */
 const withoutPowerOff = async (root: string): Promise<string> => {
+  const folder = join(root, "no-power");
+  await mkdir(folder, { recursive: true });
+  if (process.platform === "win32") {
+    const real = Bun.which("shutdown");
+    await writeFile(
+      join(folder, "shutdown.cmd"),
+      `@echo off\r
+echo %* | findstr /I /C:"/s" >nul && (echo a sandbox does not power this computer off 1>&2 & exit /b 1)\r
+${real === null ? `echo shutdown is not here 1>&2\r\nexit /b 127` : `"${real}" %*`}\r
+`,
+    );
+    await writeFile(
+      join(folder, "shutdown"),
+      `#!/bin/sh\ncase "$*" in *"/s"*) echo "a sandbox does not power this computer off" >&2; exit 1 ;; esac\n${real === null ? `echo "shutdown is not here" >&2; exit 127` : `exec '${real}' "$@"`}\n`,
+      { mode: 0o755 },
+    );
+    return folder;
+  }
   const [program, words] =
     process.platform === "darwin" ? ["osascript", "to shut down"] : ["systemctl", "poweroff"];
   const real = Bun.which(program);
-  const folder = join(root, "no-power");
-  await mkdir(folder, { recursive: true });
   await writeFile(
     join(folder, program),
     `#!/bin/sh
@@ -261,11 +277,18 @@ ${real === null ? `echo "${program} is not here" >&2; exit 127` : `exec '${real}
 
 /** The command line of a running process, or undefined when it cannot be read. */
 const commandOf = (pid: number): string | undefined => {
-  const result = Bun.spawnSync(["ps", "-ww", "-o", "command=", "-p", String(pid)], {
-    stdout: "pipe",
-    stderr: "ignore",
-  });
-  return result.exitCode === 0 ? result.stdout.toString().trim() : undefined;
+  const command =
+    process.platform === "win32"
+      ? [
+          "powershell.exe",
+          "-NoProfile",
+          "-Command",
+          `(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").CommandLine`,
+        ]
+      : ["ps", "-ww", "-o", "command=", "-p", String(pid)];
+  const result = Bun.spawnSync(command, { stdout: "pipe", stderr: "ignore" });
+  const said = result.stdout.toString().trim();
+  return result.exitCode === 0 && said !== "" ? said : undefined;
 };
 
 const isSandbox = (command: string | undefined): boolean =>
@@ -276,11 +299,22 @@ const isSandbox = (command: string | undefined): boolean =>
  * time in the caller's locale and time zone; both are fixed here, so that the shell that stops a
  * sandbox reads the same time as the one that started it. */
 const startedAt = (pid: number): string | undefined => {
-  const result = Bun.spawnSync(["ps", "-o", "lstart=", "-p", String(pid)], {
-    env: { ...process.env, LC_ALL: "C", TZ: "UTC" },
-    stdout: "pipe",
-    stderr: "ignore",
-  });
+  const result =
+    process.platform === "win32"
+      ? Bun.spawnSync(
+          [
+            "powershell.exe",
+            "-NoProfile",
+            "-Command",
+            `$p = Get-Process -Id ${pid} -ErrorAction Stop; $p.StartTime.ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ss.fffZ")`,
+          ],
+          { stdout: "pipe", stderr: "ignore" },
+        )
+      : Bun.spawnSync(["ps", "-o", "lstart=", "-p", String(pid)], {
+          env: { ...process.env, LC_ALL: "C", TZ: "UTC" },
+          stdout: "pipe",
+          stderr: "ignore",
+        });
   const started = result.stdout.toString().trim();
   return result.exitCode === 0 && started !== "" ? started : undefined;
 };
@@ -609,7 +643,7 @@ const main = async (): Promise<void> => {
       await server.exited.catch(() => undefined);
     }
     // The terminal host outlives its server by design; a sandbox's is its own (under the root).
-    if (existsSync(socket)) {
+    if (existsSync(socket) || existsSync(`${socket}.port`)) {
       const client = await HostClient.connect(socket).catch(() => undefined);
       await client?.shutdown().catch(() => undefined);
       client?.close();
