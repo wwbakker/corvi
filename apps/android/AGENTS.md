@@ -83,8 +83,8 @@ The emulator hears speech through its gRPC call `injectAudio`; start it with `-g
 - An update is installed only when every byte is what the server promised, and only when the user asks.
 - News from the server says what changed, not how. The app reads that again, and reads everything when
   the connection comes back.
-- `Shell`'s network is open only while the app can be seen. That also leaves a terminal to the computer
-  when the phone is put away: one page at a time is live on a session. `NoticeService` alone goes on, with
+- `Shell`'s network is open only while the app can be seen. That also gives a terminal the size of the
+  computer's window again when the phone is put away. `NoticeService` alone goes on, with
   one connection that carries nothing but notices, and only while Android lets them be shown.
 - `NoticeService` keeps the id of the last message, and only after it showed what the message holds: the
   next connection gives it back, and the server tells the rest. The server pings every minute, so silence means a lost connection.

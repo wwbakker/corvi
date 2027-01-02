@@ -41,10 +41,12 @@ pub shareable service Terminals {
     /// The same, and starts no other: the next terminal does.
     fn stop_host() fails { corvi_base.Refusal };
 
-    /// For a client that wants to see a terminal: first which one, and then its screen and all that follows, in `post`.
+    /// For a client that wants to see a terminal: first which one, and then its screen and all that follows, in `post`. Its size
+    /// is that of the terminal, unless it `follows` and another client leads already.
     fn find(place: Place, target: Target) -> Session fails { corvi_base.Refusal };
-    fn show(session: Session, cols: u64, rows: u64, move post: corvi_web.Postbox) -> u64;
-    fn resize(session: Session, cols: u64, rows: u64);
+    fn show(session: Session, cols: u64, rows: u64, follows: bool, move post: corvi_web.Postbox) -> u64;
+    /// Of the client with this number, which counts only while it leads.
+    fn resize(session: Session, number: u64, cols: u64, rows: u64);
     fn leave(session: Session, number: u64);
 }
 
@@ -205,18 +207,28 @@ pub layer InOffice(office: Office): Terminals needs { Trade, corvi_settings.Sett
         session
     }
 
-    fn show(session: Session, cols: u64, rows: u64, move post: corvi_web.Postbox) -> u64 {
-        let (number, has_gap) = office.wall.show(session, cols, rows, move post)
+    fn show(session: Session, cols: u64, rows: u64, follows: bool, move post: corvi_web.Postbox) -> u64 {
+        let shown = office.wall.show(session, cols, rows, follows, move post)
         // Another size makes a program draw all of it.
-        if has_gap { let _ = try office.lead.resize(session.id, cols + 1, rows) }
-        let _ = try office.lead.resize(session.id, cols, rows)
-        number
+        if shown.has_gap { let _ = try office.lead.resize(session.id, cols + 1, rows) }
+        if shown.leads { office.give_size(session) }
+        shown.number
     }
 
-    fn resize(session: Session, cols: u64, rows: u64) {
-        office.wall.resize(session.key(), cols, rows)
-        let _ = try office.lead.resize(session.id, cols, rows)
-    }
+    fn resize(session: Session, number: u64, cols: u64, rows: u64) { if office.wall.resize(session.key(), number, cols, rows) { office.give_size(session) } }
 
     fn leave(session: Session, number: u64) { office.wall.leave(session.key(), number) }
+}
+
+/// Gives the program the size of the screen. Of two clients that change it at once, the last to reach the host need not be the
+/// last on the screen: so it is looked at again after that.
+fn Office.give_size(office: Office, session: Session) needs { Trade } {
+    let given: Option<(u64, u64)> = .None
+    loop {
+        let size = office.wall.size(session.key())
+        if size == given { return }
+        let (cols, rows) = size ?? return
+        if (try office.lead.resize(session.id, cols, rows)) is .Err(_) { return }
+        given = size
+    }
 }

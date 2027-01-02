@@ -153,7 +153,7 @@ pub enum Msg {
     Asked(AskedDeed)
     Words(WordsDeed)
     Opening(OpeningDeed)
-    /// Show a terminal here that another window of Corvi shows.
+    /// Have the size of the terminal in front decided here, and no longer by another window or a phone.
     TakeBack
     Idea(IdeaDeed)
     CreateIdea

@@ -1,5 +1,5 @@
 /// A client that has a terminal open. It gets the screen first and then what is printed, as bytes; what it sends as
-/// bytes is typed.
+/// bytes is typed. It gets the screen again when another client changed the size, or when it leads from then on or not any more.
 namespace corvi_terminals
 
 const LARGEST_SIDE: u64 = 1_000
@@ -19,7 +19,7 @@ pub fn show_terminal(mut visit: corvi_web.Visit, place: Place) -> corvi_web.Repl
     let cols = side_in(visit.ask.query_value("cols"), 80)
     let rows = side_in(visit.ask.query_value("rows"), 24)
     if visit.upgrade() is .Err(answer) { return .Answer { answer } }
-    let number = Terminals.show(session, cols, rows, visit.postbox())
+    let number = Terminals.show(session, cols, rows, visit.ask.query_value("follow") == .Some("1"), visit.postbox())
     loop {
         match visit.listen(corvi_web.now_ms() + 3_600_000) {
             // One that cannot be typed into ended, and then its client is told so.
@@ -29,7 +29,7 @@ pub fn show_terminal(mut visit: corvi_web.Visit, place: Place) -> corvi_web.Repl
                 if corvi_base.text_field(said, "type") != .Some("resize") { continue }
                 let cols = count_in(said, "cols") ?? continue
                 let rows = count_in(said, "rows") ?? continue
-                Terminals.resize(session, std.num.clamp(cols, 1, LARGEST_SIDE), std.num.clamp(rows, 1, LARGEST_SIDE))
+                Terminals.resize(session, number, std.num.clamp(cols, 1, LARGEST_SIDE), std.num.clamp(rows, 1, LARGEST_SIDE))
             }
             .Late => {}
             .Other => {}

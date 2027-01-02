@@ -11,7 +11,7 @@ priv fn at_terminal() -> Model {
     press(mut m, .OpenChange("new"), mut out)
     press(mut m, .OpenTerminal { owner: .Change { id: "new" }, session: "p1" }, mut out)
     m.laid_out(Grid { cols: 50, rows: 30 }, mut out)
-    receive(mut m, .Socket(1, .Screen("")), mut out)
+    receive(mut m, .Socket(1, .Screen(Screenful { text: "" })), mut out)
     m
 }
 
@@ -203,8 +203,9 @@ test "leaving where the text would go cancels, whatever leaves it" {
     assert does(mut back, .Back) == [Command.Detach, Command.CancelDictating]
     let ended = listening()
     assert hears(mut ended, .Socket(1, .Ended)) == [Command.CancelDictating]
-    let taken = listening()
-    assert hears(mut taken, .Socket(1, .Detached)) == [Command.CancelDictating]
+    // Another client that decides the grid takes nothing away: this one can still type.
+    let follower = listening()
+    assert hears(mut follower, .Socket(1, .Screen(Screenful { text: "", leads: false }))).is_empty()
     let notice = listening()
     assert hears(mut notice, .Opened(owner_of("old"))) == [Command.Detach, Command.CancelDictating]
     let revoked = listening()

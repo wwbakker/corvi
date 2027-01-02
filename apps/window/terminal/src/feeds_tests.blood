@@ -5,7 +5,7 @@ test "what is typed while a terminal's connection is lost waits for the next one
         // Nothing listens there.
         let feeds = Feeds.to("127.0.0.1:1")
         let said: Vec<Said> = []
-        let join = Ask.Join { id: "a", path: "/x?session=a", cols: 80, rows: 24 }
+        let join = Ask.Join { id: "a", path: "/x?session=a", cols: 80, rows: 24, follows: false }
         feeds.ask(.Write { id: "a", data: [1] }, mut said)
         feeds.ask(join, mut said)
         feeds.ask(.Write { id: "a", data: [2, 3] }, mut said)

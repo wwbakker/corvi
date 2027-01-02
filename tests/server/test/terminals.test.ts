@@ -67,8 +67,7 @@ const environmentOf = async (viewer: Viewer, name: string): Promise<Record<strin
 };
 
 /** What a viewer was told that makes it stay away. Without any it connects again by itself. */
-const lastWords = (viewer: Viewer): readonly Frame[] =>
-  viewer.frames().filter(({ type }) => type === "detached" || type === "exit");
+const lastWords = (viewer: Viewer): readonly Frame[] => viewer.frames().filter(({ type }) => type === "exit");
 
 const ids = (windows: readonly Window[]): string[] => windows.map((window) => window.id);
 const statusOf = (window: Window | undefined): object => ({
@@ -266,20 +265,135 @@ test("a resize reaches the program, and the screen that is read has that size", 
   );
 });
 
-test("a second viewer takes over, and the first is told", async () => {
+/** The size the program has, as the shell in it says. */
+const sizeIn = async (viewer: Viewer, name: string): Promise<string> => {
+  viewer.type(`echo ${name}-$(stty size | tr ' ' x)-\r`);
+  const said = new RegExp(`${name}-(\\d+x\\d+)-`);
+  await viewer.until("the size", () => said.test(viewer.output()));
+  return said.exec(viewer.output())?.[1] as string;
+};
+
+test("two viewers see and type in the same terminal, which has the size of the one that took over", async () => {
   const { open: openWindow, owner } = await change("TWO");
   await openWindow();
-  const first = await open(owner);
+  const first = await open(owner, { cols: 90, rows: 30 });
+  await first.stands(90, 30, true);
   first.type("echo one-$((40+2))\r");
   await first.shows("one-42");
-  const second = await open(owner);
-  await first.closed;
-  expect(first.frames().at(-1)).toEqual({ type: "detached" });
-  // The second has the screen as it was, and goes on.
-  expect(second.frames()[0]?.type).toBe("snapshot");
+  const second = await open(owner, { cols: 60, rows: 20 });
+  // The second has the screen as it was, and leads. The first is told, and gets the screen in that size.
   expect(second.frames()[0]?.data).toContain("one-42");
-  second.type("echo two-$((40+2))\r");
-  await second.shows("two-42");
+  await second.stands(60, 20, true);
+  await first.stands(60, 20, false);
+  expect(await sizeIn(second, "its")).toBe("20x60");
+  first.type("echo from-first-$((40+2))\r");
+  second.type("echo from-second-$((40+2))\r");
+  for (const viewer of [first, second]) {
+    await viewer.shows("from-first-42");
+    await viewer.shows("from-second-42");
+  }
+  // Only the one that leads changes the size.
+  first.resize(100, 40);
+  expect(await sizeIn(first, "still")).toBe("20x60");
+  second.resize(70, 25);
+  await first.stands(70, 25, false);
+  expect(await sizeIn(first, "now")).toBe("25x70");
+  // It was not sent its own size back.
+  expect(second.frames()).toHaveLength(1);
+  second.close();
+  await first.stands(70, 25, true);
+  first.resize(100, 40);
+  await until(() => sizeIn(first, `back${Date.now()}`), "40x100");
+});
+
+test("a viewer that follows leaves the size to another, and leads when there is none", async () => {
+  const { open: openWindow, owner } = await change("FOLLOW");
+  await openWindow();
+  const first = await open(owner, { cols: 90, rows: 30, follow: true });
+  await first.stands(90, 30, true);
+  const second = await open(owner, { cols: 60, rows: 20, follow: true });
+  await second.stands(90, 30, false);
+  expect(first.frames()).toHaveLength(1);
+  expect(await sizeIn(second, "its")).toBe("30x90");
+  // All are told how it ends.
+  second.type("exit\r");
+  for (const viewer of [first, second]) {
+    await viewer.closed;
+    expect(viewer.frames().at(-1)).toEqual({ type: "exit" });
+  }
+});
+
+test("the program has the size of the screen, also when one viewer resizes while another takes over", async () => {
+  const { open: openWindow, owner } = await change("RACE");
+  const { id } = await openWindow();
+  const sizes = async (): Promise<readonly string[]> => {
+    const { cols, rows } = (await api.get(`/api/${owner}/terminal/screen`)).body;
+    const reader = await open(owner, { follow: true });
+    const told = await sizeIn(reader, "at");
+    reader.close();
+    return [told, `${rows}x${cols}`];
+  };
+  for (let round = 0; round < 4; round++) {
+    const first = await open(owner, { cols: 60, rows: 20 });
+    const second = open(owner, { cols: 200 + round, rows: 50, session: id });
+    for (let step = 0; step < 50; step++) first.resize(80 + (step % 50), 20);
+    await (await second).stands(200 + round, 50, true);
+    // What the first still had under way is done once it is answered by the shell.
+    await sizeIn(first, "settled");
+    const [told, shown] = await sizes();
+    expect(told).toBe(shown as string);
+    first.close();
+    (await second).close();
+  }
+});
+
+/** A viewer that follows and takes nothing after its first screen, until `resume`. */
+const stuckViewer = async (
+  owner: string,
+): Promise<{ readonly resume: () => void; readonly ended: Promise<void> }> => {
+  const { hostname, port } = new URL(corvi.server().url);
+  const began = Promise.withResolvers<void>();
+  const ended = Promise.withResolvers<void>();
+  let heard = "";
+  const socket = await Bun.connect({
+    hostname,
+    port: Number(port),
+    socket: {
+      data: (from, data) => {
+        heard = (heard + data.toString("latin1")).slice(-65_536);
+        if (!heard.includes('"leads":false')) return;
+        from.pause();
+        began.resolve();
+      },
+      close: () => ended.resolve(),
+    },
+  });
+  socket.write(
+    `GET /api/${owner}/terminal/socket?cols=80&rows=24&follow=1 HTTP/1.1\r\nHost: ${hostname}:${port}\r\n` +
+      `Connection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: ${btoa("0123456789abcdef")}\r\n\r\n`,
+  );
+  await began.promise;
+  return { resume: () => socket.resume(), ended: ended.promise };
+};
+
+test("a viewer that follows and takes nothing holds up nobody, and is let go", async () => {
+  const { open: openWindow, owner } = await change("STUCK");
+  await openWindow();
+  const first = await open(owner);
+  const stuck = await stuckViewer(owner);
+  const began = performance.now();
+  first.type("head -c 40000000 /dev/zero | tr '\\0' x; echo flood-$((40+2))\r");
+  await first.until("the end of the flood", ({ received }) =>
+    received
+      .slice(-5)
+      .map((data) => (typeof data === "string" ? "" : new TextDecoder().decode(data)))
+      .join("")
+      .includes("flood-42"),
+  );
+  // The server waits this long for one that leads.
+  expect(performance.now() - began).toBeLessThan(5_000);
+  stuck.resume();
+  await stuck.ended;
 });
 
 test("a viewer that comes back gets the scrollback, and the shell ran on without one", async () => {

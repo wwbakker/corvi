@@ -12,8 +12,13 @@ pub struct Console {
     priv scrolled: f32 = 0.0
     pub width: f32 = 0.0
     pub height: f32 = 0.0
+    /// The pane is not laid out in that room yet, as its columns and rows or its cells are new.
+    pub is_unfit: bool = true
     pub has_ended: bool = false
     pub link: Joining = Joining.Joined
+    /// Whether the room here is the size of the terminal, for every client that shows it. Otherwise it has the columns and rows of
+    /// another one.
+    pub leads: bool = true
     /// How often the connection was lost since a screen came.
     pub tries: u64 = 0
 }
@@ -24,7 +29,7 @@ pub enum Joining {
     Joined
     /// The connection was lost, and is made again at this time.
     Lost { again_ns: u64 }
-    /// Another window shows it.
+    /// Another window shows it, on a server that shows it in one only.
     Elsewhere
     /// Its shell has ended.
     Ended
@@ -79,16 +84,48 @@ pub fn Console.dress(mut c: Console, p: Palette) {
     write_in(mut c.pane, p)
 }
 
-/// The cells have another size. The same room now holds another number of them.
+/// The cells have another size. The same room holds another number of them, once it is laid out again.
 pub fn Console.measured(mut c: Console, cell: ui.terminal.CellMetrics, pt: f32) {
     c.pane.set_metrics(cell, pt)
-    c.width = 0.0
+    c.is_unfit = true
 }
 
-/// Something was printed.
+/// Something was printed. What it asks of its terminal is answered by the client that leads, or it would hear it twice.
 pub fn Console.print(mut c: Console, data: [u8], fonts: IconFont, now_ns: u64, mut wanted: Vec<ui.terminal.PaneAction>) {
     c.meet_icons(data, fonts)
     c.pane.feed_deferred(data, now_ns, mut wanted)
+    if !c.leads { keep_silent(mut wanted) }
+}
+
+/// Leaves out what would be sent to the program.
+pub fn keep_silent(mut wanted: Vec<ui.terminal.PaneAction>) { wanted.retain({ it => !(it is .SendBytes(_)) }) }
+
+/// The columns and rows that there is room for here, with `more` under it. Before there is a room those that it has.
+pub fn Console.own_grid(c: Console, cell: ui.terminal.CellMetrics, more: f32) -> vt.GridSize {
+    if c.width > 0.0 && c.height > 0.0 { cell.grid_for(c.width, c.height + more) } else { c.pane.term.size() }
+}
+
+/// Draws the columns and rows that another client decided in the room that is here: in the largest text in which they fit, but no
+/// larger than `pt`, of which `cell` is the cell. `cell_at` measures the cell of a smaller text, whose lines are whole pixels high.
+/// In the smallest text the last columns and rows can still be cut off.
+pub fn Console.shrink_to_room(mut c: Console, cell: ui.terminal.CellMetrics, pt: f32, cell_at: |f32| -> Option<ui.terminal.CellMetrics>) {
+    let (size, fitting) = (pt, cell)
+    while size > SMALLEST_PT && !c.holds(fitting) {
+        let smaller = std.num.max<f32>(SMALLEST_PT, size - STEP_PT)
+        fitting = cell_at(smaller) ?? break
+        size = smaller
+    }
+    c.pane.set_metrics(fitting, size)
+}
+
+/// Blood's window draws no text smaller than this, and measures it as this.
+priv const SMALLEST_PT: f32 = 6.0
+priv const STEP_PT: f32 = 0.5
+
+/// Whether all columns and rows are in the room with cells like this.
+priv fn Console.holds(c: Console, cell: ui.terminal.CellMetrics) -> bool {
+    let size = c.pane.term.size()
+    size.cols.to_f32() * cell.cell_w + cell.pad_x * 2.0 <= c.width && size.rows.to_f32() * cell.cell_h + cell.pad_y * 2.0 <= c.height
 }
 
 /// The whole screen came, for this pane that is empty. Answers the pane that it was on.
@@ -99,7 +136,7 @@ pub fn Console.start_over(mut c: Console, move fresh: ui.terminal.PaneState, dat
     c.icons = []
     c.letters = corvi_core.Letters {}
     c.print(std.bytes.of_str(data).view_of(), fonts, now_ns, mut ignored)
-    c.width = 0.0
+    c.is_unfit = true
     c.tries = 0
     old
 }

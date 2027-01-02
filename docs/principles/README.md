@@ -70,6 +70,7 @@ Each line: name — summary; principles are in bold, and `also:` names a decisio
   - [speech-to-text-on-the-server](decisions/speech-to-text-on-the-server.decision.md) — Speech becomes text on the user's computer, live, with a small Whisper program of Corvi's own that is set up when the user asks.
   - [terminal-host](decisions/terminal-host.decision.md) — A separate terminal host process owns every pty and outlives server restarts; every terminal — shell, script run or subagent — is a host session. (also: simplicity, innovation)
     - [server-owned-screen](decisions/server-owned-screen.decision.md) — The server keeps the screen of each terminal; a client gets what draws it, and then the bytes as they come. (also: joy-and-craft)
+      - [one-client-leads](decisions/one-client-leads.decision.md) — Every client that shows a terminal is live and can type; one of them leads, and its room is the terminal's size. (also: joy-and-craft, simplicity)
       - [terminal-widths](decisions/terminal-widths.decision.md) — Every terminal counts the columns of a character by grapheme cluster: an emoji takes two, of however many characters it is. (also: joy-and-craft)
   - [terminal-host-in-blood](decisions/terminal-host-in-blood.decision.md) — The terminal host is written in Blood, one small program that each computer builds from source. (also: innovation, simplicity)
   - [terminal-keys-in-a-field](decisions/terminal-keys-in-a-field.decision.md) — On Linux the keys that copy and paste in a terminal do so in every text you edit too. (also: simplicity)

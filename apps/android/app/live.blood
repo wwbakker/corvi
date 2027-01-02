@@ -131,8 +131,9 @@ priv fn App.reported(mut a: App, code: i32, data: [u8]) {
         }
         _ => {
             let .Some(event) = corvi.event_of(code, data) else { return }
-            if event is .Socket(socket, .Screen(screen)) && a.model.is_socket(socket) && a.model.terminal.grid is .Some(grid) {
-                a.console.show(screen, grid)
+            if event is .Socket(socket, .Screen(screen)) && a.model.is_socket(socket) {
+                let grid = if screen.grid is .Some(_) { screen.grid } else { a.model.terminal.grid }
+                if grid is .Some(grid) { a.console.show(screen.text, grid, screen.leads) }
             }
             let had_terminal = !(a.model.terminal.link is .Closed)
             let was_terminal = a.model.screen is .Terminal

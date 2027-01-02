@@ -46,13 +46,18 @@ that the rest of the server uses. The panes are Blood's own `ui.terminal`, in `a
 - A client gets what draws the screen, with up to 5,000 rows above it, and then the bytes that are printed. Both sides count
   the columns of a character alike ([terminal-widths](../principles/decisions/terminal-widths.decision.md)), or a full
   line would wrap differently.
-- What the server sends besides bytes: `snapshot` (the screen), `reset` (an empty one), `exit` (the program ended) and
-  `detached` (another client took over, and nothing else). A client sends bytes for what is typed, and `resize`.
-- A connection that ends without `exit` or `detached` was lost, for instance because the server stopped or the host is gone.
-  The client makes it again by itself.
-- One client at a time has a terminal open. The last one that opens it gets it.
-- A client that takes too little is waited for, and then let go: it comes back to the screen as it is then. Meanwhile the
-  program waits, as in any terminal.
+- What the server sends besides bytes: `snapshot` (the screen), `reset` (an empty one) and `exit` (the program ended). The first
+  two say the `cols` and `rows` of the screen, and whether the client `leads`. A client sends bytes for what is typed, and `resize`.
+- Any number of clients have a terminal open, and one of them [leads](../principles/decisions/one-client-leads.decision.md): the
+  one that had it open first, until another takes over or it is gone, and then the one that came last of those that are left. A client
+  that opens a terminal has `follow=1` in the address, which leaves the lead to one that has it. Without that it takes the lead: when
+  the user takes over, and when one that led lost its connection for a moment.
+- Only the `resize` of the one that leads counts. Whoever gets another size or another part without its doing is sent the screen again.
+- A program's question to its terminal, and which window has the keyboard, are answered by the client that leads.
+- A connection that ends without `exit` was lost, for instance because the server stopped or the host is gone. The client
+  makes it again by itself.
+- When the client that leads takes too little, the program waits, as in any terminal, and after a while that client is let go. One
+  that does not lead is never waited for. Either comes back to the screen as it is then.
 - A screen that changed is written down every few seconds and when the server stops. When the host lost a part of what was
   printed since, the program is asked to draw again, by a size that differs for a moment.
 
@@ -100,8 +105,8 @@ while takes an agent that it did not hear of yet for one that works.
 - The host owns terminals, the server windows and screens, the client what is drawn. None reaches past the next.
 - Letting go of a terminal, hiding it or stopping the server ends no shell. Completing or cancelling a change does. Ending the
   host ends every shell in it, so only the user asks for that.
-- The size of a terminal is that of what the client shows.
-- What a pane says about its connection lies over it, and never changes its size.
+- The size of a terminal is that of what the client that leads shows.
+- What a client says of a terminal that another one leads may take room from that client, and never changes the size of the terminal.
 
 ## Known limits
 

@@ -13,10 +13,16 @@ fn Desk.with_shell() -> Desk {
     d
 }
 
+/// The letters of a small text are as wide as a whole number of pixels, like those of a real font.
+priv fn Desk.fit(mut d: Desk, width: f32, height: f32) {
+    let (cell, pt) = (d.m.cell, d.m.terminal_pt.to_f32())
+    d.m.fit(width, height, { size => .Some(ui.terminal.CellMetrics { cell_w: (cell.cell_w * size / pt).ceil(), cell_h: (cell.cell_h * size / pt).ceil(), ..cell }) })
+}
+
 /// Lay out, and tell the terminal its room, as the window's loop does.
 fn Desk.room(mut d: Desk) {
     d.show()
-    if d.w.rect_of(d.m.pane_area()) is .Some(at) { d.m.fit(at.w, at.h) }
+    if d.w.rect_of(d.m.pane_area()) is .Some(at) { d.fit(at.w, at.h) }
     d.show()
 }
 
@@ -53,7 +59,7 @@ test "a terminal is joined once, in the size it is laid out in" {
     assert size.cols > 60 && size.rows > 20
     let serial = d.m.consoles[0].serial
     let path = "/changes/${d.m.changes[2].id}/terminal/socket?session=p$serial"
-    assert d.m.asks == [.Join { id: session_of(serial), path, cols: size.cols, rows: size.rows }]
+    assert d.m.asks == [.Join { id: session_of(serial), path, cols: size.cols, rows: size.rows, follows: true }]
     d.room()
     assert d.m.asks.len() == 1
 }
@@ -231,18 +237,134 @@ test "a lost connection is made again after a while, and a terminal shown elsewh
     d.m.tick(2_000)
     assert d.m.asks.len() == 0 && d.m.next_tick() is .Some(_)
     d.m.tick(600_000_000)
-    assert d.m.asks.len() == 1 && d.m.asks[0] is .Join { .. } && d.m.link_in_front() == .Some(.Joined)
+    assert d.m.asks.len() == 1 && d.m.asks[0] is .Join { follows: false, .. } && d.m.link_in_front() == .Some(.Joined)
     // The next wait is longer, until a screen comes.
     d.m.hear(.Dropped { id: id.clone() })
     let .Some(.Lost { again_ns }) = d.m.link_in_front() else { assert false; return }
     assert again_ns == 1_600_000_000
-    d.m.hear(.Screen { id: id.clone(), data: "back" })
+    d.m.hear(.Screen { id: id.clone(), data: "back", size: .None, leads: true })
     assert d.m.consoles[0].tries == 0
     d.m.asks = []
     d.m.hear(.Detached { id: id.clone() })
     d.room()
     assert d.click("body/page/work/behind/sheet/panes/terminal/joining/take")
     assert d.m.asks.len() == 1 && d.m.link_in_front() == .Some(.Joined)
+}
+
+/// The screen comes in a size that another client decided, or that this window is to decide.
+priv fn Desk.hears_screen(mut d: Desk, text: str, cols: u64, rows: u64, leads: bool) {
+    d.m.hear(.Screen { id: session_of(d.m.terminals[d.m.terminal].serial), data: text.clone(), size: .Some((cols, rows)), leads })
+    d.room()
+    d.m.refresh()
+}
+
+/// Lets the pause go by after which a pane applies its size.
+priv fn Desk.rests(mut d: Desk) {
+    d.room()
+    d.m.tick(d.m.now_ns + 1_000_000_000)
+    d.m.tick(d.m.now_ns + 1_000_000_000)
+}
+
+const TAKE_OVER: str = "body/page/work/behind/sheet/panes/terminal/joining/take"
+
+test "a terminal of which another client decides the size is drawn in that size, and you can type in it" {
+    let d = Desk.with_shell()
+    d.rests()
+    let own = d.m.consoles[0].pane.term.size()
+    assert d.w.rect_of(place_of(TAKE_OVER)) is .None
+    d.hears_screen("there", own.cols + 3, own.rows, false)
+    d.m.asks = []
+    d.sized(1000.0, 600.0)
+    d.rests()
+    // It keeps the size, and all of it is in the room.
+    let it = d.m.consoles[0].pane.term.size()
+    assert it.cols == own.cols + 3 && it.rows == own.rows && d.row(0) == "there"
+    let .Some(room) = d.w.rect_of(d.m.pane_area()) else { assert false; return }
+    let cell = d.m.consoles[0].pane.metrics
+    assert cell.cell_w == cell.cell_w.round() && cell.cell_w < d.m.cell.cell_w && it.cols.to_f32() * cell.cell_w <= room.w && it.rows.to_f32() * cell.cell_h <= room.h
+    assert !d.m.asks.any({ ask => ask is .Resize { .. } })
+    d.m.press(.Commit { text: "l", composed: false })
+    std.test.assert_eq("typed", d.sent(), "l")
+    // There is a smallest text, whatever the other one has.
+    d.hears_screen("wide", 900, 300, false)
+    assert d.m.consoles[0].pane.font_size_pt == 6.0
+    // A smaller one is not drawn larger.
+    d.hears_screen("small", 20, 5, false)
+    assert d.m.consoles[0].pane.metrics.cell_w == d.m.cell.cell_w
+}
+
+test "taking over asks for the size of the room here, and so does leading from then on" {
+    let d = Desk.with_shell()
+    d.rests()
+    let id = session_of(d.m.terminals[d.m.terminal].serial)
+    d.hears_screen("there", 20, 5, false)
+    // One that is connected again does not take the size from another, and one that decided it still does.
+    d.m.hear(.Dropped { id: id.clone() })
+    d.m.asks = []
+    d.m.tick(d.m.now_ns + 1_000_000_000)
+    assert d.m.asks.len() == 1 && d.m.asks[0] is .Join { follows: true, .. }
+    d.hears_screen("there", 20, 5, false)
+    let .Some(room) = d.w.rect_of(d.m.pane_area()) else { assert false; return }
+    // With the room of the bar, which goes.
+    let own = d.m.cell.grid_for(room.w, room.h + JOINING_H)
+    d.m.asks = []
+    assert d.click(TAKE_OVER)
+    assert d.m.asks.len() == 1 && d.m.asks[0] is .Join { cols, rows, follows: false, .. } && cols == own.cols && rows == own.rows
+    // The other one went, and this window leads in the size that the terminal had.
+    d.hears_screen("mine", 20, 5, true)
+    assert d.w.rect_of(place_of(TAKE_OVER)) is .None
+    d.m.asks = []
+    d.rests()
+    let size = d.m.consoles[0].pane.term.size()
+    assert size.cols > 20 && d.m.asks.any({ ask => ask is .Resize { cols, rows, .. } && cols == size.cols && rows == size.rows })
+}
+
+test "a terminal out of sight is asked for in the size of the room here, whatever size another client gave it" {
+    let d = Desk.with_shell()
+    d.rests()
+    let id = session_of(d.m.terminals[d.m.terminal].serial)
+    d.hears_screen("there", 20, 5, false)
+    let .Some(room) = d.w.rect_of(d.m.pane_area()) else { assert false; return }
+    let beside_bar = d.m.cell.grid_for(room.w, room.h)
+    d.m.terminals.push(Terminal { owner: .Change(2), name: "more", agent: false, serial: 99, window: "w99", pane: "p99" })
+    d.m.update(.Terminal(d.m.terminals.len() - 1))
+    d.room()
+    // The other client changes the size, and the text here gets another one and its own back.
+    d.m.hear(.Screen { id: id.clone(), data: "there", size: .Some((30, 9)), leads: false })
+    let cell = d.m.cell
+    d.m.measured(cell)
+    d.m.hear(.Dropped { id: id.clone() })
+    d.m.asks = []
+    d.m.tick(d.m.now_ns + 1_000_000_000)
+    assert d.m.asks.any({ ask => ask is .Join { id: joined, cols, rows, .. } && joined == id && cols == beside_bar.cols && rows == beside_bar.rows })
+}
+
+test "a larger text does not resize a terminal that has the size of another client" {
+    let d = Desk.with_shell()
+    d.rests()
+    d.hears_screen("there", 20, 5, false)
+    let cell = d.m.cell
+    d.m.asks = []
+    d.m.measured(ui.terminal.CellMetrics { cell_w: cell.cell_w * 2.0, cell_h: cell.cell_h * 2.0, ..cell })
+    d.rests()
+    let it = d.m.consoles[0].pane
+    assert it.term.size().cols == 20 && it.term.size().rows == 5 && it.metrics.cell_w == cell.cell_w * 2.0
+    assert !d.m.asks.any({ ask => ask is .Resize { .. } })
+}
+
+test "a program that asks its terminal something is answered by the window that leads only" {
+    let d = Desk.with_shell()
+    d.hears_screen("", 80, 24, true)
+    let _ = d.sent()
+    d.prints("\x1b[6n")
+    std.test.assert_eq("leads", d.sent(), "\x1b[1;1R")
+    d.prints("\x1b[?1004h")
+    d.m.press(.Focus(true))
+    std.test.assert_eq("told of the keyboard", d.sent(), "\x1b[I")
+    d.hears_screen("", 80, 24, false)
+    d.prints("\x1b[?1004h\x1b[6n")
+    d.m.press(.Focus(false))
+    std.test.assert_eq("follows", d.sent(), "")
 }
 
 test "a terminal out of sight that lost its connection is connected again in time" {
@@ -263,7 +385,7 @@ test "a terminal out of sight that lost its connection is connected again in tim
 test "a screen that comes again replaces what was there" {
     let d = Desk.with_shell()
     d.prints("old")
-    d.m.hear(.Screen { id: session_of(d.m.terminals[d.m.terminal].serial), data: "new" })
+    d.m.hear(.Screen { id: session_of(d.m.terminals[d.m.terminal].serial), data: "new", size: .None, leads: true })
     d.room()
     d.m.refresh()
     assert d.row(0) == "new"
@@ -313,7 +435,7 @@ test "what a terminal out of sight prints changes nothing on the page, and is th
 test "what else is heard of a terminal can change the page, also of one out of sight" {
     let d = Desk.with_shell()
     let printed = Said.Printed { id: "elsewhere", data: [] }
-    for said in [Said.Ended { id: "elsewhere" }, .Screen { id: "elsewhere", data: "" }, .Detached { id: "elsewhere" }, .Dropped { id: "elsewhere" }] {
+    for said in [Said.Ended { id: "elsewhere" }, .Screen { id: "elsewhere", data: "", size: .None, leads: true }, .Detached { id: "elsewhere" }, .Dropped { id: "elsewhere" }] {
         assert d.m.hear_all([printed.clone(), said.clone(), printed.clone()]) == DRAW
     }
     assert d.m.hear_all([]) == NOTHING
@@ -374,7 +496,7 @@ test "a change without terminals shows and starts none" {
     d.m.update(.Go(.Change { at: empty, view: .Plan }))
     d.room()
     assert d.m.front() is .None
-    d.m.fit(500.0, 500.0)
+    d.fit(500.0, 500.0)
     assert d.m.consoles.len() == count
 }
 
