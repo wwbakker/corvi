@@ -12,6 +12,10 @@ enum Branch {
     /// The idea that is being written.
     Draft
     Change(u64)
+    /// How many changes of this project are inactive, or of this workspace in no project, over those themselves.
+    Inactive(u64)
+    LooseInactive(u64)
+    Resting(u64)
     /// How many projects of this workspace are closed.
     Closed(u64)
 }
@@ -26,11 +30,16 @@ fn Waits.with(a: Waits, b: Waits) -> Waits { Waits { stopped: a.stopped + b.stop
 /// Whether a change is on screen anywhere. An older Corvi sends those of a closed project too.
 fn Model.shows_change(m: Model, at: u64) -> bool { if m.project_of(at) is .Some(project) { !m.projects[project].is_closed } else { true } }
 
-/// The changes that are not finished, the oldest first.
-fn Model.listed(m: Model) -> Vec<u64> {
+/// The changes that are worked on, the oldest first.
+fn Model.listed(m: Model) -> Vec<u64> { m.changes_that_are(.Open) }
+
+/// Those that are inactive, in the same order.
+fn Model.resting(m: Model) -> Vec<u64> { m.changes_that_are(.Inactive) }
+
+priv fn Model.changes_that_are(m: Model, state: State) -> Vec<u64> {
     let rows: Vec<u64> = []
     for i in 0..m.changes.len() {
-        if m.changes[i].state.is_over() || !m.shows_change(i) { continue }
+        if m.changes[i].state != state || !m.shows_change(i) { continue }
         // Those that began in the same minute stay as the server has them.
         let at = rows.len()
         while at > 0 && m.changes[rows[at - 1]].created > m.changes[i].created { at -= 1 }
@@ -45,7 +54,28 @@ priv fn Model.loose_in(m: Model, all: Vec<u64>, workspace: u64) -> Vec<u64> { al
 /// By what the changes in no project are folded. A project's key has its id after the same, which is never empty.
 fn loose_key(workspace: str) -> str { "$workspace/" }
 
-fn Model.is_folded(m: Model, key: str) -> bool { m.habits.folded.contains(key) }
+/// By what the inactive changes are folded that are in what has this key. They are folded until you open them.
+fn inactive_key(of: str) -> str { "$of$INACTIVE_KEY" }
+priv const INACTIVE_KEY: str = " inactive"
+
+fn Model.is_folded(m: Model, key: str) -> bool { if key.ends_with(INACTIVE_KEY) { !m.habits.inactive_shown.contains(key) } else { m.habits.folded.contains(key) } }
+
+/// The inactive changes of a project, or of a workspace in no project.
+fn Model.resting_in(m: Model, row: Branch) -> Vec<u64> {
+    match row {
+        .Inactive(project) => m.resting().filter { at => m.project_of(at) == .Some(project) }
+        .LooseInactive(workspace) => m.loose_in(m.resting(), workspace)
+        _ => []
+    }
+}
+
+/// The row over the inactive changes, and those when it is unfolded; nothing when there are none.
+priv fn Model.rest_under(m: Model, row: Branch, of: str, mut out: Vec<Branch>) {
+    let own = m.resting_in(row)
+    if own.is_empty() { return }
+    out.push(row)
+    if !m.is_folded(inactive_key(of)) { for at in own { out.push(.Resting(at)) } }
+}
 
 /// The rows from the top, without those in what is folded.
 fn Model.tree(m: Model) -> Vec<Branch> {
@@ -59,14 +89,16 @@ fn Model.tree(m: Model) -> Vec<Branch> {
             if m.is_folded(m.project_key(project)) { continue }
             if m.has_idea_in(m.workspace_ids[i], .Some(project)) { out.push(.Draft) }
             for at in all { if m.project_of(at) == .Some(project) { out.push(.Change(at)) } }
+            m.rest_under(.Inactive(project), m.project_key(project), mut out)
         }
         let loose = m.loose_in(all, i)
         let has_own_draft = m.has_idea_in(m.workspace_ids[i], .None)
-        if has_own_draft || !loose.is_empty() {
+        if has_own_draft || !loose.is_empty() || !m.resting_in(.LooseInactive(i)).is_empty() {
             out.push(.Loose(i))
             if !m.is_folded(loose_key(m.workspace_ids[i])) {
                 if has_own_draft { out.push(.Draft) }
                 for at in loose { out.push(.Change(at)) }
+                m.rest_under(.LooseInactive(i), loose_key(m.workspace_ids[i]), mut out)
             }
         }
         if !m.closed_in(m.workspace_ids[i]).is_empty() { out.push(.Closed(i)) }
@@ -87,33 +119,39 @@ fn Model.is_empty(m: Model, row: Branch) -> bool {
     match row {
         .Project(at) => {
             let workspace = m.projects[at].workspace.clone()
-            m.knows_changes.contains(workspace) && !m.has_idea_in(workspace, .Some(at)) && !m.is_awaiting_in(m.project_key(at)) && !m.listed().any({ change => m.project_of(change) == .Some(at) })
+            m.knows_changes.contains(workspace) && !m.has_idea_in(workspace, .Some(at)) && !m.is_awaiting_in(m.project_key(at)) && !m.listed().any({ change => m.project_of(change) == .Some(at) }) && m.resting_in(.Inactive(at)).is_empty()
         }
         .Workspace(at) => {
             let id = m.workspace_ids[at].clone()
             // A change that was just made can be in no project of it.
             let is_awaiting = !m.awaited.is_empty() && (m.awaited_of.is_empty() || m.awaited_of.starts_with("$id/"))
             m.office.read.contains(id) && m.knows_changes.contains(id) && !m.projects.any({ one => one.workspace == id })
-                && !m.has_idea_in(id, .None) && !is_awaiting && m.loose_in(m.listed(), at).is_empty()
+                && !m.has_idea_in(id, .None) && !is_awaiting && m.loose_in(m.listed(), at).is_empty() && m.resting_in(.LooseInactive(at)).is_empty()
         }
         _ => false
     }
 }
 
-/// Fold a workspace, a project or what is in no project, or unfold it.
-fn Model.fold_in_tree(mut m: Model, key: str) { if m.is_folded(key) { m.habits.folded.retain({ one => one != key }) } else { m.habits.folded.push(key.clone()) } }
+/// Fold a workspace, a project, what is in no project or what is inactive, or unfold it.
+fn Model.fold_in_tree(mut m: Model, key: str) {
+    if key.ends_with(INACTIVE_KEY) { put_or_take(mut m.habits.inactive_shown, key) } else { put_or_take(mut m.habits.folded, key) }
+}
+
+priv fn put_or_take(mut all: Vec<str>, key: str) { if all.contains(key) { all.retain({ one => one != key }) } else { all.push(key.clone()) } }
 
 /// The projects of a workspace were read: one that is gone is not folded any more.
 fn Model.forget_folded(mut m: Model, workspace: str) {
     let kept: Vec<str> = [loose_key(workspace)]
     for i in 0..m.projects.len() { if m.projects[i].workspace == workspace { kept.push(m.project_key(i)) } }
     m.habits.folded.retain({ one => !one.starts_with("$workspace/") || kept.contains(one) })
+    m.habits.inactive_shown.retain({ one => !one.starts_with("$workspace/") || kept.any({ it => inactive_key(it) == one }) })
 }
 
 // --- What waits in it
 
-/// What of a change waits: once for what stops it, and its open questions.
+/// What of a change waits: once for what stops it, and its open questions. In one that is not active nothing waits for you.
 fn Model.waits_of_change(m: Model, at: u64) -> Waits {
+    if !m.changes[at].state.is_active() { return Waits {} }
     let questions: u64 = 0
     for q in m.questions { if q.change == at && q.is_open() { questions += 1 } }
     Waits { stopped: if m.changes[at].agent is .Waiting || m.changes[at].is_yours { 1 } else { 0 }, questions }
@@ -164,11 +202,12 @@ fn Model.placed_tree(m: Model) -> Vec<Placed> {
             }
             .Project(_) | .Loose(_) => {
                 let above = if was_open { AFTER_OPEN } else { AFTER_FOLDED }
-                was_open = i + 1 < rows.len() && rows[i + 1] is .Change(_) | .Draft
+                was_open = i + 1 < rows.len() && rows[i + 1] is .Change(_) | .Draft | .Inactive(_) | .LooseInactive(_)
                 (above, 24.0)
             }
             .Draft => (0.0, 30.0)
             .Change(_) => (0.0, 47.0)
+            .Inactive(_) | .LooseInactive(_) | .Resting(_) => (0.0, 24.0)
             .Closed(_) => (if was_open { 13.0 } else { AFTER_FOLDED }, 26.0)
         }
         out.push(Placed { row: rows[i], above, h })
@@ -209,6 +248,9 @@ fn tree(m: Model, p: Palette, mut v: ui.View<Msg>) {
                 .Loose(at) => loose_branch(m, p, at, h, mut v)
                 .Draft => draft(m, p, h, mut v)
                 .Change(at) => change_row(m, p, at, h, mut v)
+                .Inactive(at) => inactive_row(m, p, rows[i].row, "inactive", at, m.project_key(at), h, mut v)
+                .LooseInactive(at) => inactive_row(m, p, rows[i].row, "loose-inactive", at, loose_key(m.workspace_ids[at]), h, mut v)
+                .Resting(at) => resting_row(m, p, at, h, mut v)
                 .Closed(at) => closed_row(m, p, at, h, mut v)
             }
         }
@@ -350,6 +392,38 @@ priv fn closed_row(m: Model, p: Palette, i: u64, h: f32, mut v: ui.View<Msg>) {
             v.on_click(.Go(.Workspace { at: i, view: .Projects }))
             v.describe(0, words)
             say(mut v, "name", words, 12.0, ui.FACE_REGULAR, p.nav_faint)
+        }
+    }
+}
+
+/// How many changes are inactive there. Nothing in them waits for you, so it has no numbers.
+priv fn inactive_row(m: Model, p: Palette, row: Branch, kind: str, at: u64, of: str, h: f32, mut v: ui.View<Msg>) {
+    let own = m.resting_in(row)
+    let is_folded = m.is_folded(inactive_key(of))
+    let words = "${own.len()} inactive"
+    let on = is_folded && m.open_change() is .Some(change) && own.contains(change)
+    v.row_at(kind, at, ui.Box { h: .Fixed(h), pad: from_left(INWARD) }) { mut v =>
+        v.row("row", ui.Box { h: .Fill, gap: CLOSE, align: .Center, style: v.style(ui.Style { pad: from_left(BEFORE_STATE), ..row_style(p, on) }) }) { mut v =>
+            v.on_click(.Habit(.FoldInTree(inactive_key(of))))
+            v.describe(if is_folded { 0 } else { ui.EXPANDED }, words)
+            let color = if on { p.nav_text } else { p.nav_faint }
+            glyph(mut v, "arrow", if is_folded { .ChevronRight } else { .ChevronDown }, ARROW, color)
+            say(mut v, "name", words, 12.0, ui.FACE_REGULAR, color)
+        }
+    }
+}
+
+/// An inactive change: its name alone, as nothing goes on in it.
+priv fn resting_row(m: Model, p: Palette, at: u64, h: f32, mut v: ui.View<Msg>) {
+    let on = m.open_change() == .Some(at)
+    v.row_at("resting", at, ui.Box { h: .Fixed(h), pad: from_left(INWARD) }) { mut v =>
+        v.row("row", ui.Box { h: .Fill, gap: 5.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets { left: BEFORE_STATE + ARROW + CLOSE, top: 0.0, right: 7.0, bottom: 0.0, specified: true }, ..row_style(p, on) }) }) { mut v =>
+            v.on_click(.Go(.Change { at, view: m.view_kept(at) }))
+            let number = m.number_of_change(at) ?? ""
+            v.describe(if on { ui.SELECTED } else { 0 }, if number.is_empty() { m.changes[at].title.clone() } else { "${m.changes[at].title} $number" })
+            let color = if on { p.nav_text } else { p.nav_faint }
+            clipped(mut v, "title", m.changes[at].title, 12.5, ui.FACE_REGULAR, color)
+            if !number.is_empty() { say(mut v, "number", number, 11.5, ui.FACE_REGULAR, color) }
         }
     }
 }

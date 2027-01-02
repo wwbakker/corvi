@@ -341,11 +341,6 @@ priv fn Model.pad_on_screen(m: Model) -> Option<(str, ui.Id)> {
         .Workspace { view: .Settings, .. } => if m.open_settings() == .Some(IDEATION) && !m.prefs.is_remote() {
             .Some((TEMPLATE, paper_area(["body", "page", "work", "behind", "sheet", "panes", "view", "content", "settings", "inside", "planTemplate", "text"])))
         } else { .None }
-        .Questions => {
-            let .Some(at) = m.card_change() else { return .None }
-            if !m.asked.is_plan || m.has(.PlanAsPage) { return .None }
-            .Some((plan_name(m.changes[at].id), m.card_box().child("text").child("paper")))
-        }
         .NewIdea => .Some(("idea", paper_area(["body", "page", "behind", "sheet", "form", "plan"])))
         .Change { at, view } => {
             if at >= m.changes.len() { return .None }

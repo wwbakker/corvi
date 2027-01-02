@@ -146,7 +146,7 @@ fn attend_workflow(mut visit: corvi_web.Visit, found: corvi_web.Found) -> corvi_
         let is_busy = true
         while is_busy {
             change = corvi_changes.must_find(id)?
-            is_busy = !change.is_finished() && corvi_change_workflow.is_at_corvis_step(change)
+            is_busy = change.is_active() && corvi_change_workflow.is_at_corvis_step(change)
             let now = corvi_web.now_ms()
             if is_busy && (now >= until || visit.next_news(std.num.min(until, now + STEP_PACE_MS)) is .Over) { break }
         }

@@ -75,8 +75,8 @@ fn Model.change_strip(m: Model, at: u64, view: ChangeView) -> Vec<ViewTab> {
     let split = m.split_of(own.view_of())
     let tabs: Vec<ViewTab> = []
     for (one, icon, name) in CHANGE_VIEWS {
-        // What agents said is kept when a change ends, and from then on they ask nothing.
-        if m.changes[at].state.is_over() { if one is .Questions { continue } } else if one is .Transcripts { continue }
+        // What agents said is kept once they are gone. When the change ended they ask nothing more.
+        if one is .Questions && m.changes[at].state.is_over() || one is .Transcripts && m.changes[at].state.is_active() { continue }
         let on = one == view && !(split is .TerminalOnly)
         let waits = if one is .Questions { m.waits_of_change(at).questions } else { 0 }
         tabs.push(ViewTab { name: name.clone(), icon, is_on: on, waits, msg: strip_msg(on, one == view, own.len() > 0, .Go(.Change { at, view: one })) })
@@ -90,10 +90,10 @@ fn change_screen(m: Model, p: Palette, at: u64, view: ChangeView, mut v: ui.View
     let split = m.split_of(own.view_of())
     let title = ""
     for (one, _, name) in CHANGE_VIEWS { if one == view { title = name.clone() } }
-    // One that ended has no terminals to start.
-    let is_over = m.changes[at].state.is_over()
-    let page = WorkPage { split, has_tabs: !is_over || has_terminal, can_open: !is_over, own: move own, title, is_page: if view is .Plan { .Some(m.has(.PlanAsPage)) } else { .None }, tabs: m.change_strip(at, view) }
-    work_page(m, p, page, mut v, { mut v => change_header(m, p, at, mut v) }) { mut v =>
+    // Without its work going on there are no terminals to start.
+    let is_active = m.changes[at].state.is_active()
+    let page = WorkPage { split, has_tabs: is_active || has_terminal, can_open: is_active, own: move own, title, is_page: if view is .Plan { .Some(m.has(.PlanAsPage)) } else { .None }, tabs: m.change_strip(at, view) }
+    work_page(m, p, page, mut v, { mut v => head_of_change(m, p, at, mut v) }) { mut v =>
         match view {
             .Plan => if m.has(.PlanAsPage) { markdown_page(m, mut v, p, plan_name(m.changes[at].id), "") } else { v.col("text", ui.Box { w: .Fill, h: .Fill }) { mut v => paper_view(m, p, plan_name(m.changes[at].id), "", mut v) } }
             .Workflow => if m.flow_of(at) is .Some(flow) { workflow_view(m, p, at, flow, mut v) } else { no_workflow(m, p, at, mut v) }
@@ -133,25 +133,51 @@ fn view_tab(mut v: ui.View<Msg>, p: Palette, one: ViewTab) {
     }
 }
 
+priv fn head_of_change(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
+    change_header(m, p, at, mut v)
+    came_from(m, p, at, mut v)
+}
+
 priv fn change_header(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
     let state = m.changes[at].state
     let words: Vec<str> = []
-    if state.is_over() { words.push(state.name()) }
+    if !state.is_active() { words.push(state.name()) }
     if m.flow_of(at) is .Some(flow) { words.push(if !flow.active { "Workflow disabled" } else if flow.status == "finished" { "Finished" } else { flow.name_of(flow.current) }) }
     let owner: Option<ToOwner> = .None
     if m.project_of(at) is .Some(one) { owner = .Some(ToOwner { key: "project", icon: .Project, name: m.projects[one].title.clone(), to: .Go(.Project { at: one, view: m.project_view_kept(one) }) }) }
     let others = menu_width("Actions", mut v) + HEADER_GAP
-    if state is .Cancelled { others += button_width("Reopen", mut v) + HEADER_GAP }
+    // What lets its work go on.
+    let again: Option<(str, str, Tone, Msg)> = match state {
+        .Cancelled => .Some(("reopen", "Reopen", Tone.Plain, Msg.Reopen))
+        .Inactive => if m.at_work.contains(m.changes[at].id) { .Some(("activate", "Activating…", .Off, .Activate)) } else { .Some(("activate", "Activate", .Primary, .Activate)) }
+        _ => .None
+    }
+    if again is .Some((_, label, _, _)) { others += button_width(label, mut v) + HEADER_GAP }
     let title = Titled { icon: .Change, name: m.changes[at].title.clone(), branch: m.changes[at].branch.clone(), owner }
     page_header(m, p, title, words.view_of(), others, mut v) { mut v, widths =>
         if m.flow_of(at) is .Some(flow) {
             menu(m, mut v, p, .Step, words[words.len() - 1], if !flow.active { p.line } else { m.changes[at].color(p) }, .Fixed(widths[widths.len() - 1]), m.options_of(.Step).view_of(), .None)
         }
-        if state.is_over() {
-            badge(mut v, "state", words[0], state.color(p))
-            if state is .Cancelled { button(mut v, p, "reopen", "Reopen", .Plain, .Reopen) }
-        }
+        if !state.is_active() { badge(mut v, "state", words[0], state.color(p)) }
+        if again is .Some((key, label, tone, msg)) { button(mut v, p, key, label, tone, msg.clone()) }
         actions_menu(m, mut v, p)
+    }
+}
+
+/// The feedback that the change came from, when it came from any: a click opens the entry.
+priv fn came_from(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
+    let .Some(all) = m.shelf.came_from.get_view(m.changes[at].id) else { return }
+    if all.is_empty() { return }
+    let st = v.style(ui.Style { hover_bg: .Some(p.nav_hover), radius: 6.0, pad: ui.Insets.xy(AROUND_NAME, 0.0) })
+    v.row("from", ui.Box { h: .Fixed(28.0), gap: 6.0, pad: ui.Insets.xy(HEADER_SIDE - AROUND_NAME, 0.0) }) { mut v =>
+        v.row("entry", ui.Box { w: .Fill, h: .Fixed(24.0), gap: 6.0, align: .Center, style: st }) { mut v =>
+            v.on_click(.Triage(.Show { entry: all[0].id.clone(), workspace: m.workspace_id(m.changes[at].workspace) }))
+            v.describe(0, "Open the feedback: ${all[0].description}")
+            glyph(mut v, "icon", .Feedback, 12.0, p.nav_muted)
+            say(mut v, "what", "From feedback:", 12.0, ui.FACE_REGULAR, p.nav_muted)
+            v.row("name", ui.Box { w: .Hug, max_w: 640.0, h: .Hug }) { mut v => clipped(mut v, "text", all[0].description, 12.0, ui.FACE_REGULAR, p.nav_text) }
+            if all.len() > 1 { say(mut v, "merged", "+${all.len() - 1} merged in", 12.0, ui.FACE_REGULAR, p.nav_muted) }
+        }
     }
 }
 
@@ -256,7 +282,7 @@ fn tab_menu(at: u64, place: u64, count: u64, from: HungFrom) -> Hung {
 }
 
 fn terminal_pane(m: Model, p: Palette, has_view: bool, mut v: ui.View<Msg>) {
-    let at = if m.screen is .Questions { m.asker_terminal() ?? m.terminals.len() } else { m.terminal }
+    let at = m.terminal
     if at >= m.terminals.len() { return }
     let st = v.style(well_style(p))
     let pt = m.terminal_pt.to_f32()

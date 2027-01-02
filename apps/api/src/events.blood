@@ -4,7 +4,7 @@ namespace corvi_api
 /// A kind of event, the name of the group it is listed under, what people call it, and how it tells of itself until a
 /// setting says otherwise: "off" is in the log only, "toast" a message in Corvi, "silent" and "sound" a notification of
 /// the system. Groups are shown in the order that they have here.
-pub const EVENT_KINDS: [(str, str, str, str); 28] = [
+pub const EVENT_KINDS: [(str, str, str, str); 30] = [
     ("agent.working", "Agents", "Agent starts working", "off")
     ("agent.input", "Agents", "Agent needs your input", "sound")
     ("agent.done", "Agents", "Agent is done", "sound")
@@ -18,6 +18,8 @@ pub const EVENT_KINDS: [(str, str, str, str); 28] = [
     ("change.completed", "Changes", "Change completed", "off")
     ("change.cancelled", "Changes", "Change cancelled", "off")
     ("change.reopened", "Changes", "Change reopened", "off")
+    ("change.deactivated", "Changes", "Change made inactive", "off")
+    ("change.activated", "Changes", "Change activated", "off")
     // Who asked for it was told. This is for who finds later what was left behind.
     ("removal.failed", "Changes", "Checkout could not be removed", "off")
     ("workflow.step", "Workflow", "Workflow moved to a step", "off")

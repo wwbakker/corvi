@@ -38,6 +38,8 @@ one program.
 - `feedback/`: entries with their pictures, a file each. Everything that writes one does it through `Entries`, one after
   another. `projects.blood` finds the project that a new one is for. `convert.blood` makes a change of one, and asks workflows and agents for the rest through `Starts`. `waiting.blood`
   says how what an entry waits for stands; that is worked out at each look and not stored.
+  `links.blood` says what became of an entry and where a change came from: an entry whose change is inactive is listed as open, and is `done` in its file
+  ([why](../../docs/principles/decisions/inactive-is-not-now.decision.md)).
 - `scripts/` (`corvi_scripts`): the scripts and prompts of a change: which it is offered, what is filled in, and in which
   terminal one runs. `setup` runs those for new checkouts.
 - `change-workflow/` (`corvi_change_workflow`): the workflow of a change. `moves` has the rules, `workflow` reads and

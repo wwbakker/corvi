@@ -31,6 +31,12 @@ pub fn entry_says(e: corvi_api.FeedbackEntry, search: str) -> bool {
     false
 }
 
+/// The status that it is listed under.
+pub fn status_of(e: corvi_api.FeedbackEntry) -> str { corvi_api.status_listed(e.status, e.became) }
+
+/// The change that it became, when that is inactive: it is activated in the place of made.
+pub fn inactive_change(e: corvi_api.FeedbackEntry) -> Option<str> { if e.became is .Some(it) && it.state == "inactive" { .Some(it.id.clone()) } else { .None } }
+
 /// Whether it can take part in a merge: it is no change yet, and was not merged before.
 pub fn can_merge_entry(e: corvi_api.FeedbackEntry) -> bool { e.converted_to.is_empty() && e.merged_into.is_empty() }
 

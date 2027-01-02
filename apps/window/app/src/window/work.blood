@@ -1,10 +1,10 @@
 /// The work as the screens draw it: changes, projects, terminals, questions and events.
 namespace corvi_desktop
 
-/// Whether a change goes on. How far it is, its workflow says.
-@derive(Copy, Eq, Show) pub enum State { Open, Completed, Cancelled }
+/// Whether a change goes on. How far it is, its workflow says. An inactive one is not worked on now, and can go on later.
+@derive(Copy, Eq, Show) pub enum State { Open, Inactive, Completed, Cancelled }
 
-fn State.name(s: State) -> str { match s { .Open => "Open", .Completed => "Completed", .Cancelled => "Cancelled" } }
+fn State.name(s: State) -> str { match s { .Open => "Open", .Inactive => "Inactive", .Completed => "Completed", .Cancelled => "Cancelled" } }
 
 @derive(Copy, Eq, Show) pub enum Agent { None, Idle, Working, Waiting }
 /// How a build, a check or a pull request does.
@@ -51,7 +51,7 @@ pub struct Change {
 
 /// The colour of a change wherever it is shown: the one of the step it is at. Grey when that has none, or it follows no workflow.
 fn Change.color(c: Change, p: Palette) -> ui.Color {
-    if c.state.is_over() { return c.state.color(p) }
+    if !c.state.is_active() { return c.state.color(p) }
     if c.step_name.is_empty() { p.faint } else if c.is_through { p.ok } else { p.named(c.step_color) }
 }
 

@@ -3,7 +3,7 @@
 namespace corvi_desktop
 
 /// A Corvi of another version can have more words for a change that goes on.
-priv fn state_named(name: str) -> State { match name { "Completed" => .Completed, "Cancelled" => .Cancelled, _ => .Open } }
+priv fn state_named(name: str) -> State { match name { "Inactive" => .Inactive, "Completed" => .Completed, "Cancelled" => .Cancelled, _ => .Open } }
 
 /// What the agents of a change do, together: one that waits for you comes before one that works.
 priv fn agent_of(windows: [corvi_api.Window]) -> Agent {

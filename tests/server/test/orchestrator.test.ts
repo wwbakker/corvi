@@ -256,6 +256,22 @@ test("an entry that waits is refused, and released by itself once the other is c
   await settings({ maxActive: null });
 });
 
+test("an inactive change takes no slot, loses its mark, and can be activated with an agent", async () => {
+  await settings({ maxActive: 9 });
+  const id = await feedback("Hang the door");
+  const { changeId } = (await start(id)).body;
+  await agentOf(`changes/${changeId}`);
+  expect((await api.post(`/api/changes/${changeId}/deactivate`, { force: true })).status).toBe(200);
+  const { queue, changes } = await status();
+  expect(queue.map((it: { id: string }) => it.id)).not.toContain(id);
+  expect(changes.map((it: { changeId: string }) => it.changeId)).not.toContain(changeId);
+  expect((await api.get(`/api/feedback/${id}`)).body).not.toHaveProperty("pickup");
+  const again = await api.post(`/api/changes/${changeId}/activate`, { startAgent: true });
+  expect([again.status, again.body.agentStarted]).toEqual([200, true]);
+  await agentOf(`changes/${changeId}`);
+  await settings({ maxActive: null });
+});
+
 test("settings are the workspace's own over the defaults, and null takes one back", async () => {
   const read = async (workspace: string): Promise<Answer["body"]> =>
     (await api.get(`/api/orchestrator/settings?workspace=${workspace}`)).body;

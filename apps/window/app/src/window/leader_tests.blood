@@ -334,7 +334,7 @@ test "every control has a key, also in a dialog, and every one of a page has a p
 test "the keys stay on where nothing is typed in, and go where something is" {
     let d = Desk.opened([.Go(.Change { at: 1, view: .Dashboard })])
     d.lead_with("")
-    for (key, screen) in [("e", Screen.Archive), ("y", .Feedback), ("u", .Questions), ("i", .Events), ("z", .Settings { page: APPEARANCE })] {
+    for (key, screen) in [("e", Screen.Archive), ("y", .Feedback), ("i", .Events), ("z", .Settings { page: APPEARANCE })] {
         d.keys(key)
         assert d.m.screen == screen && d.m.leader.is_on
     }
@@ -354,10 +354,10 @@ test "a look before the next page is drawn does not end the mode" {
     let d = Desk.at_files()
     d.lead_with("")
     let cmds: ui.Cmds<Msg> = ui.Cmds.new()
-    on(mut d.m, .Leader(.Typed("u")), mut cmds)
+    on(mut d.m, .Leader(.Typed("y")), mut cmds)
     // The window still shows the tree.
     let _ = d.m.find_caps(d.w)
-    assert d.m.screen == .Questions && !d.m.leader.is_found && !d.m.is_look_due()
+    assert d.m.screen == .Feedback && !d.m.leader.is_found && !d.m.is_look_due()
     d.show()
     d.settle_caps()
     assert d.m.leader.is_on && d.m.leader.is_found

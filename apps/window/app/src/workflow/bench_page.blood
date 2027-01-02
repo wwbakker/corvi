@@ -189,7 +189,7 @@ priv fn flow_fields(m: Model, p: Palette, flow: corvi_flow.Flow, mut v: ui.View<
     let is_locked = m.bench.is_locked
     labelled(mut v, p, "name", "Name", "") { mut v => bench_entry(m, p, "label", "Name of the workflow", "", flow.label, is_locked, mut v) }
     words_field(m, p, "Instructions for every step", "For example: commit between steps.", 190.0, mut v)
-    let asks = if flow.questions == "corvi" { "The agent posts its questions to the Questions page with a recommendation for each, and keeps working on its recommendations. For agents started from now on." } else { "The agent asks in its terminal and waits there for your answer." }
+    let asks = if flow.questions == "corvi" { "The agent posts its questions to the change's Questions view with a recommendation for each, and keeps working on its recommendations. For agents started from now on." } else { "The agent asks in its terminal and waits there for your answer." }
     labelled(mut v, p, "questions", "Questions", asks) { mut v => bench_select(m, p, "questions", flow.questions, [("", "In the agent's terminal"), ("corvi", "In Corvi, without stopping the agent")], is_locked, mut v) }
     let helped = match flow.subagents {
         "corvi" => "The agent delegates through Corvi's subagent tool. A harness that can turn its own subagents off has them off; the others keep theirs and are told not to use them. For agents started from now on."

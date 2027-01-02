@@ -136,7 +136,7 @@ pub layer InLounge(lounge: Lounge): Starts needs { corvi_base.News, std.sys.Cloc
 /// seen to at once. This finds what nobody said: the server was not there, the change is open again, or its file was written by hand.
 fn Lounge.find_steps(lounge: Lounge) needs { corvi_changes.Changes, std.sys.Clock, std.sys.Fs } {
     for change in corvi_changes.Changes.all() {
-        if change.is_finished() { continue }
+        if !change.is_active() { continue }
         let has_work = match read_of(change) {
             .AFlow { flow } => is_corvis(flow)
             .Nothing => false
@@ -220,9 +220,9 @@ pub fn begin(change: corvi_changes.Change, work: Work, is_behind: bool) needs { 
 }
 
 fn start_held(held: Held, start: |corvi_changes.Change, Held| -> Result<(), corvi_base.Refusal>) needs { corvi_changes.Changes } fails { corvi_base.Refusal } {
-    // It is gone, or it ended while the agent waited: there is nothing to work on.
+    // It is gone, or it ended or was made inactive while the agent waited: there is nothing to work on.
     let change = corvi_changes.Changes.find(held.change)? ?? return
-    if !change.is_finished() { start(change, held)? }
+    if change.is_active() { start(change, held)? }
 }
 
 /// The file that Corvi ships and for want of which an agent does not start on the workflow of a change; empty when that is not

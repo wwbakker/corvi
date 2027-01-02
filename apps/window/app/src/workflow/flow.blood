@@ -10,18 +10,18 @@ fn no_workflow(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
             say(mut v, "reading", "Reading the workflow…", 13.0, ui.FACE_REGULAR, p.muted)
             return
         }
-        let is_over = m.changes[at].state.is_over()
+        let can_edit = m.changes[at].state.is_active()
         if m.shelf.flow_notes.get_view(id) is .Some(note) && note.problems.len() > 0 {
             say(mut v, "title", "This change's workflow.yaml does not read", 14.0, ui.FACE_SEMIBOLD, p.text)
             prose(mut v, "problems", std.text.join(note.problems, "\n"), 13.0, p.error)
             prose(mut v, "help", "Fix the file, or detach it to start over.", 13.0, p.muted)
-            if !is_over { v.row("detach", ui.Box {}) { mut v => button(mut v, p, "detach", "Detach the workflow", .Plain, .Bench(.Ask(.Cut(.All)))) } }
+            if can_edit { v.row("detach", ui.Box {}) { mut v => button(mut v, p, "detach", "Detach the workflow", .Plain, .Bench(.Ask(.Cut(.All)))) } }
             return
         }
         say(mut v, "title", "This change has no workflow", 14.0, ui.FACE_SEMIBOLD, p.text)
         prose(mut v, "help", "A workflow is the steps an agent follows for a change, and where it is in them, with halts where you want to look before it goes on. Start with a copy of a template: you can change it here afterwards.", 13.0, p.muted)
         let .Some(library) = m.library_of(m.changes[at].id) else { return }
-        if library.templates.len() == 0 || is_over { return }
+        if library.templates.len() == 0 || !can_edit { return }
         let names: Vec<str> = []
         for one in library.templates { names.push("${one.label} (${one.key})") }
         v.row("attach", ui.Box { gap: 10.0 }) { mut v =>
@@ -55,7 +55,7 @@ priv fn run_told(m: Model, p: Palette, at: u64, flow: corvi_flow.Flow, mut v: ui
 
 fn workflow_view(m: Model, p: Palette, at: u64, flow: corvi_flow.Flow, mut v: ui.View<Msg>) {
     let is_on = flow.active
-    let is_over = m.changes[at].state.is_over()
+    let can_edit = m.changes[at].state.is_active()
     let is_done = flow.status == "finished"
     v.row("workflow-head", ui.Box { h: .Fixed(30.0), gap: 10.0, align: .Center }) { mut v =>
         say(mut v, "name", flow.label, 15.0, ui.FACE_SEMIBOLD, p.text)
@@ -63,10 +63,10 @@ fn workflow_view(m: Model, p: Palette, at: u64, flow: corvi_flow.Flow, mut v: ui
         let state = if is_done { "finished" } else if !is_on { "off · at $here" } else if flow.has_failed() { "failed · waits for you at $here" } else if flow.status == "waiting" { "waits for you before $here" } else { "$here · running" }
         pill(mut v, "state", state, if !is_on || is_done { p.faint } else if flow.status == "waiting" { p.warn } else { p.ok })
         if flow.template.is_empty() { push(mut v) } else { clipped(mut v, "from", "from ${flow.template}", 11.5, ui.FACE_REGULAR, p.faint) }
-        if flow.status == "waiting" && is_on && !is_over { button(mut v, p, "continue", if flow.has_failed() { "Run it again" } else { "Continue" }, .Primary, .Operate(corvi_api.FlowOperation { op: "proceed" })) }
-        if !is_over && !is_done { check(mut v, p, "on", "On", is_on, Msg.Operate(corvi_api.FlowOperation { op: "active", on: .Some(!is_on) })) }
+        if flow.status == "waiting" && is_on && can_edit { button(mut v, p, "continue", if flow.has_failed() { "Run it again" } else { "Continue" }, .Primary, .Operate(corvi_api.FlowOperation { op: "proceed" })) }
+        if can_edit && !is_done { check(mut v, p, "on", "On", is_on, Msg.Operate(corvi_api.FlowOperation { op: "active", on: .Some(!is_on) })) }
         icon_button(mut v, p, "save", .Save, "Save as a template", p.muted, false, .Bench(.Ask(.Save { step: "", steps: [] })))
-        if !is_over { icon_button(mut v, p, "detach", .Trash, "Detach the workflow", p.muted, false, .Bench(.Ask(.Cut(.All)))) }
+        if can_edit { icon_button(mut v, p, "detach", .Trash, "Detach the workflow", p.muted, false, .Bench(.Ask(.Cut(.All)))) }
     }
     agent_waits(m, p, at, mut v)
     run_told(m, p, at, flow, mut v)

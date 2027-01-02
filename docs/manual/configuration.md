@@ -521,7 +521,7 @@ The [pickup of feedback](interface.md#automated-pickup-and-the-orchestrator) has
   time: the ones a project's agent started, and the ones whose agent you started yourself. A whole number, 1 or
   more, 3 by default.
 - `orchestratorMaxOpen`: how many of the changes the projects' agents started from feedback may be open at once, working or waiting
-  for you. A change frees its place when it is completed or cancelled. A whole number, 1 or more; no
+  for you. A change frees its place when it is completed, cancelled or made inactive. A whole number, 1 or more; no
   limit by default.
 - `orchestratorCooldownSeconds`: how long a change keeps its slot after its agent stops working, so
   an answer you type straight away does not let another change start in between. A whole number, 0

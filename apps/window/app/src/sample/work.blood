@@ -114,6 +114,11 @@ priv fn ended(move one: MadeChange, at: str) -> MadeChange {
     one
 }
 
+priv fn rests(move one: MadeChange, since: str) -> MadeChange {
+    one.change.inactive_since = since.clone()
+    one
+}
+
 priv struct MadeMore { step: u64 = 0, repositories: Vec<str> = ["example-web"], workspace: str = "default", project: str = "", says: Vec<(str, str)> = [], builds: str = "" }
 
 fn sample_changes() -> Vec<MadeChange> {
@@ -135,6 +140,7 @@ fn sample_changes() -> Vec<MadeChange> {
         ended(made("PROJ-117", "Keep the scroll of a long list", "list-scroll", .Completed, "2026-11-09T08:20:00Z", MadeMore { step: 4, project: "the-interface" }), "2026-11-11T11:11:00Z")
         ended(made("PROJ-108", "Sign the webhook's body", "signed-webhook", .Completed, "2026-10-26T13:00:00Z", MadeMore { step: 4, repositories: ["example-api"], project: "reliable-deliveries" }), "2026-11-04T20:48:00Z")
         ended(made("PROJ-102", "A second theme for print", "print-theme", .Cancelled, "2026-10-20T09:30:00Z", MadeMore { project: "the-interface" }), "2026-10-28T09:26:00Z")
+        rests(made("PROJ-122", "Help for the keys of each page", "keys-help", .Inactive, "2026-11-13T09:40:00Z", MadeMore { step: 1, project: "the-interface" }), "2026-11-17T15:10:00Z")
     ]
 }
 
@@ -222,6 +228,7 @@ priv fn asked(change: str, title: str, header: str, question: str, options: [(st
 
 priv fn quiet(id: str, title: str, mode: str) -> corvi_api.AskingChange { corvi_api.AskingChange { id: id.clone(), title: title.clone(), mode: mode.clone(), questions: [], stale: [] } }
 
+/// What is asked in all of them. The overview leaves out those that are not active.
 fn sample_questions() -> corvi_api.QuestionsOverview {
     let blocked = asked("PROJ-119", "Show the build that is live", "Source", "Where should the live build number come from?", [
         ("The deployment record", "What the pipeline wrote down when it finished."), ("The running service", "Asks the service itself, so it needs a route for it.")
@@ -236,6 +243,7 @@ fn sample_questions() -> corvi_api.QuestionsOverview {
         quiet("PROJ-128", "Retry the webhook when it times out", "no-workflow")
         blocked
         quiet("docs-quick-start", "A quick start of one page", "no-workflow")
+        asked("PROJ-122", "Help for the keys of each page", "Place", "Where does the help open?", [("Over the page", "As the keys of a terminal do."), ("Beside it", "The page stays in sight.")])
     ] }
 }
 
@@ -290,6 +298,8 @@ fn sample_entries() -> Vec<corvi_api.FeedbackEntry> {
             ..sample_entry("diff-plus", "issue", "open", "Copying from the diff takes the plus signs along", "2026-11-18T10:00:00Z")
         }
         corvi_api.FeedbackEntry { converted_to: "PROJ-131", ..sample_entry("remember-view", "idea", "done", "Remember which view was open for each change", "2026-11-13T10:00:00Z") }
+        corvi_api.FeedbackEntry { converted_to: "PROJ-122", ..sample_entry("keys-help", "idea", "done", "I forget which keys a page has", "2026-11-12T16:00:00Z") }
+        corvi_api.FeedbackEntry { merged_into: "keys-help", ..sample_entry("keys-list", "idea", "done", "One list of every key", "2026-11-12T15:00:00Z") }
         sample_entry("done-sound", "idea", "dismissed", "A sound when an agent is done", "2026-11-12T10:00:00Z")
     ]
 }

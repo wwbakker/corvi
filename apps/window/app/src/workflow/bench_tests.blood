@@ -768,7 +768,7 @@ test "a step that every step can go to is told why, from its menu and from the s
 }
 
 test "the colour of a step is picked beside it, and is on its card" {
-    let d = Desk.opened([.Go(.Change { at: 2, view: .Workflow }), .Arrange(.ViewOnly), .Bench(.Choose(.Steps(["plan"])))])
+    let d = Desk.opened([.Go(.Change { at: 3, view: .Workflow }), .Arrange(.ViewOnly), .Bench(.Choose(.Steps(["plan"])))])
     let colors = "$SIDE/about/body/rest/inside/color/colors"
     let card = "$GRAPH/canvas/middle/steps/color-plan"
     assert d.is_there("$colors/red") && d.is_there(card)

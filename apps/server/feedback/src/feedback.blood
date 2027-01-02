@@ -30,6 +30,18 @@ fn must_be_file(path: str) needs { std.sys.Fs } fails { corvi_base.Refusal } {
     if stat.kind != .File { fail corvi_base.wrong("not a file: $path") }
 }
 
+/// The status that is kept for the one that was asked for. An entry whose change is inactive is listed as open and is done in its file,
+/// so to open it again after it was dismissed is to have it done again.
+fn status_kept(entry: Entry, asked: str) -> str needs { corvi_changes.Changes } fails { corvi_base.Refusal } {
+    let change = entry.became() ?? return asked.clone()
+    if corvi_api.status_listed(DONE, .Some(change.clone())) == DONE { return asked.clone() }
+    match asked.trim() {
+        "open" => DONE
+        "done" => fail corvi_base.conflict("its change ${change.id} is inactive, so this is not done: activate the change, or dismiss the entry to take it off the list")
+        _ => asked.clone()
+    }
+}
+
 /// Changes what `body` names. With a note, which says why, the entry has to get a status too.
 pub fn edit(workspace: str, id: str, sent: corvi_api.FeedbackPatch, body: std.json.Value, note: Option<Remark>) -> Entry
     needs { Entries, corvi_changes.Changes, corvi_changes.Projects } fails { corvi_base.Refusal } {
@@ -44,8 +56,10 @@ pub fn edit(workspace: str, id: str, sent: corvi_api.FeedbackPatch, body: std.js
         let known = Entries.find(workspace, id)?.it.waits_for
         must_be_something(workspace, clean_words(ids).filter { it => !known.contains(it) })?
     }
+    let word = sent.status
+    let sent = if word is .Some(asked) { corvi_api.FeedbackPatch { status: .Some(status_kept(Entries.find(workspace, id)?, asked)?), ..sent.clone() } } else { sent.clone() }
     let note = note ?? return Entries.edit(workspace, id, { entry => try edited(entry, sent, body) })?
-    let word = sent.status ?? fail corvi_base.wrong("a note needs the status it explains")
+    let word = word ?? fail corvi_base.wrong("a note needs the status it explains")
     Entries.remark(workspace, id, note, .Some(word_of<corvi_api.FeedbackStatus>("status", word)?), { entry => try edited(entry, sent, body) })?
 }
 

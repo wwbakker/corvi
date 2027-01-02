@@ -38,6 +38,8 @@ struct Habitual {
     last_projects: Map<str, str> = Map.new()
     /// What is folded in the column: a workspace by its id, a project by its `project_key`.
     folded: Vec<str> = []
+    /// Where the inactive changes are unfolded, by their `inactive_key`.
+    inactive_shown: Vec<str> = []
     start_agent: Map<str, bool> = Map.new()
     /// For changes that are made of feedback: the same, and the workflow last picked for automated pickup.
     convert_agent: Map<str, bool> = Map.new()
@@ -135,7 +137,7 @@ fn Model.habits_now(m: Model) -> corvi_core.Habits {
         history: if m.habits.history == fresh.history { .None } else { .Some(m.habits.history.round().to_u64()) }
         list_hidden: when_so(m.has(.HideList)), docs_hidden: when_so(m.has(.HideDocs)), compare_beside: when_so(m.has(.CompareBeside)), as_page: when_so(m.has(.PlanAsPage)), opening_ms: if m.habits.opening_ms == OPENING_MS { .None } else { .Some(m.habits.opening_ms) }, update_seen: m.machine.update_seen.clone()
         last_project: m.habits.project.clone(), last_projects: if m.habits.last_projects.len() == 0 { .None } else { .Some(m.habits.last_projects.clone()) }
-        folded: if m.habits.folded.is_empty() { .None } else { .Some(m.habits.folded.clone()) }
+        folded: if m.habits.folded.is_empty() { .None } else { .Some(m.habits.folded.clone()) }, inactive_shown: if m.habits.inactive_shown.is_empty() { .None } else { .Some(m.habits.inactive_shown.clone()) }
         start_agent: if m.habits.start_agent.len() == 0 { .None } else { .Some(m.habits.start_agent.clone()) }
         convert_agent: if m.habits.convert_agent.len() == 0 { .None } else { .Some(m.habits.convert_agent.clone()) }
         pickup_workflow: if m.habits.pickup_workflow.len() == 0 { .None } else { .Some(m.habits.pickup_workflow.clone()) }
@@ -162,6 +164,7 @@ fn Model.recall(mut m: Model, h: corvi_core.Habits) {
     for (flag, on) in [(Flag.HideList, h.list_hidden), (.HideDocs, h.docs_hidden), (.CompareBeside, h.compare_beside), (.PlanAsPage, h.as_page)] { m.flags.insert(flag, on ?? false) }
     m.machine.update_seen = h.update_seen.clone()
     m.habits.folded = h.folded.clone() ?? []
+    m.habits.inactive_shown = h.inactive_shown.clone() ?? []
     m.habits.project = h.last_project.clone()
     m.habits.last_projects = h.last_projects.clone() ?? Map.new()
     m.habits.start_agent = h.start_agent.clone() ?? Map.new()

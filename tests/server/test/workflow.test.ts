@@ -446,6 +446,12 @@ test("an agent waits for the scripts that set the change up, unless it is told t
   expect([dropped.status, dropped.body.agentWaits]).toEqual([200, undefined]);
   await until(() => waits(never), undefined);
   expect(await agents("WF-22")).toEqual([]);
+  // One that waits does not begin once the change is made inactive, which ends the script that it waits for.
+  const resting = await make("WF-24");
+  expect(await waits(resting)).toBe(true);
+  expect((await api.post(`${resting}/deactivate`, {})).status).toBe(200);
+  expect(await waits(resting)).toBeUndefined();
+  expect(await agents("WF-24")).toEqual([]);
   // With none waiting there is nothing to do, and that is no failure.
   expect((await api.post(`${never}/workflow/agent`, { waiting: "drop" })).status).toBe(200);
   expect((await api.post(`${never}/workflow/agent`, { waiting: "maybe" })).status).toBe(400);

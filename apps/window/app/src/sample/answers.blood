@@ -129,7 +129,7 @@ priv fn Sample.read(s: Sample, q: Query) -> Option<str> {
             for (id, flow) in s.flows.entries() { out.insert(id.clone(), corvi_api.FlowPointer { step: flow.current.clone(), label: flow.name_of(flow.current), status: flow.status.clone(), color: if flow.place(flow.current) is .Some(at) { flow.steps[at].color.clone() } else { "" } }) }
             .Some(std.json.encode(out))
         }
-        "questions" => .Some(std.json.encode(s.questions))
+        "questions" => .Some(std.json.encode(corvi_api.QuestionsOverview { changes: s.questions.changes.filter { it => s.standing(it.id) == "active" } }))
         "event-log" => {
             let kinds = q.all("kind")
             let change = q.get("change")
@@ -139,12 +139,13 @@ priv fn Sample.read(s: Sample, q: Query) -> Option<str> {
         }
         "feedback" => {
             let own = s.entries.filter { it => it.metadata.workspace == q.get("workspace") }
+            for one in mut own { if s.place(one.converted_to) is .Some(at) { one.became = .Some(corvi_api.BecameChange { id: one.converted_to.clone(), title: s.made[at].change.title.clone(), state: s.standing(one.converted_to) }) } }
             if !q.part(1).is_empty() {
                 let at = own.find_index({ it => it.id == q.part(1) }) ?? return .None
                 return .Some(std.json.encode(own[at]))
             }
             if q.get("finished") != "0" { return .Some(std.json.encode(corvi_api.FeedbackList { entries: own })) }
-            let open = own.filter { it => it.status == "open" }
+            let open = own.filter { it => corvi_core.status_of(it) == "open" }
             .Some(std.json.encode(corvi_api.FeedbackList { entries: open, left_out: .Some(own.len() - open.len()) }))
         }
         "pages" => .Some(std.json.encode(corvi_api.ExtensionPages { pages: [
@@ -189,6 +190,15 @@ priv fn Sample.read_change(s: Sample, q: Query) -> Option<str> {
     let one = s.made[at].clone()
     let id = one.change.id.clone()
     match q.part(2) {
+        "" => {
+            let from = s.entries.filter { it => it.converted_to == id }
+            for it in s.entries { if from.any({ one => one.id == it.merged_into }) { from.push(it.clone()) } }
+            .Some(std.json.encode(corvi_api.Change { feedback: from.map { it => corvi_api.ChangeFeedback { id: it.id.clone(), description: it.description.clone(), merged_into: it.merged_into.clone() } }, ..one.change.clone() }))
+        }
+        "questions" => {
+            for asking in s.questions.changes { if asking.id == id { return .Some(std.json.encode(corvi_api.ChangeQuestions { questions: asking.questions.clone() })) } }
+            .Some(std.json.encode(corvi_api.ChangeQuestions { questions: [] }))
+        }
         "plan" => {
             let file = s.file(folder_of(id, ""), "PLAN.md") ?? return .None
             .Some(std.json.encode(corvi_api.PlanDoc { text: s.files[file].text.clone(), revision: "1" }))
@@ -335,6 +345,8 @@ priv fn Sample.change(mut s: Sample, method: str, q: Query, body: str) -> Option
                     .Some(std.json.encode(corvi_api.ReviewThreadsSent { window: "Claude Code" }))
                 }
                 "workflow/operations" => s.operate(at, body)
+                "deactivate" => s.rest(at, true)
+                "activate" => s.rest(at, false)
                 "terminal/windows" => s.act(q.part(1), body)
                 "harness-window" => s.start_agent(q.part(1), body)
                 _ => .None
@@ -396,6 +408,22 @@ priv fn Sample.place_files(mut s: Sample, it: corvi_api.FileMove, is_cut: bool) 
 }
 
 /// The list of open changes that the window reads is made of them.
+/// How a change stands, as an entry says that of what it became.
+priv fn Sample.standing(s: Sample, id: str) -> str {
+    let Some(at) = s.place(id) else { return "" }
+    match s.made[at].change.state { "Inactive" => "inactive", "Completed" => "completed", "Cancelled" => "cancelled", _ => "active" }
+}
+
+/// Make a change inactive, which ends its terminals, or go on with it.
+priv fn Sample.rest(mut s: Sample, at: u64, rests: bool) -> Option<str> {
+    s.made[at].change.state = if rests { "Inactive" } else { "" }
+    s.made[at].change.inactive_since = if rests { SAMPLE_NOW.clone() } else { "" }
+    let change = s.made[at].change.clone()
+    if rests { let _ = s.server.windows.remove(change.id) }
+    s.list_changes()
+    .Some(if rests { std.json.encode(corvi_api.ChangeCancelled { change, notes: [], loose: [] }) } else { std.json.encode(corvi_api.ChangeActivated { change, provision: [], refresh: [], restored: [] }) })
+}
+
 priv fn Sample.list_changes(mut s: Sample) {
     let open = s.made.map { it => it.change.clone() }
     open.retain({ it => !corvi_core.has_ended(it) })

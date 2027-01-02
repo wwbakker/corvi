@@ -1,51 +1,13 @@
-/// The questions of agents, in two places. The Questions page has every active change with what its agent asked, one of them
-/// open at a time. Beside the questions is what they came out of: the terminal of the agent that asked, or the change's plan.
-/// A change whose agent cannot ask here is listed too and says why. And a change has its own questions as a view.
+/// What the agents of a change asked you: a view of its page. What the questions came out of is beside it, in its terminals. A change
+/// whose agent cannot ask here says why.
 namespace corvi_desktop
 
-/// The page as you left it.
-struct AskedPage {
-    /// The change whose card is open: none before the list was read, empty when all are closed.
-    card: Option<str> = Option.None
-    is_plan: bool = false
+/// What the view is busy with.
+struct AskedView {
     is_sending: bool = false
-    /// The servers that said what is asked there; empty is this computer's own.
-    read_from: Vec<str> = []
     problem: str = ""
     /// How wide the questions are, once they were drawn: their words are laid in lines of it.
     width: f32 = 0.0
-}
-
-@derive(Eq, Show)
-pub enum AskedDeed {
-    /// Open the card of a change, or close it.
-    Card(str)
-    /// The plan is beside the questions, or the terminal.
-    Plan(bool)
-}
-
-fn Model.asked_deed(mut m: Model, deed: AskedDeed) {
-    m.asked.problem = ""
-    match deed {
-        .Card(id) => m.asked.card = .Some(if m.asked.card == .Some(id.clone()) { "" } else { id.clone() })
-        .Plan(on) => m.asked.is_plan = on
-    }
-}
-
-/// The changes on the page: those that wait for you first, then those with questions, then the rest.
-fn Model.asking_changes(m: Model) -> Vec<corvi_api.AskingChange> {
-    let all = m.shelf.questions.changes.clone()
-    let out: Vec<corvi_api.AskingChange> = []
-    for rank in 0..3 {
-        for one in all {
-            let .Some(at) = m.place_of(one.id) else { continue }
-            if !m.shows_change(at) || m.changes[at].state.is_over() { continue }
-            let (open, asked) = m.asked_of_change(one.id)
-            let own: u64 = if open > 0 { 0 } else if asked > 0 { 1 } else { 2 }
-            if own == rank { out.push(one.clone()) }
-        }
-    }
-    out
 }
 
 /// How many questions of a change are open, and how many it has.
@@ -59,39 +21,11 @@ fn Model.asked_of_change(m: Model, id: str) -> (u64, u64) {
     (open, all)
 }
 
-/// Decide which card is open, once: the only change that waits for you, when there is one. Answering it leaves it
-/// open. A card whose change is gone gives way.
-fn Model.settle_card(mut m: Model) {
-    let listed = m.asking_changes()
-    if listed.is_empty() { return }
-    if m.asked.card is .Some(id) && (id.is_empty() || listed.any({ one => one.id == id })) { return }
-    let only = ""
-    let waiting: u64 = 0
-    for one in listed {
-        if m.asked_of_change(one.id).0 > 0 {
-            waiting += 1
-            only = one.id.clone()
-        }
-    }
-    m.asked.card = .Some(if waiting == 1 { only } else { "" })
-}
-
-/// The change whose card is open on the page, when that is on screen.
-fn Model.card_change(m: Model) -> Option<u64> {
-    if !(m.screen is .Questions) { return .None }
-    let .Some(id) = m.asked.card.clone() else { return .None }
-    let .Some(at) = m.place_of(id) else { return .None }
-    if m.shows_change(at) { .Some(at) } else { .None }
-}
-
-/// The change whose questions are on screen: the one of the open card, or the one whose page shows them.
-fn Model.asked_change(m: Model) -> Option<u64> {
-    if m.screen is .Change { at, view: .Questions } { return if at < m.changes.len() { .Some(at) } else { .None } }
-    m.card_change()
-}
+/// The change whose questions are on screen.
+fn Model.asked_change(m: Model) -> Option<u64> { if m.screen is .Change { at, view: .Questions } && at < m.changes.len() { .Some(at) } else { .None } }
 
 /// Where those questions are.
-fn Model.asked_area(m: Model) -> ui.Id { if m.screen is .Questions { m.card_body_box().child("asked") } else { under("$SHOWN_PLACE/scroll/inside/asked") } }
+fn Model.asked_area(_m: Model) -> ui.Id { under("$SHOWN_PLACE/scroll/inside/asked") }
 
 priv fn Model.question_keyed(m: Model, key: str) -> Option<u64> {
     for i in 0..m.questions.len() { if fold_of(m, i) == key { return .Some(i) } }
@@ -121,38 +55,6 @@ fn Model.fit_asked(mut m: Model, scene: ui.Scene<Msg>) -> bool {
     m.asked.width = rect.w
     true
 }
-
-/// The terminal beside the questions: of the agent that asked the newest open one, else the newest one; otherwise the
-/// one the change has in front.
-fn Model.asker_terminal(m: Model) -> Option<u64> {
-    let .Some(change) = m.card_change() else { return .None }
-    if m.asked.is_plan { return .None }
-    let own = m.terminals_of(.Change(change))
-    let (newest, found): (u64, Option<u64>) = (0, .None)
-    for is_open in [true, false] {
-        for q in m.questions {
-            if q.change != change || (is_open && (q.sent || q.withdrawn)) || q.id < newest { continue }
-            for t in own {
-                if !q.asker.is_empty() && (m.terminals[t].pane == q.asker || m.terminals[t].panes.contains(q.asker)) {
-                    newest = q.id
-                    found = .Some(t)
-                }
-            }
-        }
-        if found is .Some(_) { return found }
-    }
-    for t in own { if m.terminals[t].active { return .Some(t) } }
-    if own.is_empty() { .None } else { .Some(own[0]) }
-}
-
-priv fn Model.card_body_box(m: Model) -> ui.Id {
-    let id = ui.key("window")
-    for part in ["body", "page", "behind", "sheet", "scroll", "content", "card ${m.asked.card ?? ""}", "body"] { id = id.child(part) }
-    id
-}
-
-/// Where the terminal or the plan of the open card is.
-fn Model.card_box(m: Model) -> ui.Id { m.card_body_box().child("beside").child("box") }
 
 /// Send the answers of the change on screen together. An untouched open question confirms what its agent recommended; an
 /// answered one is sent when its answer moved. An empty answer of your own holds all of them back.
@@ -190,6 +92,7 @@ fn Model.answers_sent(mut m: Model, change: str, status: u64, body: str) {
     m.folds.retain({ one => !one.starts_with("question $change ") })
     let Ok(now) = try std.json.decode<corvi_api.ChangeQuestions>(body) else { return }
     for one in mut m.shelf.questions.changes { if one.id == change { one.questions = now.questions.clone() } }
+    for one in mut m.shelf.asked_inactive { if one.id == change { one.questions = now.questions.clone() } }
     m.questions.retain({ q => q.change_id != change })
     m.unshelve()
 }
@@ -233,67 +136,12 @@ priv fn stale_line(one: corvi_api.AskingChange) -> str {
 
 // --- How it is drawn
 
-fn questions_screen(m: Model, p: Palette, mut v: ui.View<Msg>) {
-    titled(m, mut v, p, "Questions", { mut _v => {} }) { mut v =>
-        prose(mut v, "help", "What the agents of your changes asked. Each is already working on its recommendation: confirm it, or answer otherwise and the agent redoes what your answer changes.", 13.0, p.muted)
-        let changes = m.asking_changes()
-        if changes.is_empty() { say(mut v, "none", if m.asked.read_from.is_empty() { "Reading…" } else { "No active changes." }, 13.0, ui.FACE_REGULAR, p.muted) }
-        for one in changes { asking_card(m, p, one, mut v) }
-    }
-}
-
-priv fn asking_card(m: Model, p: Palette, one: corvi_api.AskingChange, mut v: ui.View<Msg>) {
-    let at = m.place_of(one.id) ?? 0
-    let is_open = m.card_change() == .Some(at)
-    let (open, all) = m.asked_of_change(one.id)
-    let st = v.style(ui.Style { border: .Some(if open > 0 { tint(p.warn, 0.7) } else { p.line }), pad: ui.Insets.xy(14.0, 10.0), ..card_style(p) })
-    v.col("card ${one.id}", ui.Box { gap: 12.0, style: st }) { mut v =>
-        v.row("head", ui.Box { gap: 10.0, align: .Center }) { mut v =>
-            let face = v.style(ui.Style { hover_bg: .Some(p.hover), radius: 6.0, pad: ui.Insets.xy(6.0, 0.0) })
-            v.row("fold", ui.Box { h: .Fixed(30.0), gap: 9.0, align: .Center, style: face }) { mut v =>
-                v.on_click(.Asked(.Card(one.id.clone())))
-                v.describe(if is_open { ui.EXPANDED } else { 0 }, one.title)
-                glyph(mut v, "chevron", if is_open { .ChevronDown } else { .ChevronRight }, 11.0, p.muted)
-                clipped(mut v, "title", one.title, 14.0, ui.FACE_SEMIBOLD, p.text)
-                pill(mut v, "count", "$open open · $all total", if open > 0 { p.warn } else { p.muted })
-            }
-            if m.project_of(at) is .Some(project) { say(mut v, "project", shortened(m.project_name(project), 28), 12.5, ui.FACE_REGULAR, p.muted) }
-            button(mut v, p, "open", "Open change", .Quiet, .Go(.Change { at, view: .Plan }))
-        }
-        if !is_open { return }
-        // Beside each other only where both have room.
-        let is_wide = m.habits.window.w <= 0.0 || m.habits.window.w >= 1100.0
-        if is_wide { v.row("body", ui.Box { gap: 16.0, align: .Start }) { mut v => card_body(m, p, one, at, all, mut v) } }
-        else { v.col("body", ui.Box { gap: 16.0 }) { mut v => card_body(m, p, one, at, all, mut v) } }
-    }
-}
-
-priv fn card_body(m: Model, p: Palette, one: corvi_api.AskingChange, at: u64, all: u64, mut v: ui.View<Msg>) {
-    asked_side(m, p, one, at, all, mut v)
-    v.col("beside", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
-        v.row("tabs", ui.Box { h: .Fixed(30.0), gap: 8.0, align: .Center }) { mut v =>
-            segments(mut v, p, "side", ["Terminal", "Plan"], if m.asked.is_plan { 1 } else { 0 }) { i => Msg.Asked(.Plan(i == 1)) }
-            push(mut v)
-            if m.asked.is_plan { read_switch(mut v, p, m.has(.PlanAsPage)) }
-        }
-        let tall = m.habits.window.h * 0.6
-        v.col("box", ui.Box { w: .Fill, h: .Fixed(if tall < 320.0 { 320.0 } else { tall.round() }) }) { mut v =>
-            let name = plan_name(one.id)
-            if m.asked.is_plan {
-                if m.has(.PlanAsPage) { markdown_page(m, mut v, p, name, "") } else { v.col("text", ui.Box { w: .Fill, h: .Fill }) { mut v => paper_view(m, p, name, "", mut v) } }
-            } else if m.asker_terminal() is .Some(_) { terminal_pane(m, p, false, mut v) }
-            else { say(mut v, "none", "This change has no terminal open.", 12.5, ui.FACE_REGULAR, p.muted) }
-        }
-    }
-}
-
-/// The questions of a change as a view of its page. What they came out of is beside it: its terminals.
 fn change_questions(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
     let st = v.style(well_style(p))
     v.col("shown", ui.Box { w: .Fill, h: .Fill, style: st }) { mut v =>
         v.scroll("scroll", ui.Box { w: .Fill, h: .Fill }) { mut v =>
             v.col("inside", ui.Box { pad: ui.Insets.all(14.0) }) { mut v =>
-                for one in m.shelf.questions.changes { if one.id == m.changes[at].id { return asked_side(m, p, one, at, m.asked_of_change(one.id).1, mut v) } }
+                for one in m.asking_changes() { if one.id == m.changes[at].id { return asked_side(m, p, one, at, m.asked_of_change(one.id).1, mut v) } }
                 say(mut v, "none", "Reading…", 12.5, ui.FACE_REGULAR, p.muted)
             }
         }

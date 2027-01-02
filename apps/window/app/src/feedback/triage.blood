@@ -30,6 +30,8 @@ pub enum TriageDeed {
     Tag(str)
     /// The feedback page with only the entries of this project, by its `project_key`.
     OfProject(str)
+    /// This entry, from another page.
+    Show { entry: str, workspace: str }
     /// Choose what the entry waits for, and add or take out one of those.
     AskWaits
     Wait(str)

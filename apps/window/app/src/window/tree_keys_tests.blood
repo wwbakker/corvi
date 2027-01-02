@@ -26,7 +26,7 @@ priv fn Desk.in_tree() -> Desk {
 }
 
 priv fn Model.told_branch(m: Model, b: Branch) -> str {
-    match b { .Workspace(i) => "W$i", .Project(i) => m.projects[i].id.clone(), .Loose(i) => "none$i", .Change(i) => m.changes[i].id.clone(), .Closed(i) => "closed$i", .Draft => "draft" }
+    match b { .Workspace(i) => "W$i", .Project(i) => m.projects[i].id.clone(), .Loose(i) => "none$i", .Change(i) => m.changes[i].id.clone(), .Closed(i) => "closed$i", .Draft => "draft", .Inactive(i) => "${m.projects[i].id} inactive", .LooseInactive(i) => "none$i inactive", .Resting(i) => "~${m.changes[i].id}" }
 }
 
 /// The names of what is selected, of what the numbers pick, and of what the number after that picks.
@@ -66,6 +66,29 @@ test "the numbers go down the tree, and what is the only one is selected by itse
     // A number that is on nothing does nothing.
     d.keys("9")
     std.test.assert_eq("no such number", d.keys_told(), "W0: 1 a 2 b 3 closed0 then 1 two 1 one 2 three")
+}
+
+test "the inactive changes of a project are opened and picked with the keys too" {
+    let d = Desk.in_tree()
+    d.stroke(.Escape)
+    d.m.changes[0].state = .Inactive
+    d.show()
+    d.lead_with("q")
+    d.keys("12")
+    std.test.assert_eq("the project", d.keys_told(), "three: 1 three 2 b inactive")
+    d.keys("2")
+    std.test.assert_eq("the row over them", d.keys_told(), "b inactive")
+    assert d.m.open_project() == .Some(1) && d.m.leader.is_on
+    d.stroke(.Right)
+    std.test.assert_eq("unfolded", d.keys_told(), "b inactive: 1 ~one")
+    d.stroke(.Right)
+    std.test.assert_eq("an inactive change", d.keys_told(), "~one: 1 ~one")
+    assert d.m.open_change() == .Some(0) && d.m.leader.is_on
+    d.stroke(.Left)
+    d.stroke(.Left)
+    std.test.assert_eq("folded again", d.keys_told(), "b inactive")
+    d.stroke(.Up)
+    std.test.assert_eq("beside it", d.keys_told(), "three: 1 three 2 b inactive")
 }
 
 test "with one workspace, one project and one change the key of the tree is enough" {

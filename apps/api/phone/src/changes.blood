@@ -134,17 +134,29 @@ pub struct Workspaces {
     platform: str = ""
 }
 
+/// Feedback that a change came from.
+@derive(std.Json, Eq, Show)
+pub struct ChangeFeedback {
+    id: str
+    description: str
+    /// The entry it was merged into, when it came along with that one.
+    @std.Json(rename: "mergedInto", omit_empty) merged_into: str = ""
+}
+
 @derive(std.Json, Eq, Show)
 pub struct Change {
     id: str
     @std.Json(omit_empty) title: str = ""
-    /// "Completed" or "Cancelled"; anything else is open.
+    /// "Inactive", "Completed" or "Cancelled"; anything else is open.
     @std.Json(omit_empty) state: str = ""
     branch: str = ""
     @std.Json(omit_empty) workspace: str = ""
     @std.Json(omit_empty) project: str = ""
     @std.Json(rename: "createdAt") created_at: str
     @std.Json(rename: "completedAt", omit_empty) completed_at: str = ""
+    @std.Json(rename: "inactiveSince", omit_empty) inactive_since: str = ""
+    /// The feedback that it came from, when one change is asked for. A list of changes does not say it.
+    @std.Json(omit_empty) feedback: Vec<ChangeFeedback> = []
     /// The harness profiles of its new terminals, when it does not follow the default.
     @std.Json(rename: "userHarnessProfile", omit_empty) shell_profile: str = ""
     @std.Json(rename: "subagentHarnessProfile", omit_empty) subagent_profile: str = ""

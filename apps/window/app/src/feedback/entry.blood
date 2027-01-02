@@ -5,7 +5,7 @@ namespace corvi_desktop
 
 /// Whether an entry passes the search, the state and the selects above the list.
 pub fn Model.shows_entry(m: Model, e: corvi_api.FeedbackEntry) -> bool {
-    if m.entry_state is .Some(state) && e.status != state.name() { return false }
+    if m.entry_state is .Some(state) && corvi_core.status_of(e) != state.name() { return false }
     if m.has(.PickupOnly) && e.pickup is .None { return false }
     let kind = m.picked(.FeedbackKind)
     if kind != 0 && e.kind != FEEDBACK_KINDS[kind] { return false }
@@ -32,6 +32,13 @@ fn Model.entry_tags(m: Model) -> Vec<str> {
 fn Model.open_entry(m: Model) -> Option<corvi_api.FeedbackEntry> {
     for e in m.shelf.entries { if !m.entry.is_empty() && e.id == m.entry { return .Some(e.clone()) } }
     .None
+}
+
+/// Show an entry on the page of feedback, from another page.
+fn Model.show_entry(mut m: Model, id: str, workspace: str) {
+    m.go(.Feedback)
+    m.entry_in = workspace.clone()
+    m.look_at_entry(id)
 }
 
 /// The open project that it is for, when it is there.
@@ -126,7 +133,7 @@ fn Model.unread_finished(m: Model) -> str {
 /// How many entries there are, and how many of them are finished, read or not.
 fn Model.entry_counts(m: Model) -> (u64, u64) {
     let (open, finished): (u64, u64) = (0, 0)
-    for one in m.shelf.entries { if one.status == "open" { open += 1 } else if !m.shelf.left_out.contains(one.metadata.workspace) { finished += 1 } }
+    for one in m.shelf.entries { if corvi_core.status_of(one) == "open" { open += 1 } else if !m.shelf.left_out.contains(one.metadata.workspace) { finished += 1 } }
     for id in m.workspace_ids { finished += m.shelf.left_out.get(id) ?? 0 }
     (open + finished, finished)
 }
@@ -291,6 +298,7 @@ fn Model.triage_deed(mut m: Model, move deed: TriageDeed) {
             m.go(.Feedback)
             m.look_at_entry("")
         }
+        .Show { entry, workspace } => m.show_entry(entry, workspace)
         .AskWaits => {
             m.settle()
             m.triage.problem = ""
@@ -342,15 +350,26 @@ fn Model.delete_entry(mut m: Model) {
     m.look_at_entry("")
 }
 
+/// Make a change of the open entry, or go on with the one it became when that is inactive.
 fn Model.convert_entry(mut m: Model) {
     if m.triage.is_busy { return }
+    if m.open_entry() is .Some(one) && corvi_core.inactive_change(one) is .Some(change) {
+        m.triage.is_busy = true
+        m.triage.problem = ""
+        return m.activate_change(change, m.has(.ConvertAgent), one.id)
+    }
     m.ask_of_entry("POST", "/convert", std.json.encode(corvi_api.FeedbackConversion { starts_agent: m.has(.ConvertAgent) }), .Converted)
 }
 
-/// An agent takes up the change that this entry became, so the list is back for the next one. The entry stays when closing it
-/// would lose something: edits, a comment that is not posted, or what a dialog asks. The agent may wait for the change's setup.
+/// Whether closing the open entry loses nothing: no edits, no comment that is not posted, and nothing that a dialog asks.
+fn Model.can_leave_entry(m: Model) -> bool { m.dialog() is .None && m.unsaved_parts().is_empty() && !m.has_comment_begun() }
+
+/// An agent takes up the change that this entry became, so the list is back for the next one.
+fn Model.close_handed_over(mut m: Model, id: str) { if m.entry == id && m.can_leave_entry() { m.turn_to_entry("") } }
+
+/// The same for a change that was made of it. The agent may wait for the change's setup.
 priv fn Model.hand_over(mut m: Model, id: str, change: str) {
-    if m.entry == id && m.dialog() is .None && m.unsaved_parts().is_empty() && !m.has_comment_begun() { m.turn_to_entry("") }
+    m.close_handed_over(id)
     m.notice = "The change ${corvi_core.plain(change)} is made. Its agent starts once the change is set up."
 }
 
@@ -536,6 +555,7 @@ fn Model.name_entry(m: Model, mut one: corvi_api.FeedbackEntry) {
     one.id = m.known_as(one.id)
     one.converted_to = m.known_as(one.converted_to)
     one.merged_into = m.known_as(one.merged_into)
+    if one.became is .Some(it) { one.became = .Some(corvi_api.BecameChange { id: m.known_as(it.id), ..it.clone() }) }
     for id in mut one.waits_for { id = m.known_as(id) }
     for wait in mut one.waits {
         wait.id = m.known_as(wait.id)
@@ -560,7 +580,7 @@ fn Model.entries_read(mut m: Model, workspace: str, is_whole: bool, body: str) {
     if has_all && !m.shelf.all_read.contains(workspace) { m.shelf.all_read.push(workspace.clone()) }
     let now = m.entry.clone()
     // The one on the page is read by itself, which says what became of it.
-    m.shelf.entries.retain({ one => one.metadata.workspace != workspace || (one.id == now || !has_all && one.status != "open") && !it.entries.any({ other => other.id == one.id }) })
+    m.shelf.entries.retain({ one => one.metadata.workspace != workspace || (one.id == now || !has_all && corvi_core.status_of(one) != "open") && !it.entries.any({ other => other.id == one.id }) })
     for one in it.entries { m.shelf.entries.push(one.clone()) }
     m.sort_entries()
     m.follow_entry()

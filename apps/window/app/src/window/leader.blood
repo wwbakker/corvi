@@ -213,12 +213,6 @@ fn Model.parts(m: Model) -> Vec<KeyCap> {
             slots = [part(["${PAGE_PLACE}/title-bar"])]
             if m.open_entry() is .Some(_) { m.entry_parts(mut slots) } else { for one in [part(["${BODY_PLACE}/filters", "${BODY_PLACE}/menus", "${BODY_PLACE}/more-menus"]), part([BODY_PLACE])] { slots.push(one.clone()) } }
         }
-        .Questions => {
-            let heads: Vec<str> = []
-            for one in m.asking_changes() { heads.push("${BODY_PLACE}/card ${one.id}/head") }
-            let open = "${BODY_PLACE}/card ${m.asked.card ?? ""}/body"
-            slots = [part(heads.view_of()), part(["$open/asked"]), part(["$open/beside"])]
-        }
         .Events => slots = [part(["${BODY_PLACE}/filters"]), part(["${BODY_PLACE}/list"]), part([BODY_PLACE])]
         .Settings { .. } => {
             slots = [part(["${PAGE_PLACE}/title-bar"]), part(["${SHEET_PLACE}/content/pages"]), part(["${SHEET_PLACE}/content/settings/inside/scopes"])]
@@ -264,7 +258,6 @@ priv fn Model.column_caps(m: Model) -> Vec<KeyCap> {
     if m.has_page("azure-devops") { caps.push(cap("R", under("$PAGES/azure-devops"), .Rail, .Press(.Go(.AzureDevops)))) }
     if m.has_page("leftovers") { caps.push(cap("T", under("$PAGES/leftovers"), .Rail, .Press(.Go(.Leftovers)))) }
     caps.push(cap("Y", under("$PAGES/feedback"), .Rail, .Press(.Go(.Feedback))))
-    caps.push(cap("U", under("$PAGES/questions"), .Rail, .Press(.Go(.Questions))))
     caps.push(cap("I", under("$PAGES/events"), .Rail, .Press(.Go(.Events))))
     m.foot_caps(mut caps)
     caps
@@ -307,7 +300,7 @@ priv fn tab_of(terminal: u64) -> ui.Id { under("${PAGE_PLACE}/head/terminals").i
 /// What is around every view of a change, a project and a workspace: what is over it, the terminals, and how large the view is.
 /// What is in the view comes after that, so these have the same keys in all of them.
 priv fn Model.work_parts(m: Model, mut slots: Vec<Option<KeyCap>>) {
-    slots.push(part(["${PAGE_PLACE}/head/header"]))
+    slots.push(part(["${PAGE_PLACE}/head/header", "${PAGE_PLACE}/head/from"]))
     slots.push(part_at(.Over, ["${PAGE_PLACE}/head/terminals/new"]))
     let tabs: Vec<CapItem> = []
     for at in m.strip() { tabs.push(pressing(tab_of(at), .Terminal(at))) }

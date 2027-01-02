@@ -276,13 +276,14 @@ test "the questions of every server are known" {
     m.hearing = "acme"
     m.granted(.Questions, 200, asks("open"))
     m.unshelve()
-    assert m.waiting().questions == 2 && m.open_questions() == 2
+    assert m.waiting().questions == 2
     // News of one leaves what the other said.
     m.granted(.Questions, 200, asks("answered"))
     m.unshelve()
     assert m.waiting().questions == 1
     m.update(.Machine(.ShowWaiting))
-    assert m.screen is .Questions && m.open_questions() == 1 && m.asked.card == .Some("a")
+    let left = m.questions.filter { one => one.is_open() }
+    assert left.len() == 1 && m.asked_change() == .Some(left[0].change)
 }
 
 test "a new idea is made where its workspace lives" {

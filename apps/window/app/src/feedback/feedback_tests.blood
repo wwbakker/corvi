@@ -359,6 +359,62 @@ test "an entry that became a change stays open over what closing it would lose" 
     assert asking.entry == "e1" && asking.dialog() == .Some(.NewFeedback)
 }
 
+const RESTS: str = ",\"description\":\"Slow\",\"convertedTo\":\"b\",\"became\":{\"id\":\"b\",\"title\":\"B\",\"state\":\"inactive\"}$PLAIN_ORIGIN"
+
+/// An entry of before, which is done.
+priv fn done_json(more: str) -> str { entry_json("e1", more).replace("\"status\":\"open\"", "\"status\":\"done\"") }
+
+test "the feedback of an inactive change is open again until that is activated" {
+    let m = at_feedback(done_json(RESTS))
+    assert m.entry_state == .Some(.Open) && m.shows_entry(m.shelf.entries[0]) && m.entry_counts() == (1, 0)
+    std.test.assert_eq("its label", became_told(m.shelf.entries[0]), "inactive → b")
+    m.update(.OpenEntry("e1"))
+    m.update(.ConvertEntry)
+    std.test.assert_eq("activates", m.sent(), "POST /changes/b/activate {\"startAgent\":false}\n")
+    assert m.triage.is_busy
+    let change = "\"change\":{\"id\":\"b\",\"branch\":\"b\",\"createdAt\":\"x\",\"state\":\"\"}"
+    m.granted(.Activated { change: "b", entry: "e1" }, 200, "{$change,\"provision\":[],\"refresh\":[],\"restored\":[]}")
+    assert m.open_change() == m.place_of("b") && !m.triage.is_busy
+    // The list of open ones comes without it, and what was known of it before does not keep it there.
+    m.granted(.Entries { workspace: "default" }, 200, "{\"entries\":[],\"leftOut\":1}")
+    m.entry = ""
+    m.granted(.Entries { workspace: "default" }, 200, "{\"entries\":[],\"leftOut\":1}")
+    assert !m.shelf.entries.any({ one => m.shows_entry(one) }) && m.entry_counts() == (1, 1)
+}
+
+test "an inactive change is activated from its entry with an agent, and what went wrong is said there" {
+    let change = "\"change\":{\"id\":\"b\",\"branch\":\"b\",\"createdAt\":\"x\",\"state\":\"\"},\"provision\":[],\"refresh\":[],\"restored\":[]"
+    for (status, body) in [(200u64, "{$change,\"agentStarted\":true}"), (200, "{$change,\"agentStarted\":false,\"agentProblem\":\"no harness\"}"), (409, "{\"error\":\"its project is closed\"}")] {
+        let m = at_feedback(done_json(RESTS))
+        m.update(.OpenEntry("e1"))
+        m.update(.Flip(.ConvertAgent))
+        m.update(.ConvertEntry)
+        std.test.assert_eq("sent", m.sent(), "POST /changes/b/activate {\"startAgent\":true}\n")
+        m.granted(.Activated { change: "b", entry: "e1" }, status, body)
+        // With an agent the list is back; otherwise you stay to read why.
+        assert m.screen is .Feedback && m.entry.is_empty() == body.contains("Started\":true")
+        std.test.assert_eq("told", m.notice, if m.entry.is_empty() { "The change b is active again. Its agent starts once the change is set up." } else if status == 200 { "The change b is active again, but its agent did not start: no harness" } else { "" })
+        if status == 409 { std.test.assert_eq("refused", m.triage.problem, "its project is closed") }
+    }
+}
+
+test "the page of an entry goes by what became of its change" {
+    let d = Desk.opened([.Go(.Feedback)])
+    assert d.texts().contains("inactive → PROJ-122") && !d.texts().contains("active → PROJ-131")
+    d.m.update(.FeedbackState(.Some(.Done)))
+    d.show()
+    assert d.texts().contains("active → PROJ-131") && !d.texts().contains("inactive → PROJ-122")
+    let head = "body/page/behind/sheet/scroll/content/head"
+    for (id, can_activate) in [("remember-view", false), ("keys-help", true)] {
+        d.m.update(.OpenEntry(id.clone()))
+        d.show()
+        assert d.is_there("$head/open") && d.is_there("$head/convert") == can_activate && d.is_there("$head/agent") == can_activate
+    }
+    assert d.texts().contains("Activate change")
+    assert d.click("$head/convert")
+    assert d.m.open_change() == d.m.place_of("PROJ-122") && d.m.changes[d.m.open_change() ?? 0].state is .Open
+}
+
 test "a mark for pickup that you took off does not keep an entry that became a change" {
     let entry = entry_json("e1", ",\"description\":\"Slow\",\"pickup\":{\"workflow\":\"x\"}$PLAIN_ORIGIN")
     let m = at_feedback(entry)
@@ -378,10 +434,10 @@ test "an agent that starts while you look elsewhere leaves you there" {
     assert m.entry == "e2" && !m.notice.is_empty()
 
     let (away, _) = at_converting()
-    away.update(.Go(.Questions))
+    away.update(.Go(.Events))
     away.granted(.Converted, 201, started)
     away.adopt(lists())
-    assert away.screen is .Questions && away.entry.is_empty()
+    assert away.screen is .Events && away.entry.is_empty()
 }
 
 test "the pictures of the open entry all stay, and older ones go" {
@@ -394,7 +450,7 @@ test "the pictures of the open entry all stay, and older ones go" {
     assert m.picture_too_many() == .Some(0)
     let _ = m.cabinet.pictures.remove(0)?
     assert m.picture_too_many() is .None
-    m.update(.Go(.Questions))
+    m.update(.Go(.Events))
     m.entry = ""
     assert m.picture_too_many() == .Some(0)
 }
@@ -905,7 +961,7 @@ test "an older server says all entries at once, and nothing is missing then" {
 test "a search of the open entries says how many it left out, and searches those with a click" {
     let d = Desk.opened([.Go(.Feedback), .Type { field: .FeedbackSearch, text: "sound" }])
     let all = "body/page/behind/sheet/scroll/content"
-    assert d.texts().contains("2 finished entries were not searched.")
+    assert d.texts().contains("3 finished entries were not searched.")
     assert d.click("$all/rest/all")
     assert d.m.entry_state is .None && d.m.shown_ids() == "done-sound " && !d.is_there_at(place_of("$all/rest"))
 }

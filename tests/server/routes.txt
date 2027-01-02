@@ -13,6 +13,7 @@ GET /api/changes
 POST /api/changes
 GET /api/changes/:id
 PATCH /api/changes/:id
+POST /api/changes/:id/activate
 POST /api/changes/:id/cancel
 GET /api/changes/:id/cards
 GET /api/changes/:id/cards/:card
@@ -24,6 +25,7 @@ POST /api/changes/:id/complete
 GET /api/changes/:id/completion
 GET /api/changes/:id/completion/progress
 GET /api/changes/:id/config/index
+POST /api/changes/:id/deactivate
 GET /api/changes/:id/description
 GET /api/changes/:id/harness-profiles
 GET /api/changes/:id/harness-sessions

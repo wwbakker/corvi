@@ -6,9 +6,15 @@ pub const FORMAT: u64 = 3
 
 /// Whether its work goes on. How far that is, its workflow says.
 @derive(Copy, Eq, Show)
-pub enum State { Open, Completed, Cancelled }
+pub enum State {
+    Open
+    /// Put off: nothing runs in it and it has no checkouts, until it is activated.
+    Inactive
+    Completed
+    Cancelled
+}
 
-pub fn State.name(state: State) -> str { match state { .Open => "Open", .Completed => "Completed", .Cancelled => "Cancelled" } }
+pub fn State.name(state: State) -> str { match state { .Open => "Open", .Inactive => "Inactive", .Completed => "Completed", .Cancelled => "Cancelled" } }
 
 /// As a record says it, which says nothing of a change that is open.
 fn State.word(state: State) -> str { if state == .Open { "" } else { state.name() } }
@@ -16,6 +22,7 @@ fn State.word(state: State) -> str { if state == .Open { "" } else { state.name(
 fn read_state(word: str) -> State fails { corvi_base.Refusal } {
     match word {
         "" => .Open
+        "Inactive" => .Inactive
         "Completed" => .Completed
         "Cancelled" => .Cancelled
         other => fail corvi_base.wrong("no state \"$other\"")
@@ -92,7 +99,15 @@ pub struct Change {
     folder: str = ""
 }
 
-pub fn Change.is_finished(change: Change) -> bool { !change.completed_at.is_empty() || change.state != .Open }
+/// Whether it is a record: completed or cancelled, in the archive, and read-only. An inactive change is not. Whether something may
+/// run in a change is for `is_active` to say.
+pub fn Change.is_finished(change: Change) -> bool { !change.completed_at.is_empty() || change.state == .Completed || change.state == .Cancelled }
+
+/// Whether it is worked on: it has its checkouts, and agents, scripts and its workflow can run.
+pub fn Change.is_active(change: Change) -> bool { change.state == .Open && !change.is_finished() }
+
+/// The word that people see for where it stands.
+pub fn Change.standing(change: Change) -> str { if change.state == .Open { "active" } else { std.text.ascii_lower_str(change.state.name()) } }
 
 /// What people see of it.
 pub fn Change.name(change: Change) -> str { if change.title.is_empty() { change.id.clone() } else { change.title.clone() } }
@@ -136,7 +151,7 @@ pub fn Change.view(change: Change) -> corvi_api.Change {
     corvi_api.Change {
         id: change.id.clone(), branch: change.branch.clone(), created_at: change.created_at.clone(), state: change.state.word()
         title: change.title.clone(), title_edited: if change.is_title_edited { .Some(true) } else { .None }, workspace: change.workspace.clone(), project: change.project.clone()
-        started_at: change.started_at.clone(), completed_at: change.completed_at.clone()
+        started_at: change.started_at.clone(), completed_at: change.completed_at.clone(), inactive_since: corvi_base.text_field(change.record, "inactiveSince") ?? ""
         shell_profile: corvi_base.text_field(change.record, "userHarnessProfile") ?? "", subagent_profile: corvi_base.text_field(change.record, "subagentHarnessProfile") ?? ""
         checkouts: change.checkouts.map { it => it.view() }, extensions: .Some(change.links()), revision: .Some(change.revision), format_version: .Some(change.format)
     }

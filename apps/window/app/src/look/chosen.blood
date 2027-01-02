@@ -5,7 +5,7 @@ fn Model.hues(m: Model) -> Hues { hues_of(m.open_change()) }
 
 pub fn Model.palette(m: Model) -> Palette { Palette { mono: m.mono, ..m.look.palette(m.hues()) } }
 
-pub fn State.color(s: State, p: Palette) -> ui.Color { match s { .Open => p.info, .Completed => p.ok, .Cancelled => p.faint } }
+pub fn State.color(s: State, p: Palette) -> ui.Color { match s { .Open => p.info, .Completed => p.ok, .Inactive | .Cancelled => p.faint } }
 
 pub fn Health.color(h: Health, p: Palette) -> ui.Color {
     match h { .None => p.faint, .Good => p.ok, .Busy => p.warn, .Bad => p.error }

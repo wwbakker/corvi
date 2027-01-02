@@ -109,7 +109,7 @@ test "every page of the column opens with a click" {
     let d = Desk.opened([])
     for (key, screen) in [
         ("azure-devops", Screen.AzureDevops), ("leftovers", .Leftovers)
-        ("feedback", .Feedback), ("questions", .Questions), ("events", .Events)
+        ("feedback", .Feedback), ("events", .Events)
     ] {
         assert d.click("$PAGES/$key")
         assert d.m.screen == screen

@@ -150,7 +150,7 @@ fn transcripts_view(m: Model, p: Palette, mut v: ui.View<Msg>) {
         return
     }
     if list.len() == 0 {
-        prose(mut v, "none", "No agent sessions were kept for this change. They are copied when a change is completed or cancelled, from the agents' own session stores.", 13.0, p.muted)
+        prose(mut v, "none", "No agent sessions were kept for this change. They are copied when a change is completed, cancelled or made inactive, from the agents' own session stores.", 13.0, p.muted)
         return
     }
     v.row("both", ui.Box { w: .Fill, h: .Fill, gap: 12.0 }) { mut v =>

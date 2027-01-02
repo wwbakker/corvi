@@ -129,7 +129,7 @@ fn run_found(stage: Stage, found: Found, asked: str) -> corvi_api.RunResult need
 
 /// Runs a script, or sends a prompt, as its file is now. `window` is the one that somebody is at, `""` for the active one.
 pub fn run(stage: Stage, kind: corvi_configuration.Kind, name: str, window: str) -> corvi_api.RunResult needs { Agents, Terms } fails { corvi_base.Refusal } {
-    if stage.of.change is .Some(change) { if !change.completed_at.is_empty() { fail corvi_base.wrong("this change is completed: its terminal is gone") } }
+    if stage.of.change is .Some(change) { corvi_changes.must_have_terminals(change)? }
     let Reading { all, gap, .. } = look_for(stage.of.folders(), kind)
     let noun = if kind == .Script { "script" } else { "prompt" }
     if !gap.is_empty() && corvi_configuration.match_in(files_of(all), name, .None, { _ => true }) is .None { fail corvi_base.broken("the $noun $name was not found, and not everything was read: $gap") }

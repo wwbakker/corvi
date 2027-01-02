@@ -163,7 +163,7 @@ fn Model.changes_in(m: Model, project: u64) -> Vec<u64> {
 /// How many of a project's changes are open, in words.
 fn Model.open_in(m: Model, project: u64) -> u64 {
     let n: u64 = 0
-    for i in m.changes_in(project) { if !m.changes[i].state.is_over() { n += 1 } }
+    for i in m.changes_in(project) { if m.changes[i].state.is_active() { n += 1 } }
     n
 }
 

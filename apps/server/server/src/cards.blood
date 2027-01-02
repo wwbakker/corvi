@@ -38,7 +38,7 @@ fn answer_card(id: u32, change: corvi_changes.Change, found: corvi_web.Found, as
     let path = ""
     if id == CARD_ITEMS { path = asked(ask, "path")? }
     if id == CARD_ACTION {
-        if change.is_finished() { fail corvi_base.conflict("${change.id} is finished") }
+        corvi_changes.must_be_active(change)?
         path = corvi_base.read_body<corvi_api.CardAct>(ask)?.arg
         act(card[0], change, found.place("action") ?? "", path)?
         change = corvi_changes.must_find(change.id)?
@@ -46,14 +46,14 @@ fn answer_card(id: u32, change: corvi_changes.Change, found: corvi_web.Found, as
     if card[0].per_repo && path.is_empty() { return whole(corvi_api.Card { integration: name, title: card[0].title.clone(), state: "error", summary: "${card[0].title} reports per repository" }) }
     if !card[0].per_repo {
         let card = if name == "jira" { corvi_trackers.jira.ticket_card(change) } else { corvi_trackers.github.issue_card(change) }
-        if change.is_finished() { card.items = corvi_api.read_only(card.items) }
+        if !change.is_active() { card.items = corvi_api.read_only(card.items) }
         return whole(card)
     }
     let items: Vec<corvi_api.CardItem> = match move (try items_of(name, change, path)) {
         .Ok(items) => items
         .Err(refusal) => [corvi_api.CardItem { label: corvi_changes.last_part(path), detail: refusal.message(), state: "error" }]
     }
-    corvi_base.answer_json(200, corvi_api.CardItems { items: if change.is_finished() { corvi_api.read_only(items) } else { items } })
+    corvi_base.answer_json(200, corvi_api.CardItems { items: if !change.is_active() { corvi_api.read_only(items) } else { items } })
 }
 
 fn whole(card: corvi_api.Card) -> corvi_web.Answer { corvi_base.answer_json(200, card) }

@@ -74,14 +74,15 @@ fn questions_mode(change: corvi_changes.Change) -> str needs { std.sys.Fs } {
     if manners_of(change).asks_through_corvi { corvi_questions.HERE } else { corvi_questions.THERE }
 }
 
-/// The changes at work of a workspace, or of all with `*`, and what is asked in each.
+/// The changes at work of a workspace, or of all with `*`, and what is asked in each. What is asked in an inactive one can wait
+/// until it is activated.
 fn all_questions(asked: str) -> corvi_api.QuestionsOverview needs { corvi_changes.Changes, corvi_settings.Settings, corvi_terminals.Terminals, std.sys.Fs } {
     let config = corvi_settings.Settings.now()
     let sessions = corvi_terminals.Terminals.sessions() ?? []
     let all: Vec<corvi_api.AskingChange> = []
     let open: u64 = 0
     for change in shown_changes() {
-        if change.is_finished() || asked != "*" && config.workspace(change.workspace).id != config.workspace(asked).id { continue }
+        if !change.is_active() || asked != "*" && config.workspace(change.workspace).id != config.workspace(asked).id { continue }
         // One file that does not read should not hide the questions of the others.
         let questions = if (try corvi_questions.standing(change)) is .Ok(it) { it.questions } else { [] }
         for one in questions { if one.state == "open" { open += 1 } }

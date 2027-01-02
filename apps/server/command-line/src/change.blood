@@ -4,7 +4,7 @@ namespace corvi_command
 const OPEN: str = "Open"
 
 /// Every state that a change can be in.
-const STATES: [str; 3] = ["Open", "Completed", "Cancelled"]
+const STATES: [str; 4] = ["Open", "Inactive", "Completed", "Cancelled"]
 
 /// The state of a change, as people read it: its record says none while it is open.
 fn state_of(change: std.json.Value) -> str {
@@ -15,10 +15,10 @@ fn state_of(change: std.json.Value) -> str {
 fn change_operations() -> Vec<Operation> {
     [
         Operation {
-            name: "change.list", words: "change list", tool: "change", is_of_change: false, summary: "the changes that are not completed or cancelled, newest first"
+            name: "change.list", words: "change list", tool: "change", is_of_change: false, summary: "the changes that are worked on, newest first"
             takes: [
-                flag("all", "true to list the completed and cancelled ones too")
-                text("state", "only the changes in this state, also a finished one: Open, Completed, Cancelled").one_of(["Open", "Completed", "Cancelled"])
+                flag("all", "true to list the inactive, completed and cancelled ones too")
+                text("state", "only the changes in this state: Open, Inactive, Completed, Cancelled").one_of(["Open", "Inactive", "Completed", "Cancelled"])
                 text("project", "only the changes of this project, by its id").filled()
                 text("workspace", "only the changes of this workspace, by its id (default for a project: this pane's own, else the default workspace)").filled()
                 limit_field("changes")
@@ -52,6 +52,18 @@ fn change_operations() -> Vec<Operation> {
             name: "change.cancel", words: "change cancel", tool: "change", is_for_projects: false, summary: "abandon it, keeping what others can see"
             takes: [
                 flag("force", "true to go ahead and discard work nobody else has, when the refusal asked for it")
+            ]
+        }
+        Operation {
+            name: "change.deactivate", words: "change deactivate", tool: "change", is_for_projects: false, summary: "put it off: its terminals (yours too) and checkouts go; its plan, workflow, branches and uncommitted work are kept, and the feedback it came from is listed as open again"
+            takes: [
+                flag("force", "true to go ahead and discard work nobody else has, when the refusal asked for it")
+            ]
+        }
+        Operation {
+            name: "change.activate", words: "change activate", tool: "change", is_for_projects: false, summary: "go on with an inactive change, with its checkouts and uncommitted work as they were"
+            takes: [
+                flag("startAgent", "true to start an agent in it on its workflow")
             ]
         }
         Operation {
@@ -103,6 +115,17 @@ fn run_change(name: str, mut context: Context, given: Given) -> Outcome needs { 
             let lines = lines_of(["cancelled $id"], corvi_base.texts_in(corvi_base.field(answer, "notes") ?? .Null))
             done(answer, "${std.text.join(lines, "\n")}${left_stuck_anywhere(context, id)}")
         }
+        "change.deactivate" => {
+            let id = context.change()?
+            let answer = ask_or_force(context, "/deactivate", forced(given))?
+            let lines = lines_of(["made $id inactive: change activate goes on with it"], corvi_base.texts_in(corvi_base.field(answer, "notes") ?? .Null))
+            done(answer, std.text.join(lines_of(lines, corvi_base.texts_in(corvi_base.field(answer, "loose") ?? .Null)), "\n"))
+        }
+        "change.activate" => {
+            let id = context.change()?
+            let answer = context.post(context.of_change("/activate")?, if given.flag("startAgent") { object([("startAgent", corvi_base.flag_value(true))]) } else { object([]) })?
+            done(answer, std.text.join(lines_of(["activated $id"], troubles_of(answer)), "\n"))
+        }
         "change.start" => {
             let id = context.change()?
             let answer = context.post(context.of_change("/start")?, object([]))?
@@ -131,8 +154,8 @@ fn list_changes(context: Context, given: Given) -> Outcome needs { Asking } fail
         let ids = all.map { it => shown(it, "id") }
         fitting = fitting.filter { it => home_of(it, ids) == workspace }
     }
-    let of = Listing { things: "changes", finished: "completed or cancelled", asked_by: "state" }
-    short_list(context.face, given, of, fitting, { it => !is_finished(it) }, { it => listed(it) })
+    let of = Listing { things: "changes", finished: "inactive, completed or cancelled", asked_by: "state" }
+    short_list(context.face, given, of, fitting, { it => state_of(it) == OPEN }, { it => listed(it) })
 }
 
 /// The one of these workspaces whose changes are asked for: that of the project, when one is named. What is not there, or is there
@@ -159,7 +182,25 @@ fn home_of(change: std.json.Value, workspaces: [str]) -> str {
     if has(workspaces, own) || workspaces.is_empty() { own } else { workspaces[0].clone() }
 }
 
-fn is_finished(change: std.json.Value) -> bool { state_of(change) != OPEN }
+/// What did not go as it should when a change was activated, and what became of the agent that was asked for.
+fn troubles_of(answer: std.json.Value) -> Vec<str> {
+    let lines: Vec<str> = []
+    for part in corvi_base.items_field(answer, "provision") { if corvi_base.flag_field(part, "ok") != .Some(true) { lines.push("${shown(part, "integration")}: ${corvi_base.text_field(part, "error") ?? "unknown problem"}") } }
+    for one in corvi_base.items_field(answer, "restored") {
+        let outcome = corvi_base.field(one, "outcome") ?? .Null
+        let files = std.text.join(corvi_base.texts_in(corvi_base.field(outcome, "files") ?? .Null), ", ")
+        let why = match shown(outcome, "_tag") {
+            "Applied" => continue
+            "Conflicts" => "its uncommitted work came back with conflicts in $files, and the shelf is still there"
+            "NotClean" => "its uncommitted work stayed on the shelf, for these were changed: $files"
+            _ => "its uncommitted work stayed on the shelf: ${shown(outcome, "reason")}"
+        }
+        lines.push("${shown(one, "repository")}: $why")
+    }
+    if is_true(answer, "agentStarted") { lines.push("an agent starts on the workflow once the change is set up") }
+    if corvi_base.text_field(answer, "agentProblem") is .Some(why) { lines.push("agent not started: $why") }
+    lines
+}
 
 fn listed(change: std.json.Value) -> str {
     "${shown(change, "id")}\t${state_of(change)}\t${shown(change, "title")}"
@@ -231,6 +272,9 @@ fn show_change(context: Context) -> Outcome needs { Asking } fails { Failure } {
             .Ok(found) => lines.push("project: $project — its lasting files are in ${shown(found, "path")}")
             .Err(failure) => if failure is .Refused { status: 404, .. } { lines.push("project: $project (gone)") } else { fail failure }
         }
+    }
+    for it in corvi_base.items_field(change, "feedback") {
+        lines.push("feedback: ${shown(it, "id")} ${shown(it, "description")}${if is_set(it, "mergedInto") { " (merged into ${shown(it, "mergedInto")})" } else { "" }}")
     }
     // An agent that never looked at its workflow sees here that there is one.
     if is_set(workflow, "current") {
