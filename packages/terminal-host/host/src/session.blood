@@ -50,13 +50,15 @@ pub fn Live.terminal(live: Live) -> i32 { pty.Pty.wait_handle(live.pty).as_raw_f
 /// Read what is there, once, onto the end of `into`. Answers whether there was anything.
 pub fn Live.read(mut live: Live, mut into: std.bytes.Bytes) -> bool needs { pty.PtySys, std.os.Libc } {
     if live.is_silent { return false }
-    match try pty.Pty.read_some(mut live.pty, mut into) {
+    // A descriptor here does not wait. Windows has none: there `read_some` waits until the program prints something.
+    let read = if std.os.windows() { try pty.Pty.read_within(mut live.pty, mut into, std.time.millis(0)) } else { try pty.Pty.read_some(mut live.pty, mut into) }
+    match read {
         .Ok(count) => {
             live.is_silent = count == 0
             count > 0
         }
         .Err(error) => {
-            live.is_silent = error.kind != .WouldBlock
+            live.is_silent = error.kind != .WouldBlock && error.kind != .TimedOut
             false
         }
     }

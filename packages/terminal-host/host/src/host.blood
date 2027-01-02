@@ -199,6 +199,9 @@ fn time_text(time: std.time.Timestamp) -> str {
     "${second[0..second.len() - 1]}.${part[1..4]}Z"
 }
 
+/// How much of one session is read before the others have their turn, on Windows.
+const READS_A_TURN: u64 = 16
+
 /// Sleep until there is something to do, and do it.
 priv fn Host.turn(mut host: Host, mut events: Vec<std.sys.PollEvent>) needs { Outside } {
     // Windows has no pollable descriptor for a ConPTY: look at each session while the poller waits a moment.
@@ -206,7 +209,7 @@ priv fn Host.turn(mut host: Host, mut events: Vec<std.sys.PollEvent>) needs { Ou
         let i: u64 = 0
         while i < host.live.len_linear() {
             // What `watch_sessions` does elsewhere: one whose clients are behind is not read, and its program waits.
-            if host.live[i].ends_at is .None && !host.is_held_up(host.live[i].record) { let _ = host.read_session(i) }
+            for _ in 0..READS_A_TURN { if host.live[i].ends_at is .Some(_) || host.is_held_up(host.live[i].record) || !host.read_session(i) { break } }
             host.live[i].give_typed()
             i += 1
         }

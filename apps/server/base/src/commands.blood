@@ -234,7 +234,8 @@ fn Runner.run_now(runner: Runner, order: Order, left: u64) -> Ran needs { std.sy
     let seconds = order.seconds ?? runner.seconds
     command.timeout_ns = left
     if order.may_stay { return leave_running(order.words[0], command) }
-    let options = std.sys.SpawnOptions { stdin: .Null, stdout: .Capture, stderr: .Capture, own_group: true, reset_sigpipe: true, detached: true }
+    // Detached it has no console on Windows: what it starts itself then opens one, prints there, and is not ended with it.
+    let options = std.sys.SpawnOptions { stdin: .Null, stdout: .Capture, stderr: .Capture, own_group: true, reset_sigpipe: true, detached: !corvi_places.is_windows() }
     let ended = try {
         if order.may_be_cut_off && runner.is_cut_off() { return cut_off(order) }
         let child = std.sys.spawn_io(command, options)?
