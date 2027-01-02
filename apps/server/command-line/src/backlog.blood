@@ -1,10 +1,10 @@
-/// The feedback of a workspace: that of the change it is about, or that of the project.
+/// The backlog of a workspace: that of the change it is about, or that of the project.
 namespace corvi_command
 
-fn feedback_operations() -> Vec<Operation> {
+fn backlog_operations() -> Vec<Operation> {
     [
         Operation {
-            name: "feedback.create", words: "feedback create", tool: "feedback", summary: "log an issue, improvement or idea for this workspace"
+            name: "backlog.create", words: "backlog create", tool: "backlog", summary: "log an issue, improvement or idea for this workspace"
             takes: [
                 text("description", "a short statement of the issue or idea").filled().needed()
                 text("kind", "issue, improvement or idea (default: issue)").one_of(["issue", "improvement", "idea"])
@@ -17,7 +17,7 @@ fn feedback_operations() -> Vec<Operation> {
             places: ["description"]
         }
         Operation {
-            name: "feedback.list", words: "feedback list", tool: "feedback", summary: "list the open feedback entries in this workspace, newest first"
+            name: "backlog.list", words: "backlog list", tool: "backlog", summary: "list the open backlog entries in this workspace, newest first"
             takes: [
                 flag("all", "true to list the done and dismissed ones too")
                 text("status", "only the entries with this status: open, done or dismissed (default: open, unless all is true)").one_of(["open", "done", "dismissed"])
@@ -30,16 +30,16 @@ fn feedback_operations() -> Vec<Operation> {
             ]
         }
         Operation {
-            name: "feedback.get", words: "feedback get", tool: "feedback", summary: "show one feedback entry in full"
+            name: "backlog.get", words: "backlog get", tool: "backlog", summary: "show one backlog entry in full"
             takes: [
-                text("id", "the feedback entry's id").filled().needed()
+                text("id", "the backlog entry's id").filled().needed()
             ]
             places: ["id"]
         }
         Operation {
-            name: "feedback.update", words: "feedback update", tool: "feedback", summary: "edit a feedback entry's description, kind, details, tags, project or what it waits for"
+            name: "backlog.update", words: "backlog update", tool: "backlog", summary: "edit a backlog entry's description, kind, details, tags, project or what it waits for"
             takes: [
-                text("id", "the feedback entry's id").filled().needed()
+                text("id", "the backlog entry's id").filled().needed()
                 text("description", "the updated short statement")
                 text("kind", "issue, improvement or idea").one_of(["issue", "improvement", "idea"])
                 text("details", "the updated Markdown details (empty string clears)")
@@ -50,24 +50,24 @@ fn feedback_operations() -> Vec<Operation> {
             places: ["id"]
         }
         Operation {
-            name: "feedback.comment", words: "feedback comment", tool: "feedback", summary: "add a comment to a feedback entry: what you found, why it waits for another, a reply"
+            name: "backlog.comment", words: "backlog comment", tool: "backlog", summary: "add a comment to a backlog entry: what you found, why it waits for another, a reply"
             takes: [
-                text("id", "the feedback entry's id").filled().needed()
+                text("id", "the backlog entry's id").filled().needed()
                 text("text", "the comment").filled().needed()
             ]
             places: ["id", "text"]
         }
         Operation {
-            name: "feedback.set-status", words: "feedback set-status", tool: "feedback", summary: "change a feedback entry's status (open, done or dismissed), with an optional note saying why"
+            name: "backlog.set-status", words: "backlog set-status", tool: "backlog", summary: "change a backlog entry's status (open, done or dismissed), with an optional note saying why"
             takes: [
-                text("id", "the feedback entry's id").filled().needed()
+                text("id", "the backlog entry's id").filled().needed()
                 text("status", "the new status: open, done or dismissed").one_of(["open", "done", "dismissed"]).needed()
                 text("note", "why: kept as a comment on the entry that names the new status").filled()
             ]
             places: ["id", "status"]
         }
         Operation {
-            name: "feedback.merge", words: "feedback merge", tool: "feedback", summary: "merge entries into one: the target takes in their details, tags, repositories, images and comments, and they become done"
+            name: "backlog.merge", words: "backlog merge", tool: "backlog", summary: "merge entries into one: the target takes in their details, tags, repositories, images and comments, and they become done"
             takes: [
                 text("id", "the entry to merge into, which stays").filled().needed()
                 words("sources", "the ids of the entries to merge into it, in the order it takes them in").filled().needed()
@@ -75,16 +75,16 @@ fn feedback_operations() -> Vec<Operation> {
             places: ["id", "sources"]
         }
         Operation {
-            name: "feedback.delete", words: "feedback delete", tool: "feedback", summary: "permanently delete a feedback entry and its images"
+            name: "backlog.delete", words: "backlog delete", tool: "backlog", summary: "permanently delete a backlog entry and its images"
             takes: [
-                text("id", "the feedback entry's id").filled().needed()
+                text("id", "the backlog entry's id").filled().needed()
             ]
             places: ["id"]
         }
         Operation {
-            name: "feedback.convert", words: "feedback convert", tool: "feedback", summary: "turn a feedback entry into an idea change and mark it done"
+            name: "backlog.convert", words: "backlog convert", tool: "backlog", summary: "turn a backlog entry into an idea change and mark it done"
             takes: [
-                text("id", "the feedback entry's id").filled().needed()
+                text("id", "the backlog entry's id").filled().needed()
                 flag("startAgent", "true to start an agent in the new change on its workflow")
             ]
             places: ["id"]
@@ -92,9 +92,9 @@ fn feedback_operations() -> Vec<Operation> {
     ]
 }
 
-fn run_feedback(name: str, mut context: Context, given: Given) -> Outcome needs { Asking } fails { Failure } {
+fn run_backlog(name: str, mut context: Context, given: Given) -> Outcome needs { Asking } fails { Failure } {
     let id = given.text("id") ?? ""
-    let one = "/feedback/${encoded(id)}"
+    let one = "/backlog/${encoded(id)}"
     let whose: Vec<(str, str)> = match context.role {
         .Change { id } => [("change", id.clone())]
         .Project { workspace, .. } => [("workspace", workspace.clone())]
@@ -102,7 +102,7 @@ fn run_feedback(name: str, mut context: Context, given: Given) -> Outcome needs 
     }
     let of = query(whose)
     match name {
-        "feedback.create" => {
+        "backlog.create" => {
             let body: Vec<(str, std.json.Value)> = [("description", str_value(given.text("description") ?? "")), ("source", str_value("agent"))]
             // From a change, the server knows the rest, its project too.
             if context.role is .Change { id } { body.push(("change", str_value(id))) }
@@ -111,47 +111,47 @@ fn run_feedback(name: str, mut context: Context, given: Given) -> Outcome needs 
             for key in ["kind", "details", "tags", "waitsFor"] { if given.value(key) is .Some(value) { body.push((key.clone(), value.clone())) } }
             if session_of(context.places) is .Some(session) { body.push(("session", session.clone())) }
             if given.has("images") { body.push(("imagePaths", corvi_base.texts_value(given.words("images").map { it => context.path(it) }))) }
-            let entry = context.post("/feedback$of", object(body))?
-            done(entry, "created feedback ${shown(entry, "id")} (${shown(entry, "kind")}) in the project ${shown(entry, "project")}")
+            let entry = context.post("/backlog$of", object(body))?
+            done(entry, "created backlog entry ${shown(entry, "id")} (${shown(entry, "kind")}) in the project ${shown(entry, "project")}")
         }
-        "feedback.list" => {
+        "backlog.list" => {
             for key in ["status", "kind", "project", "tag", "source"] { whose.push((key.clone(), given.text(key) ?? "")) }
             whose.push(("q", given.text("search") ?? ""))
-            let fitting = corvi_base.items_field(context.get("/feedback${query(whose)}")?, "entries")
-            let of = Listing { things: "feedback entries", finished: "done or dismissed", asked_by: "status" }
+            let fitting = corvi_base.items_field(context.get("/backlog${query(whose)}")?, "entries")
+            let of = Listing { things: "backlog entries", finished: "done or dismissed", asked_by: "status" }
             short_list(context.face, given, of, fitting, { it => status_listed(it) == "open" }, { it => entry_line(it) })
         }
-        "feedback.get" => {
+        "backlog.get" => {
             let entry = context.get("$one$of")?
             done(entry, entry_text(entry))
         }
-        "feedback.update" => {
+        "backlog.update" => {
             let body: Vec<(str, std.json.Value)> = []
             for key in ["description", "kind", "details", "tags", "project", "waitsFor"] { if given.value(key) is .Some(value) { body.push((key.clone(), value.clone())) } }
             if given.text("details") == .Some("") { body = body.map { it => if it.0 == "details" { ("details", std.json.Value.Null) } else { it.clone() } } }
             let entry = context.send("PATCH", "$one$of", .Some(object(body)), "")?
-            done(entry, "updated feedback ${shown(entry, "id")}")
+            done(entry, "updated backlog entry ${shown(entry, "id")}")
         }
-        "feedback.comment" => {
+        "backlog.comment" => {
             let entry = context.post("$one/comments$of", object(written(context, given.text("text") ?? "")))?
-            done(entry, "commented on feedback ${shown(entry, "id")}")
+            done(entry, "commented on backlog entry ${shown(entry, "id")}")
         }
-        "feedback.set-status" => {
+        "backlog.set-status" => {
             let body: Vec<(str, std.json.Value)> = [("status", str_value(given.text("status") ?? ""))]
             if given.text("note") is .Some(note) { body.push(("note", object(written(context, note)))) }
             let entry = context.send("PATCH", "$one$of", .Some(object(body)), "")?
             done(entry, "${shown(entry, "id")}: ${shown(entry, "status")}${if given.text("status") == .Some("dismissed") { left_stuck(context, of, id) } else { "" }}")
         }
-        "feedback.merge" => {
+        "backlog.merge" => {
             let answer = context.post("$one/merge$of", object([("sources", corvi_base.texts_value(given.words("sources")))]))?
             let merged = corvi_base.texts_in(corvi_base.field(answer, "merged") ?? .Null)
             done(answer, "merged ${std.text.join(merged, ", ")} into ${shown(corvi_base.field(answer, "entry") ?? .Null, "id")}")
         }
-        "feedback.delete" => {
+        "backlog.delete" => {
             let answer = context.send("DELETE", "$one$of", .None, "")?
-            done(answer, "deleted feedback ${shown(answer, "deleted")}${left_stuck(context, of, id)}")
+            done(answer, "deleted backlog entry ${shown(answer, "deleted")}${left_stuck(context, of, id)}")
         }
-        "feedback.convert" => {
+        "backlog.convert" => {
             let body = if given.flag("startAgent") { object([("startAgent", corvi_base.flag_value(true))]) } else { object([]) }
             let answer = context.post("$one/convert$of", body)?
             let lines: Vec<str> = ["converted $id to change ${shown(answer, "changeId")}"]
@@ -213,21 +213,21 @@ fn left_stuck(context: Context, of: str, id: str) -> str needs { Asking } { stuc
 /// The same for a change: entries of every workspace on its server can wait for it.
 fn left_stuck_anywhere(context: Context, id: str) -> str needs { Asking } {
     let answer = (try context.get("/workspaces")).ok() ?? return ""
-    let all: Vec<corvi_api.FeedbackEntry> = []
+    let all: Vec<corvi_api.BacklogEntry> = []
     for it in corvi_base.items_field(answer, "workspaces") {
         if corvi_base.field(it, "remote").is_none() { all.append_cloned(entries_read(context, query([("workspace", shown(it, "id"))]))) }
     }
     stuck_line(all, id)
 }
 
-fn entries_read(context: Context, of: str) -> Vec<corvi_api.FeedbackEntry> needs { Asking } {
-    let all: Vec<corvi_api.FeedbackEntry> = []
-    let answer = (try context.get("/feedback$of")).ok() ?? return all
-    for it in corvi_base.items_field(answer, "entries") { if (try std.json.decode<corvi_api.FeedbackEntry>(std.json.encode(it))) is .Ok(one) { all.push(one) } }
+fn entries_read(context: Context, of: str) -> Vec<corvi_api.BacklogEntry> needs { Asking } {
+    let all: Vec<corvi_api.BacklogEntry> = []
+    let answer = (try context.get("/backlog$of")).ok() ?? return all
+    for it in corvi_base.items_field(answer, "entries") { if (try std.json.decode<corvi_api.BacklogEntry>(std.json.encode(it))) is .Ok(one) { all.push(one) } }
     all
 }
 
-fn stuck_line(all: [corvi_api.FeedbackEntry], id: str) -> str {
+fn stuck_line(all: [corvi_api.BacklogEntry], id: str) -> str {
     let names: Vec<str> = []
     for one in corvi_api.waiting_on(all, id) { if corvi_api.waits_leading_to(one, id).any({ it => it.state == "stuck" }) { names.push(one.id.clone()) } }
     if names.is_empty() { "" } else { "\nstuck now, for they wait for it: ${std.text.join(names, ", ")}. Change what they wait for, or put this right" }

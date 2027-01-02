@@ -121,7 +121,7 @@ test("a mistake in the command is found before a server is asked", async () => {
 test("help is an answer, for all and for one group", async () => {
   const all = await run(["--help"]);
   expect(all.code).toBe(EXIT.ok);
-  for (const group of ["change", "workflow", "subagent", "feedback", "inbox", "project", "mcp"])
+  for (const group of ["change", "workflow", "subagent", "backlog", "inbox", "project", "mcp"])
     expect(all.out).toContain(`\n  ${group} `);
   expect((await run(["change", "--help"])).out).toContain("usage: corvi change <command>");
   expect((await run(["change"])).out).toContain("usage: corvi change <command>");
@@ -479,8 +479,8 @@ test("changes are listed of one project or workspace, and none is not said of wh
   }
 });
 
-test("feedback is listed that is open, and the rest is counted", async () => {
-  const about = ["--change", "CLI-1", "feedback"];
+test("backlog is listed that is open, and the rest is counted", async () => {
+  const about = ["--change", "CLI-1", "backlog"];
   for (const title of ["Kettle", "Teapot"])
     expect((await api.post("/api/projects", { title })).status).toBe(201);
   const write = async (text: string, project = "kettle"): Promise<string> =>
@@ -496,26 +496,26 @@ test("feedback is listed that is open, and the rest is counted", async () => {
   for (const more of [[], ["--all"]])
     expect(await listed(...own, "--status", "dismissed", ...more)).toEqual({ ids: [done], leftOut: "" });
   // That there is none open does not read as if there is none.
-  expect((await run([...own, "--search", "leaks"])).out).toBe(`no open feedback entries\n${leftOut}\n`);
+  expect((await run([...own, "--search", "leaks"])).out).toBe(`no open backlog entries\n${leftOut}\n`);
   expect((await listed(...own, "--all", "--limit", "1")).leftOut).toBe(
     "left out: 1 over the --limit (raise it for more)",
   );
 });
 
-test("feedback is for the project of the pane, or the one that is named", async () => {
+test("backlog is for the project of the pane, or the one that is named", async () => {
   // This change is in no project, and has no repository that leads to one.
-  const unsaid = await run(["--change", "CLI-1", "feedback", "create", "For whom?"]);
+  const unsaid = await run(["--change", "CLI-1", "backlog", "create", "For whom?"]);
   expect(unsaid.code).toBe(EXIT.refused);
   expect(unsaid.err).toMatch(/one of .*kettle.*teapot/);
   const pane = { env: { CORVI_PROJECT_ID: "teapot", CORVI_PROJECT_WORKSPACE: "main" } };
   const create = async (...more: string[]): Promise<{ id: string; project: string }> =>
     JSON.parse(
-      (await run(["feedback", "create", "It drips", "--tags", "drips", "--json", ...more], pane)).out,
+      (await run(["backlog", "create", "It drips", "--tags", "drips", "--json", ...more], pane)).out,
     );
   const own = await create();
   const other = await create("--project", "kettle");
   expect([own.project, other.project]).toEqual(["teapot", "kettle"]);
-  const list = ["feedback", "list", "--tag", "drips"];
+  const list = ["backlog", "list", "--tag", "drips"];
   const ids = async (...more: string[]): Promise<string[]> =>
     (JSON.parse((await run([...list, "--json", ...more], pane)).out) as { id: string }[]).map(({ id }) => id);
   expect(await ids()).toEqual([other.id, own.id]);

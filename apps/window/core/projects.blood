@@ -1,4 +1,4 @@
-/// Projects, what runs in them at set times, and the orchestrator that turns marked feedback into changes.
+/// Projects, what runs in them at set times, and the orchestrator that turns marked backlog entries into changes.
 namespace corvi_core
 
 /// Whether both sides have commits, which somebody has to merge.

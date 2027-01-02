@@ -1,4 +1,4 @@
-/** The orchestrator: a project's queue of marked feedback, the changes it starts from it, how many may
+/** The orchestrator: a project's queue of marked backlog entries, the changes it starts from it, how many may
  * run at once, and the agents that are started to do so. */
 import { beforeAll, expect, test } from "bun:test";
 import { rm } from "node:fs/promises";
@@ -46,15 +46,15 @@ const start = (entry: string): Promise<Answer> => api.post(`/api/orchestrator/st
 const settings = (patch: object): Promise<Answer> =>
   api.patch("/api/orchestrator/settings?workspace=main", patch);
 
-/** Write feedback of a project down, marked for pickup unless said otherwise. */
-const feedback = async (description: string, of = "shop", marked = true, about = shop): Promise<string> => {
-  const { body } = await api.post("/api/feedback", {
+/** Write a backlog entry of a project down, marked for pickup unless said otherwise. */
+const backlog = async (description: string, of = "shop", marked = true, about = shop): Promise<string> => {
+  const { body } = await api.post("/api/backlog", {
     description,
     project: of,
     repositories: [{ path: about, location: "new", branch: { kind: "change" } }],
   });
   if (marked)
-    expect((await api.patch(`/api/feedback/${body.id}`, { pickup: { workflow: "feature" } })).status).toBe(
+    expect((await api.patch(`/api/backlog/${body.id}`, { pickup: { workflow: "feature" } })).status).toBe(
       200,
     );
   return body.id as string;
@@ -70,16 +70,16 @@ const agentOf = async (owner: string, program = "pi"): Promise<AgentRun & { read
 let cart = "";
 let search = "";
 
-test("the queue holds the marked feedback of the project, oldest first", async () => {
+test("the queue holds the marked backlog entries of the project, oldest first", async () => {
   expect(await status()).toMatchObject({ queue: [], changes: [], active: 0, open: 0 });
-  cart = await feedback("Fix the cart");
+  cart = await backlog("Fix the cart");
   // A repository that its project does not have keeps no entry out.
-  search = await feedback("Fix the search", "shop", true, elsewhere);
-  await feedback("Not marked", "shop", false);
+  search = await backlog("Fix the search", "shop", true, elsewhere);
+  await backlog("Not marked", "shop", false);
   // Of another project with the same repository, and of none: one from before they had a project.
-  const other = await feedback("Fix it elsewhere", "empty");
-  const lost = await feedback("Fix it for nobody");
-  const file = `workspaces-data/main/feedback/${lost}.json`;
+  const other = await backlog("Fix it elsewhere", "empty");
+  const lost = await backlog("Fix it for nobody");
+  const file = `workspaces-data/main/backlog/${lost}.json`;
   const { project: _, ...old } = await corvi.json(file);
   await corvi.write(file, old);
   const { queue, ...rest } = await status();
@@ -116,12 +116,12 @@ test("the queue holds the marked feedback of the project, oldest first", async (
 });
 
 test("an entry that is not the project's to start is refused, and stays as it was", async () => {
-  const unmarked = await feedback("Not marked either", "shop", false);
-  const other = await feedback("Also elsewhere", "empty");
+  const unmarked = await backlog("Not marked either", "shop", false);
+  const other = await backlog("Also elsewhere", "empty");
   expect((await start("none")).status).toBe(404);
   expect((await start(unmarked)).status).toBe(409);
   expect((await start(other)).status).toBe(409);
-  expect((await api.get(`/api/feedback/${other}`)).body.status).toBe("open");
+  expect((await api.get(`/api/backlog/${other}`)).body.status).toBe("open");
   expect((await api.post(`/api/orchestrator/start${project}`, {})).status).toBe(400);
   for (const [query, code] of [
     ["?workspace=main", 400],
@@ -137,7 +137,7 @@ test("a start turns the entry into a change with a worktree, a workflow and a wo
   const answer = await start(cart);
   expect(answer.status).toBe(201);
   expect(answer.body).toEqual({ changeId: "fix-the-cart", entryId: cart, started: true });
-  expect((await api.get(`/api/feedback/${cart}`)).body).toMatchObject({
+  expect((await api.get(`/api/backlog/${cart}`)).body).toMatchObject({
     status: "done",
     convertedTo: "fix-the-cart",
   });
@@ -218,9 +218,9 @@ test("the number of open changes has a limit of its own", async () => {
 
 test("an entry that waits is refused, and released by itself once the other is completed", async () => {
   await settings({ maxActive: 9 });
-  const first = await feedback("Lay the floor");
-  const second = await feedback("Paint the wall");
-  expect((await api.patch(`/api/feedback/${second}`, { waitsFor: [first] })).status).toBe(200);
+  const first = await backlog("Lay the floor");
+  const second = await backlog("Paint the wall");
+  expect((await api.patch(`/api/backlog/${second}`, { waitsFor: [first] })).status).toBe(200);
   const waits = async (): Promise<unknown> =>
     (await status()).queue.find(({ id }: { id: string }) => id === second)?.waits;
   expect(await waits()).toMatchObject([{ id: first, state: "waiting" }]);
@@ -258,14 +258,14 @@ test("an entry that waits is refused, and released by itself once the other is c
 
 test("an inactive change takes no slot, loses its mark, and can be activated with an agent", async () => {
   await settings({ maxActive: 9 });
-  const id = await feedback("Hang the door");
+  const id = await backlog("Hang the door");
   const { changeId } = (await start(id)).body;
   await agentOf(`changes/${changeId}`);
   expect((await api.post(`/api/changes/${changeId}/deactivate`, { force: true })).status).toBe(200);
   const { queue, changes } = await status();
   expect(queue.map((it: { id: string }) => it.id)).not.toContain(id);
   expect(changes.map((it: { changeId: string }) => it.changeId)).not.toContain(changeId);
-  expect((await api.get(`/api/feedback/${id}`)).body).not.toHaveProperty("pickup");
+  expect((await api.get(`/api/backlog/${id}`)).body).not.toHaveProperty("pickup");
   const again = await api.post(`/api/changes/${changeId}/activate`, { startAgent: true });
   expect([again.status, again.body.agentStarted]).toEqual([200, true]);
   await agentOf(`changes/${changeId}`);
@@ -381,7 +381,7 @@ test("Start sends the prompt that the project has for it, and without one names 
 
 test("two agents that start the same entry make one change of it", async () => {
   await settings({ maxActive: 9 });
-  const entry = await feedback("Fix it once");
+  const entry = await backlog("Fix it once");
   const answers = await Promise.all([start(entry), start(entry), start(entry)]);
   expect(answers.map(({ status: code }) => code).sort()).toEqual([201, 409, 409]);
   const changes = (await api.get("/api/changes")).body.filter(

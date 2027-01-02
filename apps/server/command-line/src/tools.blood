@@ -25,10 +25,10 @@ fn Pane.of(role: Role, places: corvi_places.Places) -> Pane {
 fn Pane.has_subagents(pane: Pane) -> bool { !(pane.role is .Change { .. }) || (pane.subagents != "harness" && pane.subagents != "none") }
 
 fn Pane.tools(pane: Pane) -> Vec<str> {
-    if pane.role is .Project { .. } { return ["project", "orchestrator", "feedback", "change", "script", "prompt"] }
+    if pane.role is .Project { .. } { return ["project", "orchestrator", "backlog", "change", "script", "prompt"] }
     let all: Vec<str> = ["change", "workflow"]
     if pane.has_subagents() { all.push("subagent") }
-    all.append_cloned(["checks", "script", "prompt", "terminal", "setup", "feedback"])
+    all.append_cloned(["checks", "script", "prompt", "terminal", "setup", "backlog"])
     if pane.role is .Change { .. } && pane.asks { all.push("inbox") }
     all
 }
@@ -60,8 +60,8 @@ fn Pane.tool(pane: Pane, name: str) -> std.json.Value {
     let which = object([("type", str_value("string")), ("enum", corvi_base.texts_value(keys)), ("description", str_value("which operation to run; the description lists each one"))])
     let properties: Vec<(str, std.json.Value)> = [("operation", which)]
     for key in fields { properties.push((key.clone(), property(own, key))) }
-    // The feedback of a project's pane is that of its workspace, whichever change it came from.
-    let is_of_workspace = name == "feedback" && pane.role is .Project { .. }
+    // The backlog of a project's pane is that of its workspace, whichever change it came from.
+    let is_of_workspace = name == "backlog" && pane.role is .Project { .. }
     if own.any({ it => it.is_of_change }) && !is_of_workspace {
         let about = match pane.role {
             .Change { id } => "the change to act on, by id (default: this pane's change, $id)"

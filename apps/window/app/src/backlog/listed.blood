@@ -1,0 +1,100 @@
+/// The list of a project's backlog: which entries are in it, and what is not known of them.
+namespace corvi_desktop
+
+/// What narrows the list, besides the selects and the search above it. The list of another project begins with a new one.
+pub struct EntryList {
+    /// The project whose list it is, by its `project_key`.
+    of: str = ""
+    /// None for all of them.
+    state: Option<EntryState> = .Some(.Open)
+    tag: str = ""
+    /// The entries of its workspace that are in no project, in place of its own.
+    is_projectless: bool = false
+}
+
+/// Whether an entry passes the search, the state and the selects above the list.
+pub fn Model.shows_entry(m: Model, e: corvi_api.BacklogEntry) -> bool {
+    if m.entry_list.state is .Some(state) && corvi_core.status_of(e) != state.name() { return false }
+    if m.has(.PickupOnly) && e.pickup is .None { return false }
+    let kind = m.picked(.BacklogKind)
+    if kind != 0 && e.kind != BACKLOG_KINDS[kind] { return false }
+    let source = m.picked(.BacklogSource)
+    if source != 0 && e.source != BACKLOG_SOURCES[source] { return false }
+    if !m.entry_list.tag.is_empty() && !e.tags.contains(m.entry_list.tag) { return false }
+    if m.listing() is .Some(at) && !m.is_listed_on(at, e) { return false }
+    corvi_core.entry_says(e, m.text(.BacklogSearch))
+}
+
+/// The project whose backlog is on screen.
+fn Model.listing(m: Model) -> Option<u64> { if m.screen is .Project { at, view: .Backlog } && at < m.projects.len() { .Some(at) } else { .None } }
+
+/// Whether an entry is in the list of a project: its own, or when those were asked for the ones of its workspace that are in no open project.
+priv fn Model.is_listed_on(m: Model, at: u64, e: corvi_api.BacklogEntry) -> bool {
+    if m.lists_projectless(at) { m.is_projectless_beside(at, e) } else { m.project_of_entry(e) == .Some(at) }
+}
+
+priv fn Model.is_projectless_beside(m: Model, at: u64, e: corvi_api.BacklogEntry) -> bool { e.metadata.workspace == m.projects[at].workspace && m.project_of_entry(e) is .None }
+
+/// Whether the workspace of a project has entries that are in none, as far as they were read.
+fn Model.has_projectless(m: Model, at: u64) -> bool { m.shelf.entries.any({ one => m.is_projectless_beside(at, one) }) }
+
+/// Whether the list has those in place of the project's own. Once the last of them has a project, it is the project's again.
+fn Model.lists_projectless(m: Model, at: u64) -> bool { m.entry_list.is_projectless && m.has_projectless(at) }
+
+/// The list of another project begins with its open entries: what narrowed the one before says nothing here.
+fn Model.face_list(mut m: Model) {
+    let Some(at) = m.listing() else { return }
+    let key = m.project_key(at)
+    if m.entry_list.of == key { return }
+    m.entry_list = EntryList { of: key }
+    m.write(.BacklogSearch, "")
+    for c in [Choice.BacklogKind, .BacklogSource] { m.picks.insert(c, 0) }
+    m.flags.insert(.PickupOnly, false)
+}
+
+/// Every tag of the entries that were read, in order. The one that is picked stays, whatever they have.
+fn Model.entry_tags(m: Model) -> Vec<str> {
+    let out: Vec<str> = []
+    if !m.entry_list.tag.is_empty() { out.push(m.entry_list.tag.clone()) }
+    for e in m.shelf.entries {
+        if m.listing() is .Some(at) && !m.is_listed_on(at, e) { continue }
+        for tag in e.tags { if !out.contains(tag) { out.push(tag.clone()) } }
+    }
+    out.sort()
+    out
+}
+
+/// Whether finished entries are on screen, or are searched there.
+fn Model.shows_finished(m: Model) -> bool {
+    if m.is_entry_shown() { m.dialog() == .Some(.MergeEntries) && !m.over.other_search.trim().is_empty() } else { !(m.entry_list.state is .Some(.Open)) }
+}
+
+/// What is not known of the entries that are asked for, in a sentence; empty once they were read. A list that could not be read is never
+/// shown as an empty one.
+fn Model.unread_entries(m: Model) -> str {
+    let Some(at) = m.listing() else { return "" }
+    let id = m.projects[at].workspace.clone()
+    let is_whole = m.shows_finished()
+    let name = m.workspace_name(id)
+    let what = if is_whole { "finished entries" } else { "entries" }
+    if if is_whole { m.shelf.all_read.contains(id) } else { m.shelf.open_read.contains(id) } { return "" }
+    if !m.answers(corvi_core.source_of(id)) { return "$name does not answer: its $what are not in this list." }
+    if m.shelf.asked.any({ one => one.is_answered && if is_whole { one.then == (Then.AllEntries { workspace: id.clone() }) } else { one.then.is_entries_of(id) } }) { return "Could not read the $what of $name." }
+    "Reading the $what…"
+}
+
+/// How many entries the list has before it is narrowed: the open ones, or with finished ones in sight all that are known.
+fn Model.entries_to_list(m: Model) -> u64 {
+    let Some(at) = m.listing() else { return 0 }
+    let only_open = m.entry_list.state is .Some(.Open)
+    let count: u64 = 0
+    for one in m.shelf.entries { if m.is_listed_on(at, one) && (!only_open || corvi_core.status_of(one) == "open") { count += 1 } }
+    count
+}
+
+/// Whether a search of the open entries passes by finished ones, of which the server says only for the whole workspace how many there are.
+fn Model.passes_by_finished(m: Model) -> bool {
+    let Some(at) = m.listing() else { return false }
+    m.entry_list.state is .Some(.Open) && !m.text(.BacklogSearch).trim().is_empty()
+        && ((m.shelf.left_out.get(m.projects[at].workspace) ?? 0) > 0 || m.shelf.entries.any({ one => m.is_listed_on(at, one) && corvi_core.status_of(one) != "open" }))
+}

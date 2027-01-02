@@ -1,6 +1,6 @@
-/// Feedback: what went wrong or could be better, a file for each entry, until it is dealt with or becomes a change.
+/// The backlog: what went wrong or could be better, a file for each entry, until it is dealt with or becomes a change.
 Package {
-    name: "corvi_feedback"
+    name: "corvi_backlog"
     src: "src"
     caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio]
     deps: [

@@ -37,26 +37,26 @@ test "a paste in a terminal that finds nothing says so at once, and not before t
     assert d.m.paste_found([], true) == DRAW && d.m.notice == NOTHING_TO_PASTE && d.sent().is_empty()
 }
 
-test "text pasted in feedback stays text when no picture's file was copied" {
+test "text pasted in a backlog entry stays text when no picture's file was copied" {
     let m = Model.opened()
-    m.lay_out(NEW_DETAILS, "markdown", "")
-    m.triage.unsure = "/usr/bin"
-    m.triage.unsure_on = NEW_DETAILS
+    m.update(.Show(.NewEntry))
+    m.picture_ask.text = "/usr/bin"
+    m.picture_ask.into = NEW_DETAILS
     m.paste_no_picture()
-    assert m.words(NEW_DETAILS) == "/usr/bin" && m.triage.problem.is_empty() && m.triage.unsure.is_empty()
+    assert m.words(NEW_DETAILS) == "/usr/bin" && m.new_entry.problem.is_empty() && m.picture_ask.text.is_empty()
     m.paste_no_picture()
-    assert m.words(NEW_DETAILS) == "/usr/bin" && m.triage.problem == "There is no picture on the clipboard."
-    m.triage.unsure_on = NEW_DETAILS
+    assert m.words(NEW_DETAILS) == "/usr/bin" && m.new_entry.problem == "There is no picture on the clipboard."
+    m.picture_ask.into = NEW_DETAILS
     m.paste_no_picture()
-    assert m.words(NEW_DETAILS) == "/usr/bin" && m.triage.problem == NOTHING_TO_PASTE
+    assert m.words(NEW_DETAILS) == "/usr/bin" && m.new_entry.problem == NOTHING_TO_PASTE
 }
 
 test "the button that pastes a picture says there is none, also after a picture was pasted into a text" {
     let m = Model.opened()
-    m.lay_out(NEW_DETAILS, "markdown", "")
-    assert !m.paste_into(NEW_DETAILS, "") && m.triage.unsure_on == NEW_DETAILS
-    m.triage.is_awaiting = true
+    m.update(.Show(.NewEntry))
+    assert !m.paste_into(NEW_DETAILS, "") && m.picture_ask.into == NEW_DETAILS
+    m.picture_ask.is_awaited = true
     m.attach([137, 80, 78, 71])
     m.paste_no_picture()
-    assert m.triage.problem == "There is no picture on the clipboard."
+    assert m.new_entry.problem == "There is no picture on the clipboard."
 }

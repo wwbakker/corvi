@@ -141,8 +141,8 @@ fn Question.is_open(q: Question) -> bool { !q.sent && !q.withdrawn }
 @derive(Eq, Show)
 pub struct Event { time: str, day: str, source: str, text: str, detail: str = "", kind: str = "", change: str = "", workspace: str = "", project: str = "", window: str = "" }
 
-const FEEDBACK_KINDS: [str; 4] = ["All kinds", "idea", "issue", "improvement"]
+const BACKLOG_KINDS: [str; 4] = ["All kinds", "idea", "issue", "improvement"]
 const ENTRY_KINDS: [str; 3] = ["idea", "improvement", "issue"]
 /// The same, as a new entry is sent.
-const NEW_ENTRY_KINDS: [corvi_api.FeedbackKind; 3] = [.Idea, .Improvement, .Issue]
-const FEEDBACK_SOURCES: [str; 3] = ["All sources", "user", "agent"]
+const NEW_ENTRY_KINDS: [corvi_api.BacklogKind; 3] = [.Idea, .Improvement, .Issue]
+const BACKLOG_SOURCES: [str; 3] = ["All sources", "user", "agent"]

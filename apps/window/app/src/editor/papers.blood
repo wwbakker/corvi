@@ -302,10 +302,10 @@ fn Model.pads_on_screen(m: Model) -> Vec<(str, ui.Id)> {
     if m.pad_on_screen() is .Some(one) { out.push(one) }
     if m.compares_beside() { out.push((SHIPPED, compared_area("sides/example"))) }
     let page: Vec<str> = ["body", "page", "work", "behind", "sheet", "panes", "view", "files", "shown"]
-    if m.dialog() == .Some(.NewFeedback) { return [(NEW_DETAILS, paper_area(["dialog", "middle", "panel", "fields", "inside", "details", "text"]))] }
-    if m.screen is .Feedback && !m.entry.is_empty() {
-        out.push((ENTRY_DETAILS, paper_area(["body", "page", "behind", "sheet", "scroll", "content", "details", "text"])))
-        out.push((ENTRY_COMMENT, paper_area(["body", "page", "behind", "sheet", "scroll", "content", "comment"])))
+    if m.dialog() == .Some(.NewEntry) { return [(NEW_DETAILS, paper_area(["dialog", "middle", "panel", "fields", "inside", "details", "text"]))] }
+    if m.is_entry_shown() {
+        out.push((ENTRY_DETAILS, paper_area(["body", "page", "work", "behind", "sheet", "panes", "view", "shown", "scroll", "backlog", "content", "details", "text"])))
+        out.push((ENTRY_COMMENT, paper_area(["body", "page", "work", "behind", "sheet", "panes", "view", "shown", "scroll", "backlog", "content", "comment"])))
     }
     if m.dialog() == .Some(.Issues) && m.over.tracking.is_new { return [(ISSUE_WORDS, paper_area(["dialog", "middle", "panel", "about", "text"]))] }
     let part = m.bench_words()

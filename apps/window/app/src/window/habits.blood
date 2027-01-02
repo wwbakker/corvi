@@ -41,7 +41,7 @@ struct Habitual {
     /// Where the inactive changes are unfolded, by their `inactive_key`.
     inactive_shown: Vec<str> = []
     start_agent: Map<str, bool> = Map.new()
-    /// For changes that are made of feedback: the same, and the workflow last picked for automated pickup.
+    /// For changes that are made from a backlog entry: the same, and the workflow last picked for automated pickup.
     convert_agent: Map<str, bool> = Map.new()
     pickup_workflow: Map<str, str> = Map.new()
     terminal_kind: str = ""
@@ -188,7 +188,7 @@ fn Model.view_kept(m: Model, at: u64) -> ChangeView { m.first_view(at, m.habits.
 /// The questions of a change while one waits for you, and otherwise this view.
 fn Model.first_view(m: Model, at: u64, otherwise: ChangeView) -> ChangeView { if m.waits_of_change(at).questions > 0 { .Questions } else { otherwise } }
 
-fn Model.project_view_kept(m: Model, at: u64) -> ProjectView { m.habits.project_views.get(m.project_key(at)) ?? ProjectView.Overview }
+fn Model.project_view_kept(m: Model, at: u64) -> ProjectView { m.habits.project_views.get(m.project_key(at)) ?? ProjectView.Backlog }
 
 fn Model.workspace_view_kept(m: Model, at: u64) -> WorkspaceView { m.habits.workspace_views.get(m.workspace_ids[at]) ?? WorkspaceView.Projects }
 

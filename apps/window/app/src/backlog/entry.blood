@@ -1,0 +1,545 @@
+/// An entry of the backlog in the window: where it opens, how it is edited over what it says on the server, and what becomes of it.
+namespace corvi_desktop
+
+// --- Which one
+
+/// Whether the open entry is what is on screen. It stays open on the project where it was opened, while you are elsewhere.
+fn Model.is_entry_shown(m: Model) -> bool { if m.listing() is .Some(at) { !m.opened.id.is_empty() && m.opened.page == m.project_key(at) } else { false } }
+
+/// The backlog entry that is open, as it was read.
+fn Model.open_entry(m: Model) -> Option<corvi_api.BacklogEntry> {
+    for e in m.shelf.entries { if !m.opened.id.is_empty() && e.id == m.opened.id { return .Some(e.clone()) } }
+    .None
+}
+
+/// The project on whose page an entry opens: its own, else the one you are in when that is of the same workspace, or the one that was
+/// used last there. None when no project of the workspace is open.
+fn Model.page_of_entry(m: Model, id: str, workspace: str) -> Option<u64> {
+    for e in m.shelf.entries { if e.id == id && m.project_of_entry(e) is .Some(at) { return .Some(at) } }
+    if m.project_here() is .Some(at) && m.projects[at].workspace == workspace { .Some(at) } else { m.last_project_in(workspace) }
+}
+
+/// The backlog of a project, and not only the terminal that you left there.
+priv fn Model.go_to_entries(mut m: Model, at: u64) {
+    m.go(.Project { at, view: .Backlog })
+    if m.split is .Some(.TerminalOnly) { m.split = .None }
+}
+
+/// Where a click on an entry leads: to another one that has edits out of sight, or else to the page of this one.
+fn Model.page_to_show(m: Model, id: str, workspace: str) -> Option<u64> { if m.page_of_edits(id) is .Some(at) { .Some(at) } else { m.page_of_entry(id, workspace) } }
+
+/// Show an entry on the page of its project, from wherever you are.
+fn Model.show_entry(mut m: Model, id: str, workspace: str) {
+    if m.page_of_edits(id) is .Some(at) { return m.return_to_edits(at) }
+    let Some(at) = m.page_of_entry(id, workspace) else {
+        m.settle()
+        m.notice = "That entry cannot be shown: no project of ${m.workspace_name(workspace)} is open."
+        return
+    }
+    let steps = m.past.len()
+    m.go_to_entries(at)
+    if m.opened.id == id {
+        // What you wrote in it stays.
+        m.opened.page = m.project_key(at)
+        m.follow_entry()
+        return
+    }
+    m.look_at_entry(id)
+    // Until it is read, this is all that is known of where it is.
+    m.opened.workspace = workspace.clone()
+    m.opened.is_unplaced = m.open_entry() is .None
+    m.opened.is_passing = m.past.len() > steps
+}
+
+/// An entry that was opened before it was read goes to the page of its project, whichever answer has it first. Back then does not
+/// lead to the page that it was on meanwhile.
+priv fn Model.place_entry(mut m: Model) {
+    if !m.opened.is_unplaced { return }
+    let Some(one) = m.open_entry() else { return }
+    m.opened.is_unplaced = false
+    let Some(at) = m.project_of_entry(one) else { return }
+    if m.is_entry_shown() && m.listing() != .Some(at) {
+        if m.is_held(.Triage(.Show { entry: one.id.clone(), workspace: one.metadata.workspace.clone() })) { return }
+        m.go_to_entries(at)
+        if m.opened.is_passing { m.past.truncate(m.past.len() - 1) }
+    }
+    m.opened.page = m.project_key(at)
+}
+
+/// A click on an entry, or on the way back to the list. One of another project opens there.
+fn Model.open_or_close_entry(mut m: Model, id: str) {
+    if id.is_empty() { return m.look_at_entry(id) }
+    let Some(at) = m.listing() else { return }
+    let workspace = m.projects[at].workspace.clone()
+    m.show_entry(id, workspace)
+}
+
+/// The project where another entry has edits or a comment that only this window has, while that is out of sight: it comes back first.
+/// Opening this one would lose them, and nobody would see it.
+priv fn Model.page_of_edits(m: Model, id: str) -> Option<u64> {
+    if m.opened.id.is_empty() || m.opened.id == id || m.is_entry_shown() || m.unsaved_parts().is_empty() && !m.has_comment_begun() { return .None }
+    let at = m.project_keyed(m.opened.page)?
+    if m.projects[at].is_closed { .None } else { .Some(at) }
+}
+
+priv fn Model.return_to_edits(mut m: Model, at: u64) {
+    m.go_to_entries(at)
+    m.notice = if m.unsaved_parts().is_empty() {
+        "This entry has a comment that is not posted. Post it, or go back to the list without it, and then open the other one."
+    } else { "This entry has changes that are not saved. Save them, or go back to the list without them, and then open the other one." }
+}
+
+/// The open project that it is for, when it is there.
+fn Model.project_of_entry(m: Model, e: corvi_api.BacklogEntry) -> Option<u64> {
+    let at = m.project_at(e.metadata.workspace, e.project)?
+    if m.projects[at].is_closed { .None } else { .Some(at) }
+}
+
+/// Whether it is open work that nobody picks up, for it names no project that is there.
+fn Model.lacks_project(m: Model, e: corvi_api.BacklogEntry) -> bool {
+    e.status == "open" && corvi_core.can_merge_entry(e) && (e.project.is_empty() || m.office.read.contains(e.metadata.workspace) && m.project_of_entry(e) is .None)
+}
+
+/// What else an entry can wait for: the open entries of its workspace, and the changes on its server that are not finished, each
+/// with its name. With a search only those that say it.
+fn Model.waitable(m: Model, e: corvi_api.BacklogEntry, search: str) -> Vec<(str, str)> {
+    let words = search.trim().lower()
+    let out: Vec<(str, str)> = []
+    for one in m.shelf.entries {
+        if one.id == e.id || one.metadata.workspace != e.metadata.workspace || one.status != "open" || !corvi_core.can_merge_entry(one) { continue }
+        if corvi_core.entry_says(one, search) { out.push((one.id.clone(), one.description.clone())) }
+    }
+    for one in m.changes {
+        if one.state.is_finished() || corvi_core.source_of(one.id) != corvi_core.source_of(e.metadata.workspace) { continue }
+        if words.is_empty() || one.title.lower().contains(words) || corvi_core.plain(one.id).lower().contains(words) { out.push((one.id.clone(), one.title.clone())) }
+    }
+    out
+}
+
+/// How something stands that the form says the entry waits for. What was added and is not saved has no standing yet.
+fn Model.wait_shown(m: Model, e: corvi_api.BacklogEntry, id: str) -> corvi_api.BacklogWait {
+    for one in e.waits { if one.id == id { return one.clone() } }
+    let title = ""
+    for (known, name) in m.waitable(e, "") { if known == id { title = name.clone() } }
+    corvi_api.BacklogWait { id: id.clone(), title, state: "", why: "is not saved yet" }
+}
+
+/// The entries that can wait for something on this server: those of its workspaces.
+fn Model.want_entries_of(mut m: Model, source: str) {
+    for id in m.workspace_ids.clone() { if corvi_core.source_of(id) == source { m.want_entries(id) } }
+}
+
+/// What is not known of those entries, in a sentence; empty once all were read.
+fn Model.unread_entries_of(m: Model, source: str) -> str {
+    let (read, failed) = (0u64, 0u64)
+    let all: u64 = 0
+    for id in m.workspace_ids {
+        if corvi_core.source_of(id) != source { continue }
+        all += 1
+        if m.shelf.asked.any({ one => one.is_answered && !one.has_failed && one.then.is_entries_of(id) }) { read += 1 }
+        else if m.shelf.asked.any({ one => one.has_failed && one.then.is_entries_of(id) }) { failed += 1 }
+    }
+    if failed > 0 { "Could not look up every backlog entry that may wait for it." } else if read < all { "Looking up which backlog entries wait for it…" } else { "" }
+}
+
+/// Its open entries or all of them: either has the open ones.
+fn Then.is_entries_of(t: Then, of: str) -> bool { match t { .Entries { workspace } | .AllEntries { workspace } => workspace == of, _ => false } }
+
+/// The open ones. An older server does not know that they can be asked for alone, and says them all.
+priv fn Model.want_entries(mut m: Model, workspace: str) { m.want("/backlog?workspace=${corvi_core.escaped(workspace)}&finished=0", .Backlog, .Entries { workspace: workspace.clone() }) }
+
+/// What the page of a project's backlog reads.
+fn Model.follow_backlog(mut m: Model, at: u64) {
+    let id = m.projects[at].workspace.clone()
+    if m.shows_finished() { m.want("/backlog?workspace=${corvi_core.escaped(id)}", .Backlog, .AllEntries { workspace: id.clone() }) } else { m.want_entries(id) }
+    if !m.is_entry_shown() { return }
+    // It is not among the open ones once it is finished.
+    m.want(entry_path(m.opened.id, m.opened.workspace, "", ""), .Backlog, .EntryRead { entry: m.opened.id.clone() })
+    let Some(one) = m.open_entry() else { return }
+    m.want_wizard(one.metadata.workspace, m.form_project())
+    for name in one.images {
+        let path = picture_path(one, name)
+        m.want(path, .Never, .EntryPicture { path: path.clone() })
+    }
+}
+
+priv fn Model.ask_of_entry(mut m: Model, method: str, under: str, move body: str, move then: Then) {
+    let Some(one) = m.open_entry() else { return }
+    let asks: Vec<WindowAsk> = []
+    m.opened.ask(one, method, under, move body, move then, mut asks)
+    m.do_asked(move asks)
+}
+
+// --- The form over it
+
+/// A part of the form as it is on screen. The details are on a paper, and the repositories in the picker of all.
+fn Model.typed_part(m: Model, part: EntryPart) -> str {
+    match part {
+        .Details => m.words(ENTRY_DETAILS)
+        .Repositories => std.json.encode(m.opened.repositories)
+        _ => part_in(m.opened.form, part).to_owned()
+    }
+}
+
+priv fn Model.typed_parts(m: Model) -> Map<EntryPart, str> {
+    let out: Map<EntryPart, str> = Map.new()
+    for part in ENTRY_PARTS { out.insert(part, m.typed_part(part)) }
+    out
+}
+
+/// The project that the form of the open entry names, by its id; empty when that is none that is open.
+fn Model.form_project(m: Model) -> str {
+    let Some(one) = m.open_entry() else { return "" }
+    let id = m.typed_part(.Project)
+    if m.projects_in(one.metadata.workspace).any({ at => m.projects[at].id == id }) { id } else { "" }
+}
+
+/// The open entry is for another project. That fills in its one repository when the entry has none, or the one of the project it
+/// is for on the server. What was filled in goes again with the next project.
+priv fn Model.move_entry(mut m: Model, id: str) {
+    let Some(one) = m.open_entry() else { return }
+    m.opened.write(.Project, id.clone())
+    let stored = Stored { own: one.metadata.repositories.clone(), usual: m.only_repository(m.project_at(one.metadata.workspace, one.project)) }
+    let to = if id == one.project { [] } else { m.only_repository(m.project_at(one.metadata.workspace, id)) }
+    m.opened.filled.give(mut m.opened.repositories, move to, stored)
+}
+
+/// The repository of a project, as work in it starts with it. None when it has several, for then you pick, or when this computer does not have it.
+fn Model.only_repository(m: Model, project: Option<u64>) -> Vec<corvi_api.CheckoutSpec> {
+    let Some(at) = project else { return [] }
+    if m.projects[at].repositories.len() == 1 { idea_specs(m.projects[at]) } else { [] }
+}
+
+/// These parts say what the entry says.
+priv fn Model.put_parts(mut m: Model, e: corvi_api.BacklogEntry, parts: Vec<EntryPart>) {
+    for part in parts {
+        let text = value_of(e, part)
+        match part {
+            .Details => if m.paper(ENTRY_DETAILS) is .Some(at) { m.papers[at].pad.put(text) }
+            .Repositories => m.opened.repositories = e.metadata.repositories.clone()
+            _ => m.opened.form.insert(part, move text)
+        }
+    }
+}
+
+/// Bring the form up to what the entry says now, but for what you edited in it.
+fn Model.follow_entry(mut m: Model) {
+    let Some(one) = m.open_entry() else { return }
+    if !m.opened.is_over(one) {
+        m.opened.begin(one)
+        m.lay_out(ENTRY_DETAILS, "markdown", one.details)
+        m.lay_out(ENTRY_COMMENT, "markdown", "")
+        m.flags.insert(.ConvertAgent, m.habits.convert_agent.get(one.metadata.workspace) ?? false)
+        return
+    }
+    let parts = m.opened.catch_up(one, m.typed_parts())
+    m.put_parts(one, parts)
+}
+
+fn Model.unsaved_parts(m: Model) -> Vec<EntryPart> { if m.open_entry() is .Some(one) { m.opened.unsaved(one, m.typed_parts()) } else { [] } }
+
+/// Whether a comment on the open entry is not posted.
+fn Model.has_comment_begun(m: Model) -> bool { !m.words(ENTRY_COMMENT).trim().is_empty() }
+
+/// Whether a new entry was begun. Closing its dialog keeps it.
+fn Model.has_new_entry(m: Model) -> bool { m.new_entry.is_busy || !m.new_entry.made.is_empty() || !(m.text(.EntryTitle).trim().is_empty() && m.words(NEW_DETAILS).trim().is_empty() && m.new_entry.enclosed.is_empty()) }
+
+fn Model.conflicts(m: Model) -> Vec<EntryPart> { if m.open_entry() is .Some(one) { m.opened.conflicts(one, m.typed_parts()) } else { [] } }
+
+fn Model.save_open_entry(mut m: Model) {
+    let Some(one) = m.open_entry() else { return }
+    let asks: Vec<WindowAsk> = []
+    m.opened.save(one, m.typed_parts(), mut asks)
+    m.do_asked(move asks)
+}
+
+priv fn Model.entry_saved(mut m: Model, one: corvi_api.BacklogEntry) {
+    let has_marked = m.opened.is_over(one) && m.opened.sent.any({ one => one.0 is .Pickup })
+    let parts = m.opened.saved(one, m.typed_parts())
+    m.put_parts(one, parts)
+    if has_marked && one.pickup is .Some(it) { m.habits.pickup_workflow.insert(one.metadata.workspace.clone(), it.workflow.clone()) }
+}
+
+/// Open an entry, or with an empty id go back to the list.
+fn Model.look_at_entry(mut m: Model, id: str) {
+    m.settle()
+    m.turn_to_entry(id)
+}
+
+/// The same, while you may be on another page: what is open there stays.
+priv fn Model.turn_to_entry(mut m: Model, id: str) {
+    // One that is not known is of the same workspace: the entry on the page led to it.
+    let was = std.mem.replace(mut m.opened, OpenedEntry { id: id.clone() })
+    if !id.is_empty() {
+        m.opened.page = if m.listing() is .Some(at) { m.project_key(at) } else { was.page }
+        m.opened.workspace = if m.open_entry() is .Some(one) { one.metadata.workspace.clone() } else { was.workspace }
+    }
+    if m.listing() is .Some(_) { m.finder = m.finder.next() }
+    m.papers.retain({ one => one.pad.name != ENTRY_DETAILS && one.pad.name != ENTRY_COMMENT })
+    m.follow_entry()
+}
+
+// --- What is done
+
+fn Model.triage_deed(mut m: Model, move deed: TriageDeed) {
+    match move deed {
+        .Write { part, text } => if part is .Project { m.move_entry(text) } else { m.opened.write(part, move text) }
+        .Mark(on) => {
+            let Some(one) = m.open_entry() else { return }
+            m.opened.mark(on, m.habits.pickup_workflow.get(one.metadata.workspace) ?? "", m.workflows_in(one.metadata.workspace, m.form_project()).view_of())
+        }
+        .Save => m.save_open_entry()
+        .TakeTheirs => {
+            let Some(one) = m.open_entry() else { return }
+            let parts = m.conflicts()
+            for part in parts { m.opened.base.insert(part, value_of(one, part)) }
+            m.put_parts(one, parts)
+        }
+        .Tag(tag) => {
+            m.entry_list.tag = move tag
+        }
+        .Projectless(on) => m.entry_list.is_projectless = on
+        .Show { entry, workspace } => m.show_entry(entry, workspace)
+        .AskWaits => {
+            m.settle()
+            m.opened.problem = ""
+            m.open_dialog(.EntryWaits)
+        }
+        .Wait(id) => m.opened.toggle_wait(id)
+        .AskMerge => {
+            m.settle()
+            m.opened.problem = ""
+            m.open_dialog(.MergeEntries)
+        }
+        .SearchOthers(text) => m.over.other_search = move text
+        .PickMerge(id) => if m.over.merging.contains(id) { m.over.merging.retain({ one => one != id }) } else { m.over.merging.push(move id) }
+        .Merge => if !m.over.merging.is_empty() && !m.opened.is_busy { m.ask_of_entry("POST", "/merge", std.json.encode(corvi_api.BacklogMerge { sources: m.over.merging.clone() }), .EntryMerged { entry: m.opened.id.clone(), turn: m.over.turn }) }
+        .DropComment(id) => m.ask_of_entry("DELETE", "/comments/${corvi_core.escaped(id)}", "", .Entry { entry: m.opened.id.clone() })
+        .PastePicture => if !m.is_picture_held() { m.picture_ask.is_wanted = true }
+        .DropPicture(name) => if m.is_picture_held() {} else if m.dialog() == .Some(.NewEntry) { m.new_entry.enclosed.retain({ one => one.name != name }) } else { m.ask_of_entry("DELETE", "/images/${corvi_core.escaped(name)}", "", .Entry { entry: m.opened.id.clone() }) }
+        .ShowPicture(path) => {
+            m.open_dialog(.EntryPicture)
+            m.over.picture = move path
+        }
+        .TakeUp(on) => {
+            m.new_entry.takes_up = on
+            m.new_entry.problem = ""
+        }
+        .TakeUpWith(workflow) => {
+            m.new_entry.workflow_picked = move workflow
+            m.new_entry.problem = ""
+        }
+    }
+}
+
+/// The workflows a change in this project can follow, or with an empty one in its workspace; none while they were not read.
+fn Model.workflows_in(m: Model, workspace: str, project: str) -> Vec<corvi_api.WorkflowChoice> { if m.shelf.wizards.get_view(wizard_key(workspace, project)) is .Some(it) { it.workflows.clone() } else { [] } }
+
+fn Model.mark_entry(mut m: Model, status: str) { m.ask_of_entry("PATCH", "", std.json.encode(corvi_api.BacklogPatch { status: .Some(status.clone()) }), .Entry { entry: m.opened.id.clone() }) }
+
+fn Model.comment_entry(mut m: Model) {
+    let text = m.words(ENTRY_COMMENT).trim()
+    if text.is_empty() || m.opened.is_busy { return }
+    m.ask_of_entry("POST", "/comments", std.json.encode(corvi_api.NewComment { text: text.clone() }), .Commented { entry: m.opened.id.clone(), text })
+}
+
+fn Model.delete_entry(mut m: Model) {
+    m.settle()
+    m.ask_of_entry("DELETE", "", "", .Entry { entry: m.opened.id.clone() })
+    m.look_at_entry("")
+}
+
+/// Make a change of the open entry, or go on with the one it became when that is inactive.
+fn Model.convert_entry(mut m: Model) {
+    if m.opened.is_busy { return }
+    if m.open_entry() is .Some(one) && corvi_core.inactive_change(one) is .Some(change) {
+        // It is activated already, from its own page.
+        if m.at_work.contains(change) { return }
+        m.opened.is_busy = true
+        m.opened.problem = ""
+        return m.activate_change(change, m.has(.ConvertAgent), one.id)
+    }
+    m.ask_of_entry("POST", "/convert", std.json.encode(corvi_api.BacklogConversion { starts_agent: m.has(.ConvertAgent) }), .Converted { entry: m.opened.id.clone() })
+}
+
+/// Whether closing the open entry loses nothing: no edits, no comment that is not posted, and nothing that a dialog asks.
+fn Model.can_leave_entry(m: Model) -> bool { m.dialog() is .None && m.unsaved_parts().is_empty() && !m.has_comment_begun() }
+
+/// An agent takes up the change that this entry became, so the list is back for the next one.
+fn Model.close_handed_over(mut m: Model, id: str) { if m.opened.id == id && m.can_leave_entry() { m.turn_to_entry("") } }
+
+/// The same for a change that was made of it. The agent may wait for the change's setup.
+priv fn Model.hand_over(mut m: Model, id: str, change: str) {
+    m.close_handed_over(id)
+    m.notice = "The change ${corvi_core.plain(change)} is made. Its agent starts once the change is set up."
+}
+
+/// Whether an agent starts in a change that is made from a backlog entry is remembered for its workspace.
+fn Model.remember_convert(mut m: Model) { if m.open_entry() is .Some(one) { m.habits.convert_agent.insert(one.metadata.workspace.clone(), m.has(.ConvertAgent)) } }
+
+/// A picture for the entry that is open, or for the new one.
+fn Model.take_entry_picture(mut m: Model, name: str, data: Vec<u8>) {
+    if m.dialog() == .Some(.NewEntry) {
+        let own = m.new_entry.enclose(name, data)
+        m.have_picture(enclosed_name(own), corvi_core.base64_of(data.view_of()))
+        return
+    }
+    let Some(one) = m.open_entry() else { return }
+    m.opened.is_busy = true
+    m.opened.problem = ""
+    m.wishes.push(Wish {
+        request: corvi_core.Request { method: "POST", path: entry_path(one.id, one.metadata.workspace, "/images", "name=${corvi_core.escaped(name)}"), data: data.clone() }, then: .Entry { entry: one.id.clone() }
+    })
+}
+
+// --- The answers
+
+/// An entry of an answer, with its ids as the window has them.
+fn Model.name_entry(m: Model, mut one: corvi_api.BacklogEntry) {
+    one.id = m.known_as(one.id)
+    one.converted_to = m.known_as(one.converted_to)
+    one.merged_into = m.known_as(one.merged_into)
+    if one.became is .Some(it) { one.became = .Some(corvi_api.BecameChange { id: m.known_as(it.id), ..it.clone() }) }
+    for id in mut one.waits_for { id = m.known_as(id) }
+    for wait in mut one.waits {
+        wait.id = m.known_as(wait.id)
+        for id in mut wait.leads_to { id = m.known_as(id) }
+    }
+    one.metadata.change = m.known_as(one.metadata.change)
+    one.metadata.workspace = m.known_as(one.metadata.workspace)
+}
+
+/// The entries of a workspace, as its server answered: all of them, or the open ones. Then the finished ones that are known stay.
+fn Model.entries_read(mut m: Model, workspace: str, is_whole: bool, body: str) {
+    // The workspace may be gone since it was asked.
+    if !m.workspace_ids.contains(workspace) { return }
+    let Ok(it) = try std.json.decode<corvi_api.BacklogList>(body) else { return }
+    for one in mut it.entries {
+        m.name_entry(mut one)
+        one.metadata.workspace = workspace.clone()
+    }
+    let _ = m.shelf.left_out.remove(workspace)
+    if !m.shelf.open_read.contains(workspace) { m.shelf.open_read.push(workspace.clone()) }
+    let has_all = is_whole || it.left_out is .None
+    if it.left_out is .Some(count) { m.shelf.left_out.insert(workspace.clone(), count) }
+    if has_all && !m.shelf.all_read.contains(workspace) { m.shelf.all_read.push(workspace.clone()) }
+    let now = m.opened.id.clone()
+    // The one on the page is read by itself, which says what became of it.
+    m.shelf.entries.retain({ one => one.metadata.workspace != workspace || (one.id == now || !has_all && corvi_core.status_of(one) != "open") && !it.entries.any({ other => other.id == one.id }) })
+    for one in it.entries { m.shelf.entries.push(one.clone()) }
+    m.sort_entries()
+    m.place_entry()
+    m.follow_entry()
+}
+
+priv fn Model.sort_entries(mut m: Model) { m.shelf.entries.sort_by({ a, b => b.created_at.cmp(a.created_at) }) }
+
+/// The entry on the page, as it is now.
+fn Model.entry_read(mut m: Model, id: str, status: u64, body: str) {
+    if status == 200 && (try std.json.decode<corvi_api.BacklogEntry>(body)) is .Ok(one) {
+        m.name_entry(mut one)
+        m.shelf.entries.retain({ other => other.id != one.id })
+        m.shelf.entries.push(one.clone())
+        m.sort_entries()
+        if m.opened.id == id {
+            m.opened.workspace = one.metadata.workspace.clone()
+            m.place_entry()
+            m.follow_entry()
+        }
+        return
+    }
+    if status == 404 { m.shelf.entries.retain({ one => one.id != id }) }
+    if m.opened.id != id || m.open_entry() is .Some(_) { return }
+    m.look_at_entry("")
+    m.notice = if status == 404 { "That entry is no longer here." } else { corvi_core.refusal_of(status, body) }
+}
+
+/// The list has the entry as this answer says it is.
+priv fn Model.shelve_entry(mut m: Model, one: corvi_api.BacklogEntry) { for i in 0..m.shelf.entries.len() { if m.shelf.entries[i].id == one.id { m.shelf.entries[i] = one.clone() } } }
+
+/// The entry that an answer is about; empty for a new one, which has no id yet.
+priv fn Then.entry_of(t: Then) -> str {
+    match t { .Entry { entry } | .EntrySaved { entry } | .EntryMerged { entry, .. } | .Commented { entry, .. } | .Converted { entry } => entry.clone(), _ => "" }
+}
+
+/// What an entry that is not open is called in a notice.
+priv fn Model.name_of_entry(m: Model, id: str) -> str {
+    for one in m.shelf.entries { if one.id == id { return "“${one.description}”" } }
+    "The entry ${corvi_core.plain(id)}"
+}
+
+/// What went wrong with an entry is told on its page, and in a notice when that is not on screen.
+fn Model.tell_of_entry(mut m: Model, id: str, why: str) {
+    if m.opened.id == id { m.opened.problem = why.clone() }
+    if m.opened.id != id || !m.is_entry_shown() { m.notice = "${m.name_of_entry(id)}: $why" }
+}
+
+/// Whether the pictures have to stay as they are: those of a new entry, while they are sent one after another.
+priv fn Model.is_picture_held(m: Model) -> bool { m.dialog() == .Some(.NewEntry) && m.new_entry.is_busy }
+
+fn Model.entry_heard(mut m: Model, then: Then, status: u64, body: str) {
+    let is_good = status >= 200 && status < 300
+    if then is .EntryPicture { path } {
+        if is_good { m.have_picture(path, body) }
+        return
+    }
+    let of = then.entry_of()
+    // The others are about the new one.
+    let is_of_new = of.is_empty()
+    let is_open = !is_of_new && m.opened.id == of
+    if is_of_new { m.new_entry.is_busy = false } else if is_open { m.opened.is_busy = false }
+    m.outdate(.Backlog)
+    if !is_good {
+        let why = corvi_core.refusal_of(status, body)
+        let is_late = then is .EntryMerged { turn, .. } && turn != m.over.turn
+        if is_late { m.notice = "The entries were not merged: $why" }
+        // What was closed meanwhile has no place for it.
+        else if is_of_new { if m.dialog() == .Some(.NewEntry) { m.new_entry.problem = why } else { m.notice = why } }
+        else { m.tell_of_entry(of, why) }
+        return
+    }
+    let saved = if (try std.json.decode<corvi_api.BacklogEntry>(body)) is .Ok(one) {
+        m.name_entry(mut one)
+        m.shelve_entry(one)
+        Option.Some(one)
+    } else { Option<corvi_api.BacklogEntry>.None }
+    match then {
+        .EntrySaved { .. } => if saved is .Some(one) { m.entry_saved(one) }
+        // What you wrote since then stays.
+        .Commented { text, .. } => if is_open && m.words(ENTRY_COMMENT).trim() == text && m.paper(ENTRY_COMMENT) is .Some(at) { m.papers[at].pad.put("") }
+        .EntryMerged { turn, .. } => if turn == m.over.turn { m.settle() }
+        .EntryMade { is_picture } => {
+            if is_picture { if !m.new_entry.enclosed.is_empty() { let _ = m.new_entry.enclosed.remove(0) ?? return } }
+            else if saved is .Some(one) {
+                // A server of before entries had a project does not say it.
+                m.new_entry.made_for = if one.project.is_empty() { m.new_entry_project() } else { one.project.clone() }
+                m.new_entry.made = one.id.clone()
+                m.new_entry.made_in = one.metadata.workspace.clone()
+            }
+            m.send_rest()
+        }
+        .EntryMarked => {
+            if saved is .Some(one) && one.pickup is .Some(it) { m.habits.pickup_workflow.insert(one.metadata.workspace.clone(), it.workflow.clone()) }
+            m.finish_entry()
+        }
+        .Converted { .. } => if (try std.json.decode<corvi_api.BacklogConverted>(body)) is .Ok(it) {
+            m.name_entry(mut it.entry)
+            m.shelve_entry(it.entry)
+            // What is unsaved is over the entry as it is now: a change has no mark for pickup any more.
+            m.follow_entry()
+            if it.agent_started == .Some(true) { m.hand_over(it.entry.id, it.change) }
+            else if it.agent_problem.is_empty() && !(is_open && m.is_entry_shown()) { m.notice = "The change ${corvi_core.plain(it.change)} is made." }
+            else if it.agent_problem.is_empty() {
+                m.awaited = m.known_as(it.change)
+                m.awaited_of = ""
+            }
+            else {
+                // The change is made all the same: you stay to read why, and its button opens it.
+                m.tell_of_entry(of, "The change ${it.change} was made, but its agent did not start: ${it.agent_problem}")
+                if !it.agent_lacks.is_empty() { m.miss_builtin("The agent of ${it.change} did not start: its workspace has no ${it.agent_lacks}.", it.entry.metadata.workspace, it.agent_lacks) }
+            }
+        }
+        _ => {}
+    }
+    m.follow_entry()
+}

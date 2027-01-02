@@ -35,7 +35,7 @@ const paneDescription = (env: Record<string, string | undefined>): string | unde
   if (pane === undefined) return undefined;
   switch (pane.role) {
     case "project":
-      return `Corvi project ${pane.project} of the workspace ${pane.workspace}: its projects, changes, feedback and pickup queue`;
+      return `Corvi project ${pane.project} of the workspace ${pane.workspace}: its projects, changes, backlog and pickup queue`;
     case "change":
       // `harness` and `none`: this pane is not offered the `subagent` tool.
       return env["CORVI_SUBAGENTS"] === "harness" || env["CORVI_SUBAGENTS"] === "none"

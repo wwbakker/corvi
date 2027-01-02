@@ -1,5 +1,5 @@
 ---
-summary: "An entry of feedback names the project it is for, and a new one has to."
+summary: "A backlog entry names the project it is for, and a new one has to."
 from:
   - id: projects-are-folders
     because: "The link is then written down in the entry, as a change has it, and the same for everybody who looks."
@@ -19,4 +19,4 @@ reviewed: 2027-01-01
 | Old entries got a project once, by a migration, and the rest stay without | They can still be read, edited and made into a change. Only the mark for pickup needs a project. |
 | The one repository of a project is filled in, and of several none | With several only the writer knows which. What they chose themselves is never replaced. |
 
-`apps/server/feedback/src/projects.blood` finds the project; the window's side is `apps/window/app/src/feedback`.
+`apps/server/backlog/src/projects.blood` finds the project; the window's side is `apps/window/app/src/backlog`.

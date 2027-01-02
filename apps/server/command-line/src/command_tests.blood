@@ -35,6 +35,8 @@ test "every operation is found by its words and its name, and no two are the sam
 test "what cannot be is refused with what can" {
     std.test.assert_eq("command", no_operation(split("change nothing")).message().starts_with("unknown command: change nothing — change takes list, create, show"), true)
     std.test.assert_eq("halfway", no_operation(split("change repository")).message(), "change repository needs a command: list, add, remove")
+    for words in ["setup subagent.profile.list", "subagent.profile.list"] { std.test.assert_eq("as a tool names it", no_operation(split(words)).message(), "unknown command: $words — in a shell that is corvi subagent profile list") }
+    std.test.assert_eq("a command of its own", no_operation(split("change status")).message().starts_with("unknown command: change status — change takes "), true)
     let operation = named("subagent.await") ?? fail unknown("subagent.await")
     let given = [("turn", number(1)), ("ids", corvi_base.texts_value(["a", "b"]))]
     let refused = match (try prepare(operation, given, .Tool, true)) { .Ok(_) => "", .Err(why) => why.message() }
@@ -42,8 +44,8 @@ test "what cannot be is refused with what can" {
 }
 
 test "a list has a word for each time its flag is there" {
-    let operation = named("feedback.update") ?? fail unknown("feedback.update")
-    let given = given_to(operation, 2, read_arguments(split("feedback update e1 --waits-for a --tags x --waits-for=b")))?
+    let operation = named("backlog.update") ?? fail unknown("backlog.update")
+    let given = given_to(operation, 2, read_arguments(split("backlog update e1 --waits-for a --tags x --waits-for=b")))?
     std.test.assert_eq("lists", given, [("waitsFor", corvi_base.texts_value(["a", "b"])), ("tags", corvi_base.texts_value(["x"])), ("id", corvi_base.text_value("e1"))])
 }
 
@@ -65,7 +67,7 @@ test "a pane has the tools that are its to use" {
     change.subagents = "none"
     change.asks = true
     std.test.assert_eq("told so", !has(change.tools(), "subagent") && has(change.tools(), "inbox"), true)
-    std.test.assert_eq("project", Pane { role: .Project { workspace: "w", id: "p" } }.tools(), ["project", "orchestrator", "feedback", "change", "script", "prompt"])
+    std.test.assert_eq("project", Pane { role: .Project { workspace: "w", id: "p" } }.tools(), ["project", "orchestrator", "backlog", "change", "script", "prompt"])
 }
 
 test "how the questions stand is a line, also when nobody answered" {

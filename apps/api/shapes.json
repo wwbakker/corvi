@@ -122,17 +122,17 @@
     "POST /api/ext/review/changes/:id/shelves": "ShelveResult",
     "POST /api/ext/review/changes/:id/shelves/apply": "ApplyShelfResult",
     "GET /api/ext/review/changes/:id/shelves/patch": "Text",
-    "GET /api/feedback": "FeedbackList",
-    "POST /api/feedback": "FeedbackEntry",
-    "DELETE /api/feedback/:id": "FeedbackDeleted",
-    "GET /api/feedback/:id": "FeedbackEntry",
-    "PATCH /api/feedback/:id": "FeedbackEntry",
-    "POST /api/feedback/:id/comments": "FeedbackEntry",
-    "DELETE /api/feedback/:id/comments/:comment": "FeedbackEntry",
-    "POST /api/feedback/:id/convert": "FeedbackConverted",
-    "POST /api/feedback/:id/images": "FeedbackEntry",
-    "DELETE /api/feedback/:id/images/:name": "FeedbackEntry",
-    "POST /api/feedback/:id/merge": "FeedbackMerged",
+    "GET /api/backlog": "BacklogList",
+    "POST /api/backlog": "BacklogEntry",
+    "DELETE /api/backlog/:id": "BacklogDeleted",
+    "GET /api/backlog/:id": "BacklogEntry",
+    "PATCH /api/backlog/:id": "BacklogEntry",
+    "POST /api/backlog/:id/comments": "BacklogEntry",
+    "DELETE /api/backlog/:id/comments/:comment": "BacklogEntry",
+    "POST /api/backlog/:id/convert": "BacklogConverted",
+    "POST /api/backlog/:id/images": "BacklogEntry",
+    "DELETE /api/backlog/:id/images/:name": "BacklogEntry",
+    "POST /api/backlog/:id/merge": "BacklogMerged",
     "DELETE /api/files": {},
     "GET /api/files/all": "FileList",
     "POST /api/files/copy": "FilePlaced",
@@ -259,11 +259,11 @@
     "POST /api/ext/review/changes/:id/push": "PushRequest",
     "POST /api/ext/review/changes/:id/shelves": "ShelveRequest",
     "POST /api/ext/review/changes/:id/shelves/apply": "ApplyShelfRequest",
-    "POST /api/feedback": "NewFeedback",
-    "PATCH /api/feedback/:id": "FeedbackPatch",
-    "POST /api/feedback/:id/comments": "NewComment",
-    "POST /api/feedback/:id/convert": "FeedbackConversion",
-    "POST /api/feedback/:id/merge": "FeedbackMerge",
+    "POST /api/backlog": "NewBacklogEntry",
+    "PATCH /api/backlog/:id": "BacklogPatch",
+    "POST /api/backlog/:id/comments": "NewComment",
+    "POST /api/backlog/:id/convert": "BacklogConversion",
+    "POST /api/backlog/:id/merge": "BacklogMerge",
     "POST /api/files/copy": "FileCopyBody",
     "POST /api/files/create": "FileCreate",
     "POST /api/files/move": "FileMove",
@@ -417,7 +417,7 @@
       "completedAt?": "string",
       "inactiveSince?": "string",
       "startedAt?": "string",
-      "feedback?": ["ChangeFeedback"],
+      "backlog?": ["ChangeBacklog"],
       "trial?": "ChangeTrial",
       "revision?": "number",
       "userHarnessProfile?": "string",
@@ -643,8 +643,8 @@
         "question.asked",
         "question.answered",
         "review.sent",
-        "feedback.created",
-        "feedback.converted",
+        "backlog.created",
+        "backlog.converted",
         "schedule.approval",
         "schedule.started",
         "schedule.skipped",
@@ -662,7 +662,7 @@
         "notify",
         "update",
         "power",
-        "feedback",
+        "backlog",
         "projects",
         "questions",
         "insights",
@@ -679,7 +679,7 @@
       "secret?": "boolean",
       "env?": "string"
     },
-    "FeedbackComment": {
+    "BacklogComment": {
       "id": "string",
       "source": { "=": ["agent", "user"] },
       "agent?": "string",
@@ -692,16 +692,16 @@
       "source?": { "=": ["agent", "user"] },
       "session?": "Asker"
     },
-    "FeedbackConversion": { "startAgent?": "boolean" },
-    "FeedbackConverted": {
-      "entry": "FeedbackEntry",
+    "BacklogConversion": { "startAgent?": "boolean" },
+    "BacklogConverted": {
+      "entry": "BacklogEntry",
       "changeId": "string",
       "workflowProblem?": "string",
       "agentStarted?": "boolean",
       "agentProblem?": "string",
       "agentLacks?": "string"
     },
-    "NewFeedback": {
+    "NewBacklogEntry": {
       "description": "string",
       "source?": { "=": ["agent", "user"] },
       "kind?": { "=": ["issue", "improvement", "idea"] },
@@ -714,8 +714,8 @@
       "session?": "Asker",
       "imagePaths?": ["string"]
     },
-    "FeedbackDeleted": { "deleted": "string" },
-    "FeedbackEntry": {
+    "BacklogDeleted": { "deleted": "string" },
+    "BacklogEntry": {
       "id": "string",
       "kind": { "=": ["issue", "improvement", "idea"] },
       "status": { "=": ["open", "done", "dismissed"] },
@@ -724,19 +724,19 @@
       "details?": "string",
       "tags": ["string"],
       "images": ["string"],
-      "metadata": "FeedbackOrigin",
+      "metadata": "BacklogOrigin",
       "project?": "string",
       "convertedTo?": "string",
       "became?": "BecameChange",
-      "pickup?": "FeedbackPickup",
-      "comments?": ["FeedbackComment"],
+      "pickup?": "BacklogPickup",
+      "comments?": ["BacklogComment"],
       "mergedInto?": "string",
       "waitsFor?": ["string"],
-      "waits?": ["FeedbackWait"],
+      "waits?": ["BacklogWait"],
       "createdAt": "string",
       "updatedAt": "string"
     },
-    "FeedbackWait": {
+    "BacklogWait": {
       "id": "string",
       "title?": "string",
       "state": { "=": ["waiting", "finished", "stuck"] },
@@ -744,10 +744,10 @@
       "kind?": { "=": ["entry", "change"] },
       "leadsTo?": ["string"]
     },
-    "FeedbackList": { "entries": ["FeedbackEntry"], "leftOut?": "number" },
-    "FeedbackMerge": { "sources": ["string"] },
-    "FeedbackMerged": { "entry": "FeedbackEntry", "merged": ["string"] },
-    "FeedbackOrigin": {
+    "BacklogList": { "entries": ["BacklogEntry"], "leftOut?": "number" },
+    "BacklogMerge": { "sources": ["string"] },
+    "BacklogMerged": { "entry": "BacklogEntry", "merged": ["string"] },
+    "BacklogOrigin": {
       "workspace": "string",
       "machine?": "string",
       "changeId?": "string",
@@ -756,7 +756,7 @@
       "agent?": "string",
       "sessionName?": "string"
     },
-    "FeedbackOriginPatch": {
+    "BacklogOriginPatch": {
       "machine?": { "|": ["string", "null"] },
       "changeId?": { "|": ["string", "null"] },
       "repositories?": ["CheckoutSpec"],
@@ -764,18 +764,18 @@
       "agent?": { "|": ["string", "null"] },
       "sessionName?": { "|": ["string", "null"] }
     },
-    "FeedbackPickup": { "workflow": "string" },
+    "BacklogPickup": { "workflow": "string" },
     "Asker": { "sessionId": "string", "incarnation": "number" },
-    "FeedbackPatch": {
+    "BacklogPatch": {
       "description?": "string",
       "kind?": { "=": ["issue", "improvement", "idea"] },
       "status?": { "=": ["open", "done", "dismissed"] },
       "note?": "NewComment",
       "details?": { "|": ["string", "null"] },
       "tags?": ["string"],
-      "metadata?": "FeedbackOriginPatch",
+      "metadata?": "BacklogOriginPatch",
       "project?": "string",
-      "pickup?": { "|": ["FeedbackPickup", "null"] },
+      "pickup?": { "|": ["BacklogPickup", "null"] },
       "waitsFor?": ["string"]
     },
     "FileChange": {
@@ -1213,7 +1213,7 @@
       "open": "number",
       "cooldownSeconds": "number",
       "freeSlots": "number",
-      "queue": ["FeedbackEntry"],
+      "queue": ["BacklogEntry"],
       "changes": ["OrchestratedChange"],
       "others": ["OtherChange"],
       "prompt?": "string",
@@ -1470,7 +1470,7 @@
       "agentProblem?": "string",
       "agentLacks?": "string"
     },
-    "ChangeFeedback": { "id": "string", "description": "string", "mergedInto?": "string" },
+    "ChangeBacklog": { "id": "string", "description": "string", "mergedInto?": "string" },
     "BecameChange": {
       "id": "string",
       "title": "string",

@@ -89,7 +89,7 @@ workspace's `settings`, where it overrides the other key by key. A project says 
   them; an empty list means none. See [integrations](integrations.md).
 - `extensionSettings`: the settings the extensions declare, under their own name.
 - `historyRemote`: the address of the repository that [the history of plans, answers and
-  feedback](changes.md#earlier-versions-of-plans-and-answers) is pushed to. Only in a workspace's `settings`: each needs one of
+  backlog](changes.md#earlier-versions-of-plans-and-answers) is pushed to. Only in a workspace's `settings`: each needs one of
   its own. Absent, that history stays on this computer.
 - `env`: environment variables added to every `gh`, `az` and Jira call made at this level.
 - `disabledHarnesses`: the harnesses turned off at this level, by id (`["antigravity"]`). A
@@ -200,7 +200,7 @@ type while a save is on its way (**Saving…**) stays, unsaved.
 ### The examples
 
 Corvi ships a few files to start with: the **Feature** workflow and its steps, the prompts **Send PLAN.md
-instructions**, **Follow the workflow**, **Pick up feedback as orchestrator** and **Improve development speed and quality**, a reviewer
+instructions**, **Follow the workflow**, **Pick up the backlog as orchestrator** and **Improve development speed and quality**, a reviewer
 subagent, a bare Pi profile and five query scripts. They are in the folder
 **Examples**, read-only and last under **Files** of every workspace and project. Corvi never uses them from there: a workspace has
 only its own files, and no reference or setting can name an example.
@@ -216,7 +216,7 @@ the one that this Corvi ships. A later version's text never reaches your copy, a
 **Compare with the example** and **Open the example**.
 
 An agent that is started on a workflow is sent the prompt named `workflow`, and one that
-[picks up feedback](interface.md#automated-pickup-and-the-orchestrator) the prompt named `orchestrator`. In a workspace without
+[picks up the backlog](interface.md#automated-pickup-and-the-orchestrator) the prompt named `orchestrator`. In a workspace without
 that prompt it does not start; the window says so and offers to **Copy it in**. Both are sent whatever `enabled` and
 `usableIn` say: those are about the menu and schedules.
 
@@ -276,8 +276,8 @@ Corvi ships five prompts. `brief` (**Send PLAN.md instructions**) asks an agent 
 (**Follow the workflow**) is the prompt the workflow step button's first entry pastes, and the
 first prompt of an agent a change starts on its workflow: it tells the agent to read the workflow
 and its current step through Corvi's tools and go on. Sent from the menu (or `corvi prompt run`) on
-a change with no workflow, it is refused: attach one on the **Workflow** tab first. `orchestrator` (**Pick up feedback as
-orchestrator**) is offered in projects, and opens a new agent there. It is what **Start** on the project's **Feedback** view sends
+a change with no workflow, it is refused: attach one on the **Workflow** tab first. `orchestrator` (**Pick up the backlog as
+orchestrator**) is offered in projects, and opens a new agent there. It is what **Start** on the project's **Backlog** view sends
 too, and a [schedule](interface.md#schedules) can start it.
 
 `improve-development` (**Improve development speed and quality**) is offered in projects too, and is made to be
@@ -518,13 +518,13 @@ starts on, by name (`feature`) or key (`workspace:team/daily`). It is empty by
 default: a change starts
 without a workflow until you choose one.
 
-The [pickup of feedback](interface.md#automated-pickup-and-the-orchestrator) has three settings
+The [pickup of the backlog](interface.md#automated-pickup-and-the-orchestrator) has three settings
 (**Ideation** in the settings of all workspaces or of one). A workspace's projects share them:
 
 - `orchestratorMaxActive`: how many changes of its workspace may have an agent working at the same
   time: the ones a project's agent started, and the ones whose agent you started yourself. A whole number, 1 or
   more, 3 by default.
-- `orchestratorMaxOpen`: how many of the changes the projects' agents started from feedback may be open at once, working or waiting
+- `orchestratorMaxOpen`: how many of the changes the projects' agents started from the backlog may be open at once, working or waiting
   for you. A change frees its place when it is completed, cancelled or made inactive. A whole number, 1 or more; no
   limit by default.
 - `orchestratorCooldownSeconds`: how long a change keeps its slot after its agent stops working, so
@@ -787,7 +787,7 @@ where it was, and the server's log names it; a conversion that failed is tried a
 start, and is on the **Events** page.
 
 Leaving the settings page with unsaved edits asks first: **Save and leave**, **Discard and leave**, or
-**Stay**. Closing Corvi and **Restart now** ask the same, and they also ask when you began an idea, feedback or a
+**Stay**. Closing Corvi and **Restart now** ask the same, and they also ask when you began an idea, a backlog entry or a
 comment and did not send it: then you **Stay**, or **Leave without it**.
 
 The server validates paths, workspace names/IDs, environment names, and worktree-copy names at

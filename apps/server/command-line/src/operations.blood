@@ -91,7 +91,7 @@ fn operations() -> Vec<Operation> {
     let all: Vec<Operation> = []
     for group in [
         change_operations(), workflow_operations(), script_operations(), prompt_operations(), terminal_operations(), subagent_operations(), check_operations()
-        setup_operations(), feedback_operations(), inbox_operations(), orchestrator_operations(), project_operations(), event_operations(), status_operations()
+        setup_operations(), backlog_operations(), inbox_operations(), orchestrator_operations(), project_operations(), event_operations(), status_operations()
     ] { for it in group { all.push(it.clone()) } }
     all
 }
@@ -157,7 +157,7 @@ fn perform(operation: Operation, mut context: Context, given: Given) -> Outcome 
         "script" | "prompt" | "terminal" => run_action(operation.name, mut context, given)?
         "subagent" => if operation.tool == "setup" { run_setup(operation.name, mut context, given)? } else { run_subagent(operation.name, mut context, given)? }
         "harness" | "workspace" | "setup" => run_setup(operation.name, mut context, given)?
-        "feedback" => run_feedback(operation.name, mut context, given)?
+        "backlog" => run_backlog(operation.name, mut context, given)?
         "checks" => run_checks(operation.name, mut context, given)?
         "inbox" => run_inbox(operation.name, mut context, given)?
         "orchestrator" => run_orchestrator(operation.name, mut context, given)?

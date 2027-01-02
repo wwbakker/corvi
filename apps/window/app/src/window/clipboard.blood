@@ -36,7 +36,7 @@ priv fn letter_of(clip: FieldClip) -> u32 {
 }
 
 /// Give the field that has the keyboard the key that Blood knows for what was asked, or the page when nothing you type in has it:
-/// in feedback that pastes a picture. True when it has to be drawn again.
+/// in a backlog entry that pastes a picture. True when it has to be drawn again.
 fn Model.clip_field(mut m: Model, mut scene: ui.Scene<Msg>) -> bool {
     let Some(clip) = std.mem.take(mut m.field_clip) else { return false }
     let of = scene.focused()
@@ -70,13 +70,13 @@ fn answer(mut m: Model, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> 
 /// 4 MiB on Linux, 64 MiB on macOS.
 const NOTHING_TO_PASTE: str = "Nothing on the clipboard can be pasted here, or it is too large."
 
-/// Paste the clipboard's text into the pad that asked for it. In feedback it may stand for a picture, which is looked for first.
+/// Paste the clipboard's text into the pad that asked for it. In a backlog entry it may stand for a picture, which is looked for first.
 /// True when the window has to be drawn again: what is on screen was drawn before this.
 fn Model.paste_into(mut m: Model, name: str, text: str) -> bool {
     if (name == ENTRY_DETAILS || name == ENTRY_COMMENT || name == NEW_DETAILS) && (text.is_empty() || may_be_files(text, std.os.macos())) {
-        m.triage.unsure = text.clone()
-        m.triage.unsure_on = name.clone()
-        m.triage.wants_picture = true
+        m.picture_ask.text = text.clone()
+        m.picture_ask.into = name.clone()
+        m.picture_ask.is_wanted = true
         return false
     }
     if text.is_empty() { m.notice = NOTHING_TO_PASTE } else { m.write_on(name, .Paste(text.clone()), Room {}) }

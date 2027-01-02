@@ -431,23 +431,24 @@ test "a file of the configuration is looked for in the workspace of the change y
 test "an entry of another server makes place for the list when its change has an agent" {
     let m = both()
     let entry = "{\"id\":\"e1\",\"kind\":\"idea\",\"status\":\"open\",\"source\":\"user\",\"description\":\"Slow\",\"tags\":[],\"images\":[],\"createdAt\":\"x\",\"updatedAt\":\"x\",\"metadata\":{\"workspace\":\"main\",\"repositories\":[]}}"
-    m.go(.Feedback)
+    m.projects.push(Project { id: "p", title: "P", workspace: m.workspace_ids[1].clone() })
+    m.go(.Project { at: m.projects.len() - 1, view: .Backlog })
     m.hearing = "acme"
     m.granted(.Entries { workspace: m.workspace_ids[1].clone() }, 200, "{\"entries\":[$entry]}")
     let id = m.shelf.entries[0].id.clone()
     assert id != "e1"
     m.update(.OpenEntry(id))
-    m.granted(.Converted, 201, "{\"entry\":$entry,\"changeId\":\"a\",\"agentStarted\":true}")
+    m.granted(.Converted { entry: m.opened.id.clone() }, 201, "{\"entry\":$entry,\"changeId\":\"a\",\"agentStarted\":true}")
     m.hearing = ""
-    assert m.entry.is_empty() && m.notice.starts_with("The change a is made.")
+    assert m.opened.id.is_empty() && m.notice.starts_with("The change a is made.")
 }
 
 test "a folder on two computers has the branches of each, on the page and in the dialog over it" {
     let m = both()
     m.update(.Go(.NewIdea))
     m.update(.ToggleRepository("/r/web"))
-    m.update(.Show(.NewFeedback))
-    m.triage.made_in = m.workspace_ids[1].clone()
+    m.update(.Show(.NewEntry))
+    m.new_entry.made_in = m.workspace_ids[1].clone()
     m.update(.ToggleRepository("/r/web"))
     m.follow()
     let answered = 0u64

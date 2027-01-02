@@ -77,7 +77,7 @@ fn plan_answer(text: str) -> corvi_web.Answer { corvi_base.answer_json(200, corv
 fn answer_change(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
     needs {
         corvi_base.Commands, corvi_base.News, corvi_calls.Answers, corvi_calls.Calls, corvi_changes.Changes, corvi_changes.Errands, corvi_changes.Projects, corvi_changes.Sessions, corvi_changes.Trackers
-        corvi_change_workflow.Agents, corvi_change_workflow.Starts, corvi_event_log.EventLog, corvi_feedback.Entries, corvi_settings.Settings, corvi_terminals.Outfitter, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Stdio, corvi_trackers.azure.Finders
+        corvi_change_workflow.Agents, corvi_change_workflow.Starts, corvi_event_log.EventLog, corvi_backlog.Entries, corvi_settings.Settings, corvi_terminals.Outfitter, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Stdio, corvi_trackers.azure.Finders
     } fails { corvi_base.Refusal } {
     match found.id {
         CHANGES => {
@@ -112,7 +112,7 @@ fn answer_change(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
         match found.id {
             CHANGE => {
                 let view = change.view()
-                view.feedback = corvi_feedback.sources_of(change)?
+                view.backlog = corvi_backlog.sources_of(change)?
                 corvi_base.answer_json(200, view)
             }
             CANCEL | DEACTIVATE => stop_work(found.id, change, ask)?
@@ -253,13 +253,13 @@ fn answer_one(id: u32, change: corvi_changes.Change, ask: corvi_web.Ask) -> corv
     }
 }
 
-/// Says that a change has another state: the feedback that it came from is listed otherwise then, and its questions count or do not.
-fn tell_of_state() needs { corvi_base.News } { for what in ["changes", "feedback", "questions"] { corvi_base.News.announce(what) } }
+/// Says that a change has another state: the backlog entry that it came from is listed otherwise then, and its questions count or do not.
+fn tell_of_state() needs { corvi_base.News } { for what in ["changes", "backlog", "questions"] { corvi_base.News.announce(what) } }
 
 /// Cancels a change, or makes it inactive.
 fn stop_work(id: u32, change: corvi_changes.Change, ask: corvi_web.Ask) -> corvi_web.Answer
     needs {
-        corvi_base.Commands, corvi_base.News, corvi_changes.Changes, corvi_changes.Sessions, corvi_changes.Trackers, corvi_event_log.EventLog, corvi_feedback.Entries, corvi_settings.Settings
+        corvi_base.Commands, corvi_base.News, corvi_changes.Changes, corvi_changes.Sessions, corvi_changes.Trackers, corvi_event_log.EventLog, corvi_backlog.Entries, corvi_settings.Settings
         std.sys.Clock, std.sys.Fs
     } fails { corvi_base.Refusal } {
     let can_force = corvi_base.read_body<corvi_api.Force>(ask)?.force ?? false
@@ -269,7 +269,7 @@ fn stop_work(id: u32, change: corvi_changes.Change, ask: corvi_web.Ask) -> corvi
         .Asks { hurdle } => corvi_base.answer_json(409, hurdle)
         .Done { change, notes, loose } => {
             let said = corvi_api.ChangeCancelled { change: change.view(), notes: notes.clone(), loose: loose.clone() }
-            if id == DEACTIVATE { if (try corvi_feedback.take_marks_off(change)) is .Err(refusal) { said.notes.push("its feedback is still marked for pickup: ${refusal.message()}") } }
+            if id == DEACTIVATE { if (try corvi_backlog.take_marks_off(change)) is .Err(refusal) { said.notes.push("its backlog entry is still marked for pickup: ${refusal.message()}") } }
             tell_of_state()
             corvi_base.answer_json(200, said)
         }

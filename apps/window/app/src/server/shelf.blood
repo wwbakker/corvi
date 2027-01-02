@@ -17,15 +17,17 @@ pub struct Shelf {
     questions: corvi_api.QuestionsOverview = corvi_api.QuestionsOverview { changes: [] }
     /// What is asked in inactive changes, of those that were looked at. It waits with the change, so it is not among the rest.
     asked_inactive: Vec<corvi_api.AskingChange> = []
-    /// The feedback that the changes came from, of those that were looked at.
-    came_from: Map<str, Vec<corvi_api.ChangeFeedback>> = Map.new()
+    /// The backlog entries that the changes came from, of those that were looked at.
+    came_from: Map<str, Vec<corvi_api.ChangeBacklog>> = Map.new()
     /// By the server that has them, the newest first, and where its older ones start when there are.
     events: Map<str, Vec<corvi_api.LoggedEvent>> = Map.new()
     older: Map<str, str> = Map.new()
-    entries: Vec<corvi_api.FeedbackEntry> = []
+    entries: Vec<corvi_api.BacklogEntry> = []
     /// How many finished ones a workspace has, where only its open ones were read last; and the workspaces of which all were read once.
     left_out: Map<str, u64> = Map.new()
+    /// The workspaces whose entries were read: all of them, and at least the open ones.
     all_read: Vec<str> = []
+    open_read: Vec<str> = []
     pointers: Map<str, corvi_api.FlowPointer> = Map.new()
     /// The workflow of a change by its id; none when it has none.
     flows: Vec<(str, Option<corvi_flow.Flow>)> = []
@@ -119,7 +121,7 @@ fn Model.outdate_from(mut m: Model, source: str, topic: corvi_core.Topic) {
     m.shelf.asked.retain({ one => one.topic != topic || corvi_core.source_in(one.path) != source })
     if topic.is_of_agents() { m.outdate_from(source, .Agents) }
     // What an entry waits for can be a change, or have become one.
-    if topic is .Changes && m.shelf.entries.any({ one => !one.waits_for.is_empty() }) { m.outdate_from(source, .Feedback) }
+    if topic is .Changes && m.shelf.entries.any({ one => !one.waits_for.is_empty() }) { m.outdate_from(source, .Backlog) }
 }
 
 /// A subagent is a window and a record.
@@ -257,13 +259,13 @@ fn Model.follow(mut m: Model) {
     m.follow_repositories()
     m.follow_branches()
     if m.dialog() == .Some(.EndChange) && m.over.asking.ending is .Cancel { m.want_entries_of(corvi_core.source_of(m.over.asking.change)) }
-    if m.dialog() == .Some(.NewFeedback) { m.want_wizard(m.new_entry_workspace(), m.new_entry_project()) }
+    if m.dialog() == .Some(.NewEntry) { m.want_wizard(m.new_entry_workspace(), m.new_entry_project()) }
     match m.screen {
         .Change { at, view } => {
             if at >= m.changes.len() { return }
             let id = m.changes[at].id.clone()
             let of = change_path(id)
-            m.want(of, .Feedback, .CameFrom { change: id.clone() })
+            m.want(of, .Backlog, .CameFrom { change: id.clone() })
             if view is .Questions && m.changes[at].state is .Inactive { m.want("$of/questions", .Questions, .AskedInactive { change: id.clone() }) }
             if view is .Plan { m.want("$of/plan", .Changes, .Plan { change: id.clone() }) }
             m.want("$of/workflow", .Changes, .Flow { change: id.clone() })
@@ -275,13 +277,13 @@ fn Model.follow(mut m: Model) {
         .NewIdea => m.look_up_wizard()
         .Project { .. } | .Workspace { .. } => {
             m.follow_config()
+            if m.listing() is .Some(at) { m.follow_backlog(at) }
             if m.screen is .Project { at, view: .Settings } && at < m.projects.len() { m.follow_project_settings(at) }
             if m.open_settings() is .Some(page) { m.follow_settings(page) }
         }
         .AzureDevops => m.follow_azure()
         .Settings { page } => m.follow_settings(page)
         .Events => m.follow_events()
-        .Feedback { .. } => m.follow_feedback()
         _ => {}
     }
 }
@@ -323,11 +325,11 @@ fn Model.shelve(mut m: Model, then: Then, body: str) {
             m.shelf.asked_inactive.push(corvi_api.AskingChange { id: change.clone(), title: "", mode: "corvi", questions: move it.questions, stale: [] })
         }
         .CameFrom { change } => if (try std.json.decode<corvi_api.Change>(body)) is .Ok(it) {
-            for one in mut it.feedback {
+            for one in mut it.backlog {
                 one.id = m.known_as(one.id)
                 one.merged_into = m.known_as(one.merged_into)
             }
-            m.shelf.came_from.insert(change.clone(), move it.feedback)
+            m.shelf.came_from.insert(change.clone(), move it.backlog)
         }
         // One of the filter before comes too late.
         .Events { path, is_more } => if (m.shelf.events_asked.get(m.hearing) ?? "") == path && (try std.json.decode<corvi_api.EventLogPage>(body)) is .Ok(it) {

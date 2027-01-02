@@ -1,5 +1,5 @@
 /// What is done with entries, besides making a change of one.
-namespace corvi_feedback
+namespace corvi_backlog
 
 /// Keeps a new entry, with copies of these pictures or not at all.
 pub fn create(draft: Draft, images: [str]) -> Entry
@@ -19,7 +19,7 @@ pub fn create(draft: Draft, images: [str]) -> Entry
     }
     let who = if entry.it.source == "user" { "you" } else if entry.it.metadata.agent.is_empty() { "an agent" } else { entry.it.metadata.agent.clone() }
     corvi_event_log.EventLog.record(corvi_event_log.Happening {
-        kind: "feedback.created", title: "Feedback from $who", detail: entry.it.description.clone(), workspace: draft.workspace.clone(), project: entry.it.project.clone(), change: entry.it.metadata.change.clone()
+        kind: "backlog.created", title: "Backlog entry from $who", detail: entry.it.description.clone(), workspace: draft.workspace.clone(), project: entry.it.project.clone(), change: entry.it.metadata.change.clone()
     })
     entry
 }
@@ -43,11 +43,11 @@ fn status_kept(entry: Entry, asked: str) -> str needs { corvi_changes.Changes } 
 }
 
 /// Changes what `body` names. With a note, which says why, the entry has to get a status too.
-pub fn edit(workspace: str, id: str, sent: corvi_api.FeedbackPatch, body: std.json.Value, note: Option<Remark>) -> Entry
+pub fn edit(workspace: str, id: str, sent: corvi_api.BacklogPatch, body: std.json.Value, note: Option<Remark>) -> Entry
     needs { Entries, corvi_changes.Changes, corvi_changes.Projects } fails { corvi_base.Refusal } {
     if sent.project is .Some(project) {
         let project = project.trim().clone()
-        if project.is_empty() { fail corvi_base.wrong("feedback needs a project") }
+        if project.is_empty() { fail corvi_base.wrong("a backlog entry needs a project") }
         // One that is closed or gone may stay where it is.
         if project != Entries.find(workspace, id)?.it.project { must_take_work(workspace, project)? }
     }
@@ -57,10 +57,10 @@ pub fn edit(workspace: str, id: str, sent: corvi_api.FeedbackPatch, body: std.js
         must_be_something(workspace, clean_words(ids).filter { it => !known.contains(it) })?
     }
     let word = sent.status
-    let sent = if word is .Some(asked) { corvi_api.FeedbackPatch { status: .Some(status_kept(Entries.find(workspace, id)?, asked)?), ..sent.clone() } } else { sent.clone() }
+    let sent = if word is .Some(asked) { corvi_api.BacklogPatch { status: .Some(status_kept(Entries.find(workspace, id)?, asked)?), ..sent.clone() } } else { sent.clone() }
     let note = note ?? return Entries.edit(workspace, id, { entry => try edited(entry, sent, body) })?
     let word = word ?? fail corvi_base.wrong("a note needs the status it explains")
-    Entries.remark(workspace, id, note, .Some(word_of<corvi_api.FeedbackStatus>("status", word)?), { entry => try edited(entry, sent, body) })?
+    Entries.remark(workspace, id, note, .Some(word_of<corvi_api.BacklogStatus>("status", word)?), { entry => try edited(entry, sent, body) })?
 }
 
 pub fn comment(workspace: str, id: str, remark: Remark) -> Entry needs { Entries } fails { corvi_base.Refusal } { Entries.remark(workspace, id, remark, .None, { entry => .Ok(entry.record.clone()) })? }

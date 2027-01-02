@@ -70,16 +70,16 @@ test "a text that is only read offers nothing that changes it" {
 }
 
 test "the menu of a text in a dialog leaves the dialog open" {
-    let d = Desk.opened([.Show(.NewFeedback)])
+    let d = Desk.opened([.Show(.NewEntry)])
     let _ = d.m.paste_into(NEW_DETAILS, "two")
     d.show()
     d.open_aside(NEW_DETAILS, 1)
-    assert d.m.dialog() == .Some(.NewFeedback) && d.take("Select all")
+    assert d.m.dialog() == .Some(.NewEntry) && d.take("Select all")
     d.open_aside(NEW_DETAILS, 1)
-    assert d.take("Copy") && d.m.copied == .Some("two") && d.m.dialog() == .Some(.NewFeedback)
+    assert d.take("Copy") && d.m.copied == .Some("two") && d.m.dialog() == .Some(.NewEntry)
     d.open_aside(NEW_DETAILS, 1)
     d.send(.Key { key: .Escape })
-    assert d.m.hung is .None && d.m.dialog() == .Some(.NewFeedback)
+    assert d.m.hung is .None && d.m.dialog() == .Some(.NewEntry)
 }
 
 test "after its menu the keyboard is the text's, wherever it was before" {

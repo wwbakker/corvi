@@ -118,7 +118,6 @@ priv fn pages(m: Model, p: Palette, mut v: ui.View<Msg>) {
     place(mut v, p, "archive", .Change, "Change archive", m.screen is .Archive, "", .Go(.Archive))
     if m.has_page("azure-devops") { place(mut v, p, "azure-devops", .Page, "Azure DevOps", m.screen is .AzureDevops, "", .Go(.AzureDevops)) }
     if m.has_page("leftovers") { place(mut v, p, "leftovers", .Leftovers, "Leftovers", m.screen is .Leftovers, "", .Go(.Leftovers)) }
-    place(mut v, p, "feedback", .Feedback, "Feedback", m.screen is .Feedback, "", .Go(.Feedback))
     place(mut v, p, "events", .Events, "Events", m.screen is .Events, "", .Go(.Events))
 }
 
@@ -152,7 +151,6 @@ priv fn page(m: Model, p: Palette, mut v: ui.View<Msg>) {
         .Workspace { at, view } => if at < m.workspace_ids.len() { workspace_screen(m, p, at, view, mut v) }
         .AzureDevops => azure_screen(m, p, mut v)
         .Leftovers => leftovers_screen(m, p, mut v)
-        .Feedback => feedback_screen(m, p, mut v)
         .Events => events_screen(m, p, mut v)
         .Settings { page } => settings_screen(m, p, page, mut v)
     }

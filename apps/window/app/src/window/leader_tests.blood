@@ -168,7 +168,7 @@ test "the mode ends when the pointer is pressed, and when something else opens" 
     assert d.click("$PAGES/events")
     assert d.m.screen is .Events && !d.m.leader.is_on
     d.lead_with("x")
-    assert d.m.dialog() == .Some(.NewFeedback) && !d.m.leader.is_on
+    assert d.m.dialog() == .Some(.NewEntry) && !d.m.leader.is_on
 }
 
 test "it starts from a text that is typed in, which has the keyboard again after it" {
@@ -275,7 +275,7 @@ test "a number types in a field, opens a menu, and goes to a tree" {
 }
 
 /// Whether a node is that control or in it.
-priv fn Desk.is_within(d: Desk, node: ui.Id, control: ui.Id) -> bool {
+fn Desk.is_within(d: Desk, node: ui.Id, control: ui.Id) -> bool {
     let (.Some(at), .Some(of)) = (d.w.slab.v.decl.find(node), d.w.slab.v.decl.find(control)) else { return false }
     at >= of && at < d.w.slab.v.decl.end[of.to_u64()]
 }
@@ -315,7 +315,7 @@ test "every control has a key, also in a dialog, and every one of a page has a p
 test "the keys stay on where nothing is typed in, and go where something is" {
     let d = Desk.opened([.Go(.Change { at: 1, view: .Dashboard })])
     d.lead_with("")
-    for (key, screen) in [("e", Screen.Archive), ("y", .Feedback), ("i", .Events), ("z", .Settings { page: APPEARANCE })] {
+    for (key, screen) in [("e", Screen.Archive), ("i", .Events), ("z", .Settings { page: APPEARANCE })] {
         d.keys(key)
         assert d.m.screen == screen && d.m.leader.is_on
     }
@@ -335,10 +335,10 @@ test "a look before the next page is drawn does not end the mode" {
     let d = Desk.at_files()
     d.lead_with("")
     let cmds: ui.Cmds<Msg> = ui.Cmds.new()
-    on(mut d.m, .Leader(.Typed("y")), mut cmds)
+    on(mut d.m, .Leader(.Typed("i")), mut cmds)
     // The window still shows the tree.
     let _ = d.m.find_caps(d.w)
-    assert d.m.screen == .Feedback && !d.m.leader.is_found && !d.m.is_look_due()
+    assert d.m.screen == .Events && !d.m.leader.is_found && !d.m.is_look_due()
     d.show()
     assert d.m.leader.is_on && d.m.leader.is_found
 }

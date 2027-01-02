@@ -13,7 +13,7 @@ pub struct Places {
     /// What the installed app and its speech program keep.
     data: str
     cache: str
-    /// What this computer keeps for each workspace, such as feedback.
+    /// What this computer keeps for each workspace, such as backlog.
     workspaces_data: str
     projects: str
     /// The environment the program was started with.

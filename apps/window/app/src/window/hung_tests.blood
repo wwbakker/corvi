@@ -52,7 +52,7 @@ test "the keyboard goes through a menu, and back to where it was" {
 }
 
 test "Escape closes a menu in a dialog, and then the dialog" {
-    let d = Desk.opened([.Show(.NewFeedback)])
+    let d = Desk.opened([.Show(.NewEntry)])
     assert d.click("dialog/middle/panel/fields/inside/more/change/Choice.EntryChange/button")
     assert d.m.hangs("Choice.EntryChange")
     d.send(.Key { key: .Escape })

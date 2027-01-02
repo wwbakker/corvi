@@ -6,7 +6,7 @@ const SETUP: str = "setup"
 const SETUP_KEY: str = "setupKey"
 /// The prompt that tells an agent to follow the workflow of its change.
 pub const WORKFLOW_PROMPT: str = "workflow"
-/// The prompt that tells an agent of a project to pick up its feedback.
+/// The prompt that tells an agent of a project to pick up its backlog.
 pub const ORCHESTRATOR_PROMPT: str = "orchestrator"
 
 bundle Terms = { corvi_changes.Projects, corvi_settings.Settings, corvi_terminals.Outfitter, corvi_terminals.Terminals, std.sys.Fs }

@@ -48,7 +48,7 @@ test "the window opens at the project that was used last, once that is known" {
     other.office_heard(.Listed { workspace: "oss" }, 200, "{\"projects\":[${record_of("api", "Api", "")}]}")
     assert other.screen is .Archive
     other.office_heard(.Listed { workspace: "home" }, 200, "{\"projects\":[]}")
-    assert other.screen == .Project { at: 0, view: .Overview }
+    assert other.screen == .Project { at: 0, view: .Backlog }
     // Where you went meanwhile you stay.
     let gone = Model.empty()
     gone.recall(corvi_core.Habits { last_project: "oss/web", ..corvi_core.Habits.nothing() })

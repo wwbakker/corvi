@@ -1,5 +1,5 @@
 ---
-summary: "Corvi copies the small text files of a workspace's changes and feedback to a git repository of its own, commits them each minute, and pushes that where the user said."
+summary: "Corvi copies the small text files of a workspace's changes and of its backlog to a git repository of its own, commits them each minute, and pushes that where the user said."
 from:
   - id: plain-files-on-disk
     because: "Git already stores, versions and compares text files, so a copy in a repository is all that a history takes."
@@ -8,7 +8,7 @@ from:
   - id: simplicity
     because: "A folder with only copies needs no rules for the checkouts, archives and transcripts that are around the files."
 context: >
-  The files are in three places: the changes, their archive and the feedback. Those of 350 changes are about 9 MB,
+  The files are in three places: the changes, their archive and the backlog. Those of 350 changes are about 9 MB,
   beside 3.7 GB of transcripts.
 reviewed: 2027-01-01
 ---
@@ -27,6 +27,6 @@ reviewed: 2027-01-01
 
 ## Trade-off
 
-A deleted feedback entry stays in the folder and in the backup, and what is overwritten within a minute is lost.
+A deleted backlog entry stays in the folder and in the backup, and what is overwritten within a minute is lost.
 
 The code is in `apps/server/history`.

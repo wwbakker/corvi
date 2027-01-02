@@ -158,18 +158,18 @@ test "the bytes of a file go out as they are" {
     assert sent[sent.len() - 3] == 0 && sent[sent.len() - 2] == 255 && sent[sent.len() - 1] == 10
 }
 
-test "an edit of feedback says what goes out of it, and nothing of what stays" {
-    std.test.assert_eq("status", std.json.encode(corvi_api.FeedbackPatch { status: .Some("done") }), "{\"status\":\"done\"}")
-    let edit = corvi_api.FeedbackPatch { details: .Some(.None), pickup: .Some(.None), tags: .Some([]), metadata: .Some(corvi_api.FeedbackOriginPatch { machine: .Some(.None), agent: .Some(.Some("pi")) }) }
+test "an edit of a backlog entry says what goes out of it, and nothing of what stays" {
+    std.test.assert_eq("status", std.json.encode(corvi_api.BacklogPatch { status: .Some("done") }), "{\"status\":\"done\"}")
+    let edit = corvi_api.BacklogPatch { details: .Some(.None), pickup: .Some(.None), tags: .Some([]), metadata: .Some(corvi_api.BacklogOriginPatch { machine: .Some(.None), agent: .Some(.Some("pi")) }) }
     std.test.assert_eq("edit", std.json.encode(edit), "{\"details\":null,\"tags\":[],\"metadata\":{\"machine\":null,\"agent\":\"pi\"},\"pickup\":null}")
-    std.test.assert_eq("pickup", std.json.encode(corvi_api.FeedbackPatch { pickup: .Some(.Some(corvi_api.FeedbackPickup { workflow: "workspace:feature" })) }), "{\"pickup\":{\"workflow\":\"workspace:feature\"}}")
-    std.test.assert_eq("convert", std.json.encode(corvi_api.FeedbackConversion {}), "{\"startAgent\":false}")
+    std.test.assert_eq("pickup", std.json.encode(corvi_api.BacklogPatch { pickup: .Some(.Some(corvi_api.BacklogPickup { workflow: "workspace:feature" })) }), "{\"pickup\":{\"workflow\":\"workspace:feature\"}}")
+    std.test.assert_eq("convert", std.json.encode(corvi_api.BacklogConversion {}), "{\"startAgent\":false}")
 }
 
-test "feedback is found by its words, its tags and what was said about it" {
-    let one = corvi_api.FeedbackEntry {
+test "a backlog entry is found by its words, its tags and what was said about it" {
+    let one = corvi_api.BacklogEntry {
         id: "e1", kind: "idea", status: "open", source: "user", description: "Faster lists", details: "They **blink**", tags: ["ui"], created_at: "x", updated_at: "x", images: []
-        metadata: corvi_api.FeedbackOrigin { workspace: "default", repositories: [] }, comments: [corvi_api.FeedbackComment { id: "c", source: "user", agent: "", text: "Not on macOS", status: "", created_at: "x" }]
+        metadata: corvi_api.BacklogOrigin { workspace: "default", repositories: [] }, comments: [corvi_api.BacklogComment { id: "c", source: "user", agent: "", text: "Not on macOS", status: "", created_at: "x" }]
     }
     for words in ["", " LISTS ", "blink", "ui", "macos", "e1"] { assert entry_says(one, words) }
     assert !entry_says(one, "terminal") && can_merge_entry(one)

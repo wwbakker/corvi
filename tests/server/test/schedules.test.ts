@@ -672,11 +672,11 @@ test("a time that comes while the last run is unfinished is skipped, and one tha
 test("a schedule that waits for a slot stays due until a change that is worked on makes room", async () => {
   const source = await repositoryWithRemote(corvi.root(), "busy");
   const id = await project("Busy", "alpha", [source]);
-  const entry = await api.post("/api/feedback?workspace=alpha", {
+  const entry = await api.post("/api/backlog?workspace=alpha", {
     description: "Keep busy",
     repositories: [{ path: source, location: "new", branch: { kind: "change" } }],
   });
-  await api.patch(`/api/feedback/${entry.body.id}?workspace=alpha`, { pickup: { workflow: "feature" } });
+  await api.patch(`/api/backlog/${entry.body.id}?workspace=alpha`, { pickup: { workflow: "feature" } });
   const busy = await api.post(`/api/orchestrator/start?workspace=alpha&project=${id}`, {
     entry: entry.body.id,
   });

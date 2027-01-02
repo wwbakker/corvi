@@ -2,8 +2,8 @@
 namespace corvi_desktop
 
 /// The pages that there is one of, by the name that is kept of them.
-const SINGLE_PAGES: [(Screen, str); 6] = [
-    (Screen.Archive, "archive"), (.NewIdea, "new-idea"), (.AzureDevops, "azure-devops"), (.Leftovers, "leftovers"), (.Feedback, "feedback"), (.Events, "events")
+const SINGLE_PAGES: [(Screen, str); 5] = [
+    (Screen.Archive, "archive"), (.NewIdea, "new-idea"), (.AzureDevops, "azure-devops"), (.Leftovers, "leftovers"), (.Events, "events")
 ]
 
 /// What to keep of the window when it begins again.
@@ -74,7 +74,7 @@ fn Model.page_to_return(m: Model) -> Option<Screen> {
             m.refind(.Change { at: 0, view }, kept.of)
         }
         "project" => {
-            let view = ProjectView.Overview
+            let view = ProjectView.Backlog
             for (one, _, name) in PROJECT_VIEWS { if name == kept.view { view = one } }
             m.refind(.Project { at: 0, view }, kept.of)
         }

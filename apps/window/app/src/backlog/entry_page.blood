@@ -1,26 +1,37 @@
-/// How feedback is drawn: the list, an entry with its form, and their dialogs.
+/// How the backlog is drawn: the list, an entry with its form, and their dialogs.
 namespace corvi_desktop
 
 priv const WITHOUT_PROJECT: str = "This entry is for no project that is open, so nobody picks it up. Pick one above."
 
-fn feedback_screen(m: Model, p: Palette, mut v: ui.View<Msg>) {
-    page_box(m, mut v) { mut v =>
-        title_bar(m, mut v, p, "Feedback") { mut v => button(mut v, p, "new", "New feedback", .Primary, .Show(.NewFeedback)) }
-        sheet(mut v, p) { mut v =>
-            v.scroll("scroll", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(24.0, 18.0) }) { mut v =>
-                card(mut v, p, "content") { mut v =>
-                    if m.open_entry() is .Some(one) { entry_page(m, p, one, mut v) } else if m.entry.is_empty() { entries(m, p, mut v) } else { entry_to_come(m, p, mut v) }
-                }
+/// Where the list or the open entry is.
+const ENTRIES_PLACE: str = "$SHOWN_PLACE/scroll/backlog/content"
+
+/// The backlog of a project: what its pickup does with it, and the list; or the entry that is open.
+fn project_backlog(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
+    v.scroll("scroll", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.col("backlog", ui.Box { gap: 12.0 }) { mut v =>
+            if m.is_entry_shown() {
+                card(mut v, p, "content") { mut v => if m.open_entry() is .Some(one) { entry_page(m, p, one, mut v) } else { entry_to_come(m, p, mut v) } }
+                return
             }
+            card(mut v, p, "orchestrator") { mut v => orchestrator(m, p, at, mut v) }
+            card(mut v, p, "content") { mut v => entries(m, p, at, mut v) }
         }
     }
+}
+
+/// How wide the list and an entry are drawn: as it was measured, and before that by how the page is shared.
+priv fn Model.list_width(m: Model) -> f32 {
+    if m.shown_room.w > 0.0 { return m.shown_room.w }
+    let room = m.room_for_both()
+    if m.split_of(m.strip().view_of()) is .Both { room * (100.0 - m.terminal_share()) / 100.0 } else { room }
 }
 
 /// It was opened from another one and is not read yet.
 priv fn entry_to_come(m: Model, p: Palette, mut v: ui.View<Msg>) {
     v.row("head", ui.Box { h: .Fixed(32.0), gap: 9.0, align: .Center }) { mut v =>
-        icon_button(mut v, p, "back", .Back, "All feedback", p.muted, false, .OpenEntry(""))
-        let source = corvi_core.source_of(m.entry)
+        icon_button(mut v, p, "back", .Back, "Back to the list", p.muted, false, .OpenEntry(""))
+        let source = corvi_core.source_of(m.opened.id)
         say(mut v, "reading", if m.answers(source) { "Reading the entry…" } else { "${m.source_name(source)} does not answer, so this entry cannot be read now." }, 13.0, ui.FACE_REGULAR, p.muted)
     }
 }
@@ -39,57 +50,61 @@ priv fn kind_tabs(p: Palette, now: str, mut v: ui.View<Msg>, pick: |u64| -> Msg)
 }
 
 priv fn filter_menus(m: Model, p: Palette, mut v: ui.View<Msg>) {
-    select(m, mut v, p, .FeedbackKind, .Hug, FEEDBACK_KINDS)
-    select(m, mut v, p, .FeedbackSource, .Hug, FEEDBACK_SOURCES)
+    select(m, mut v, p, .BacklogKind, .Hug, BACKLOG_KINDS)
+    select(m, mut v, p, .BacklogSource, .Hug, BACKLOG_SOURCES)
     let tags = m.entry_tags()
     if !tags.is_empty() {
         let names: Vec<str> = ["All tags"]
         let at: u64 = 0
         for i in 0..tags.len() {
             names.push(tags[i].clone())
-            if tags[i] == m.triage.tag { at = i + 1 }
+            if tags[i] == m.entry_list.tag { at = i + 1 }
         }
-        menu(m, mut v, p, .FeedbackTag, names[at], p.line, .Hug, names.view_of(), .Some(at))
+        menu(m, mut v, p, .BacklogTag, names[at], p.line, .Hug, names.view_of(), .Some(at))
     }
 }
 
-priv fn project_menus(m: Model, p: Palette, mut v: ui.View<Msg>) {
-    let projects = m.project_filters()
-    let now = m.listed_project()
-    let on: u64 = 0
-    for i in 0..projects.len() { if projects[i].1 == now { on = i } }
-    menu(m, mut v, p, .FeedbackProject, shortened(projects[on].0, 20), p.line, .Hug, projects.map({ it => it.0.clone() }).view_of(), .Some(on))
-    check(mut v, p, "pickup", "Automated pickup", m.has(.PickupOnly), .Flip(.PickupOnly))
+priv const WHOSE_ENTRIES: [str; 2] = ["This project", "No project"]
+
+/// Those of before an entry had to name a project are found with this, to give them one.
+priv fn whose_menu(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
+    if !m.has_projectless(at) { return }
+    let on: u64 = if m.lists_projectless(at) { 1 } else { 0 }
+    v.row("whose", ui.Box { w: .Fixed(130.0) }) { mut v => select_of(m, mut v, p, "projectless", WHOSE_ENTRIES[on], WHOSE_ENTRIES, .Some(on)) { i => .Triage(.Projectless(i == 1)) } }
 }
 
-/// What the list can be narrowed to, and what that is in `Triage.project`.
-fn Model.project_filters(m: Model) -> Vec<(str, Option<str>)> {
-    let out: Vec<(str, Option<str>)> = [("All projects", .None)]
-    for at in m.open_projects() { out.push((m.project_name(at), .Some(m.project_key(at)))) }
-    out.push(("No project", .Some("")))
-    out
-}
+priv fn pickup_filter(m: Model, p: Palette, mut v: ui.View<Msg>) { check(mut v, p, "pickup", "Automated pickup", m.has(.PickupOnly), .Flip(.PickupOnly)) }
 
-/// The width of the page from which the filters are one row, with a search field that can be used.
-const ROOMY_FILTERS: f32 = 1000.0
-/// The same from which a row of the list has room for its tags, comments and owner beside its title, and the buttons of an entry for all
-/// of their words.
-const ROOMY_ROW: f32 = 760.0
+/// The width of the view from which the filters are one row, with a search field that can be used.
+const ROOMY_FILTERS: f32 = 900.0
+/// The same from which a row of the list has room for its tags and comments beside its title, and the buttons of an entry for all of
+/// their words.
+const ROOMY_ROW: f32 = 660.0
+/// The same from which the kinds of an entry are beside what state it is in.
+const BESIDE_KINDS: f32 = 430.0
 
-priv fn entries(m: Model, p: Palette, mut v: ui.View<Msg>) {
-    let is_roomy = m.page_width() >= ROOMY_FILTERS
+priv fn entries(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
+    let is_roomy = m.list_width() >= ROOMY_FILTERS
+    v.row("does", ui.Box { gap: 9.0, align: .Center }) { mut v =>
+        button(mut v, p, "new", "New backlog entry", .Primary, .Show(.NewEntry))
+        if !is_roomy {
+            push(mut v)
+            pickup_filter(m, p, mut v)
+        }
+    }
     v.row("filters", ui.Box { gap: 9.0, align: .Center }) { mut v =>
-        entry(m, mut v, p, .FeedbackSearch, "search", "Search", "Search…", .Fixed(30.0))
-        let on: u64 = match m.entry_state { .Some(.Open) => 0, .Some(.Done) => 1, .Some(.Dismissed) => 2, .None => 3 }
-        segments(mut v, p, "state", ["open", "done", "dismissed", "all"], on) { i => Msg.FeedbackState(if i == 0 { .Some(.Open) } else if i == 1 { .Some(.Done) } else if i == 2 { .Some(.Dismissed) } else { .None }) }
+        entry(m, mut v, p, .BacklogSearch, "search", "Search", "Search…", .Fixed(30.0))
+        let on: u64 = match m.entry_list.state { .Some(.Open) => 0, .Some(.Done) => 1, .Some(.Dismissed) => 2, .None => 3 }
+        segments(mut v, p, "state", ["open", "done", "dismissed", "all"], on) { i => Msg.BacklogState(if i == 0 { .Some(.Open) } else if i == 1 { .Some(.Done) } else if i == 2 { .Some(.Dismissed) } else { .None }) }
         if is_roomy {
             filter_menus(m, p, mut v)
-            project_menus(m, p, mut v)
+            whose_menu(m, p, at, mut v)
+            pickup_filter(m, p, mut v)
         }
     }
     if !is_roomy {
         v.row("menus", ui.Box { gap: 9.0, align: .Center }) { mut v => filter_menus(m, p, mut v) }
-        v.row("more-menus", ui.Box { gap: 9.0, align: .Center }) { mut v => project_menus(m, p, mut v) }
+        if m.has_projectless(at) { v.row("whose-menu", ui.Box {}) { mut v => whose_menu(m, p, at, mut v) } }
     }
     let shown: u64 = 0
     for i in 0..m.shelf.entries.len() {
@@ -98,25 +113,25 @@ priv fn entries(m: Model, p: Palette, mut v: ui.View<Msg>) {
         shown += 1
         entry_row(m, p, i, m.shelf.entries[i], mut v)
     }
-    let (all, finished) = m.entry_counts()
-    let unread = m.unread_finished()
-    if all == 0 || shown > 0 || unread.is_empty() { say(mut v, "count", if all == 0 { "No feedback yet." } else if shown == 0 { "No such feedback." } else { "$shown of $all" }, 12.0, ui.FACE_REGULAR, p.muted) }
+    let all = m.entries_to_list()
+    let unread = m.unread_entries()
+    if shown > 0 || unread.is_empty() { say(mut v, "count", if shown > 0 { "$shown of $all" } else if all > 0 { "No such entries." } else if m.entry_list.state is .Some(.Open) { "No open entries." } else { "No entries yet." }, 12.0, ui.FACE_REGULAR, p.muted) }
     if !unread.is_empty() { prose(mut v, "unread", unread, 12.0, p.muted) }
-    if m.entry_state is .Some(.Open) && finished > 0 && !m.text(.FeedbackSearch).trim().is_empty() {
+    if m.passes_by_finished() {
         v.row("rest", ui.Box { h: .Fixed(30.0), gap: 8.0, align: .Center }) { mut v =>
-            say(mut v, "text", if finished == 1 { "1 finished entry was not searched." } else { "$finished finished entries were not searched." }, 12.0, ui.FACE_REGULAR, p.muted)
-            button(mut v, p, "all", "Search all", .Plain, .FeedbackState(.None))
+            say(mut v, "text", "The finished ones were not searched.", 12.0, ui.FACE_REGULAR, p.muted)
+            button(mut v, p, "all", "Search all", .Plain, .BacklogState(.None))
         }
     }
 }
 
-priv fn entry_row(m: Model, p: Palette, at: u64, one: corvi_api.FeedbackEntry, mut v: ui.View<Msg>) {
+priv fn entry_row(m: Model, p: Palette, at: u64, one: corvi_api.BacklogEntry, mut v: ui.View<Msg>) {
     v.row_ix(at, ui.Box { h: .Fixed(38.0), gap: 8.0, align: .Center }) { mut v =>
         v.on_click(.OpenEntry(one.id.clone()))
         v.describe(0, one.description)
         v.row("kind", ui.Box { w: .Fixed(92.0) }) { mut v => pill(mut v, "name", one.kind, kind_color(p, one.kind)) }
         clipped(mut v, "title", one.description, 13.5, ui.FACE_REGULAR, p.text)
-        let is_roomy = m.page_width() >= ROOMY_ROW
+        let is_roomy = m.list_width() >= ROOMY_ROW
         for i in 0..one.tags.len() { if is_roomy && i < 3 { pill(mut v, "tag-$i", one.tags[i], p.muted) } }
         if one.pickup is .Some(_) && one.converted_to.is_empty() { pill(mut v, "pickup", "pickup", p.info) }
         if m.lacks_project(one) { pill(mut v, "projectless", "no project", p.warn) }
@@ -126,19 +141,17 @@ priv fn entry_row(m: Model, p: Palette, at: u64, one: corvi_api.FeedbackEntry, m
         if !one.converted_to.is_empty() { pill(mut v, "converted", became_told(one), became_color(p, one)) }
         if !one.merged_into.is_empty() { pill(mut v, "merged", "merged", p.muted) }
         if is_roomy && !one.comments.is_empty() { pill(mut v, "comments", count_of(one.comments.len(), "comment"), p.muted) }
-        let owner = m.entry_owner(one)
-        if is_roomy && !owner.is_empty() { say(mut v, "owner", shortened(owner, 32), 12.0, ui.FACE_REGULAR, p.muted) }
         say(mut v, "source", "${one.source} · ${corvi_core.age(one.created_at, m.shelf.now)}", 12.0, ui.FACE_REGULAR, p.muted)
     }
 }
 
 /// The change an entry became, after how that stands now. A server of before that said so says the change alone.
-fn became_told(one: corvi_api.FeedbackEntry) -> str {
+fn became_told(one: corvi_api.BacklogEntry) -> str {
     let id = corvi_core.plain(one.converted_to)
     if one.became is .Some(it) { "${it.state} → $id" } else { "→ $id" }
 }
 
-priv fn became_color(p: Palette, one: corvi_api.FeedbackEntry) -> ui.Color {
+priv fn became_color(p: Palette, one: corvi_api.BacklogEntry) -> ui.Color {
     let state = if one.became is .Some(it) { it.state.clone() } else { "" }
     match state { "active" => p.info, "inactive" | "cancelled" => p.muted, _ => p.ok }
 }
@@ -150,8 +163,10 @@ priv fn part_line(m: Model, p: Palette, part: EntryPart, key: str, hint: str, mu
 }
 
 /// One entry: what it says, what was said about it, and what becomes of it.
-priv fn entry_page(m: Model, p: Palette, one: corvi_api.FeedbackEntry, mut v: ui.View<Msg>) {
-    let quiet: Tone = if m.triage.is_busy { .Off } else { .Plain }
+priv fn entry_kinds(m: Model, p: Palette, mut v: ui.View<Msg>) { kind_tabs(p, m.typed_part(.Kind), mut v) { i => Msg.Triage(.Write { part: .Kind, text: ENTRY_KINDS[i].clone() }) } }
+
+priv fn entry_page(m: Model, p: Palette, one: corvi_api.BacklogEntry, mut v: ui.View<Msg>) {
+    let quiet: Tone = if m.opened.is_busy { .Off } else { .Plain }
     let is_change = !one.converted_to.is_empty()
     let is_merged = !one.merged_into.is_empty()
     let rests = corvi_core.inactive_change(one) is .Some(_)
@@ -159,11 +174,12 @@ priv fn entry_page(m: Model, p: Palette, one: corvi_api.FeedbackEntry, mut v: ui
         v.key(.Char { ch: 's' }, mods, .Triage(.Save))
         v.key(.Char { ch: 'v' }, mods, .Triage(.PastePicture))
     }
+    let is_roomy = m.list_width() >= ROOMY_ROW
+    let origin = "${corvi_core.plain(one.id)} · ${one.source} · ${m.shelf.zone.moment(one.created_at)}"
     v.row("head", ui.Box { h: .Fixed(32.0), gap: 9.0, align: .Center }) { mut v =>
-        icon_button(mut v, p, "back", .Back, "All feedback", p.muted, false, .OpenEntry(""))
-        clipped(mut v, "id", "${corvi_core.plain(one.id)} · ${one.source} · ${m.shelf.zone.moment(one.created_at)}", 12.5, ui.FACE_REGULAR, p.muted)
+        icon_button(mut v, p, "back", .Back, "Back to the list", p.muted, false, .OpenEntry(""))
+        if is_roomy { clipped(mut v, "id", origin, 12.5, ui.FACE_REGULAR, p.muted) }
         push(mut v)
-        let is_roomy = m.page_width() >= ROOMY_ROW
         if corvi_core.can_merge_entry(one) { button(mut v, p, "merge", if is_roomy { "Merge into this…" } else { "Merge…" }, quiet, .Triage(.AskMerge)) }
         if is_change {
             let open = if is_roomy { "Open change ${corvi_core.plain(one.converted_to)}" } else { "Open" }
@@ -174,11 +190,12 @@ priv fn entry_page(m: Model, p: Palette, one: corvi_api.FeedbackEntry, mut v: ui
         if rests || !is_change && !is_merged {
             check(mut v, p, "agent", "Start agent", m.has(.ConvertAgent), .Flip(.ConvertAgent))
             let does = if rests { if is_roomy { "Activate change" } else { "Activate" } } else if !is_roomy { "Convert" } else if m.has(.ConvertAgent) { "Convert and start agent" } else { "Convert to change" }
-            button(mut v, p, "convert", does, if m.triage.is_busy { .Off } else { .Primary }, .ConvertEntry)
+            button(mut v, p, "convert", does, if m.opened.is_busy { .Off } else { .Primary }, .ConvertEntry)
         }
         button(mut v, p, "delete", "Delete…", quiet, .Show(.DeleteEntry))
     }
-    if !m.triage.problem.is_empty() { prose(mut v, "problem", m.triage.problem, 13.0, p.error) }
+    if !is_roomy { clipped(mut v, "origin", origin, 12.5, ui.FACE_REGULAR, p.muted) }
+    if !m.opened.problem.is_empty() { prose(mut v, "problem", m.opened.problem, 13.0, p.error) }
     if is_merged {
         v.row("merged", ui.Box { gap: 8.0, align: .Center }) { mut v =>
             say(mut v, "text", "Its content lives on in another entry.", 13.0, ui.FACE_REGULAR, p.muted)
@@ -188,13 +205,15 @@ priv fn entry_page(m: Model, p: Palette, one: corvi_api.FeedbackEntry, mut v: ui
     if rests && one.status == "done" {
         prose(mut v, "rests", "Its change is inactive, so this is open work again. Activating the change goes on with it, and dismissing this entry takes it off the list.", 13.0, p.muted)
     }
+    let is_tight = m.list_width() < BESIDE_KINDS
     v.row("state", ui.Box { gap: 18.0, align: .Center }) { mut v =>
         // The server refuses `done` while its change is inactive, as the work is not.
         let states: Vec<str> = if rests { ["open", "dismissed"] } else { ["open", "done", "dismissed"] }
         let on: u64 = match corvi_core.status_of(one) { "open" => 0, "done" => 1, _ => states.len() - 1 }
         segments(mut v, p, "status", states, on) { i => Msg.MarkEntry(states[i].clone()) }
-        kind_tabs(p, m.typed_part(.Kind), mut v) { i => Msg.Triage(.Write { part: .Kind, text: ENTRY_KINDS[i].clone() }) }
+        if !is_tight { entry_kinds(m, p, mut v) }
     }
+    if is_tight { v.row("kinds", ui.Box {}) { mut v => entry_kinds(m, p, mut v) } }
     part_line(m, p, .Description, "description", "", mut v)
     part_line(m, p, .Tags, "tags", "comma-separated", mut v)
     labelled(mut v, p, "details", "Details and examples (Markdown)", "") { mut v => v.col("text", ui.Box { h: .Fixed(150.0) }) { mut v => paper_view(m, p, ENTRY_DETAILS, "", mut v) } }
@@ -234,18 +253,18 @@ priv fn entry_page(m: Model, p: Palette, one: corvi_api.FeedbackEntry, mut v: ui
             button(mut v, p, "theirs", if conflicts.len() == 1 { "Discard my edit" } else { "Discard my edits" }, quiet, .Triage(.TakeTheirs))
         }
     }
-    v.row("keep", ui.Box { gap: 8.0 }) { mut v => button(mut v, p, "save", "Save changes", if m.unsaved_parts().is_empty() || m.triage.is_busy { .Off } else { .Primary }, .Triage(.Save)) }
+    v.row("keep", ui.Box { gap: 8.0 }) { mut v => button(mut v, p, "save", "Save changes", if m.unsaved_parts().is_empty() || m.opened.is_busy { .Off } else { .Primary }, .Triage(.Save)) }
 }
 
 /// The projects an entry can be for, by their ids. The one it names stays to be seen when it is closed or gone.
-priv fn Model.project_options(m: Model, one: corvi_api.FeedbackEntry, now: str) -> Vec<(str, str)> {
+priv fn Model.project_options(m: Model, one: corvi_api.BacklogEntry, now: str) -> Vec<(str, str)> {
     let options: Vec<(str, str)> = m.projects_in(one.metadata.workspace).map { at => (m.projects[at].id.clone(), m.projects[at].title.clone()) }
     if now.is_empty() { options.push(("", "Choose a project…")) }
     else if !options.any({ it => it.0 == now }) { options.push((now.clone(), now.clone())) }
     options
 }
 
-priv fn pickup_part(m: Model, p: Palette, one: corvi_api.FeedbackEntry, mut v: ui.View<Msg>) {
+priv fn pickup_part(m: Model, p: Palette, one: corvi_api.BacklogEntry, mut v: ui.View<Msg>) {
     let is_change = !one.converted_to.is_empty()
     let now = m.typed_part(.Pickup)
     v.col("pickup", ui.Box { gap: 6.0 }) { mut v =>
@@ -265,8 +284,8 @@ priv fn pickup_part(m: Model, p: Palette, one: corvi_api.FeedbackEntry, mut v: u
 }
 
 /// What has to be finished before the orchestrator may start the entry.
-priv fn waits_part(m: Model, p: Palette, one: corvi_api.FeedbackEntry, mut v: ui.View<Msg>) {
-    let all = m.triage.waits()
+priv fn waits_part(m: Model, p: Palette, one: corvi_api.BacklogEntry, mut v: ui.View<Msg>) {
+    let all = m.opened.waits()
     v.col("waits", ui.Box { gap: 6.0 }) { mut v =>
         v.row("head", ui.Box { h: .Fixed(30.0), gap: 10.0, align: .Center }) { mut v =>
             heading(mut v, "title", "WAITS FOR (${all.len()})", p.muted)
@@ -293,7 +312,7 @@ priv fn waits_part(m: Model, p: Palette, one: corvi_api.FeedbackEntry, mut v: ui
 }
 
 /// The entries that wait for the one on the page, which nobody would think of who puts that aside.
-priv fn waiters_part(m: Model, p: Palette, one: corvi_api.FeedbackEntry, waiters: [corvi_api.FeedbackEntry], mut v: ui.View<Msg>) {
+priv fn waiters_part(m: Model, p: Palette, one: corvi_api.BacklogEntry, waiters: [corvi_api.BacklogEntry], mut v: ui.View<Msg>) {
     v.col("waiters", ui.Box { gap: 6.0 }) { mut v =>
         heading(mut v, "title", "THESE WAIT FOR THIS ENTRY (${waiters.len()})", p.muted)
         for i in 0..waiters.len() {
@@ -309,7 +328,7 @@ priv fn waiters_part(m: Model, p: Palette, one: corvi_api.FeedbackEntry, waiters
 }
 
 /// What makes them stuck. Of an entry that was merged or became a change, its own status does not count any more.
-fn waiters_help(one: corvi_api.FeedbackEntry) -> str {
+fn waiters_help(one: corvi_api.BacklogEntry) -> str {
     if !one.merged_into.is_empty() { "They are stuck when this one is deleted, or when the one it was merged into will not be finished." }
     else if !one.converted_to.is_empty() { "They are stuck when this one is deleted, or its change is cancelled." }
     else { "They are stuck when this one is dismissed or deleted." }
@@ -330,7 +349,7 @@ priv fn workflow_options(workflows: [corvi_api.WorkflowChoice], now: str) -> Vec
     options
 }
 
-priv fn comments_part(m: Model, p: Palette, one: corvi_api.FeedbackEntry, mut v: ui.View<Msg>) {
+priv fn comments_part(m: Model, p: Palette, one: corvi_api.BacklogEntry, mut v: ui.View<Msg>) {
     heading(mut v, "comments-title", "COMMENTS (${one.comments.len()})", p.muted)
     for i in 0..one.comments.len() {
         let it = one.comments[i].clone()
@@ -348,20 +367,21 @@ priv fn comments_part(m: Model, p: Palette, one: corvi_api.FeedbackEntry, mut v:
         confirms(mut v, .CommentEntry)
         paper_view(m, p, ENTRY_COMMENT, "Add a comment: Ctrl+Enter posts it", mut v)
     }
-    v.row("post", ui.Box {}) { mut v => button(mut v, p, "add", "Comment", if m.words(ENTRY_COMMENT).trim().is_empty() || m.triage.is_busy { .Off } else { .Plain }, .CommentEntry) }
+    v.row("post", ui.Box {}) { mut v => button(mut v, p, "add", "Comment", if m.words(ENTRY_COMMENT).trim().is_empty() || m.opened.is_busy { .Off } else { .Plain }, .CommentEntry) }
 }
 
-priv fn pictures_part(m: Model, p: Palette, one: corvi_api.FeedbackEntry, mut v: ui.View<Msg>) {
+priv fn pictures_part(m: Model, p: Palette, one: corvi_api.BacklogEntry, mut v: ui.View<Msg>) {
     let all: Vec<(str, str)> = []
     for name in one.images { all.push((picture_path(one, name), name.clone())) }
-    picture_rows(m, p, all, mut v)
+    picture_rows(m, p, all, m.opened.is_busy, true, mut v)
 }
 
-/// Small pictures with their names, four beside each other, and the button that adds one.
-priv fn picture_rows(m: Model, p: Palette, all: Vec<(str, str)>, mut v: ui.View<Msg>) {
+/// Small pictures with their names, four beside each other, and the button that adds one. Those of a new entry are sent one after
+/// another, and cannot be deleted meanwhile.
+priv fn picture_rows(m: Model, p: Palette, all: Vec<(str, str)>, is_busy: bool, can_delete: bool, mut v: ui.View<Msg>) {
     v.row("pictures-head", ui.Box { h: .Fixed(30.0), gap: 10.0, align: .Center }) { mut v =>
         heading(mut v, "title", "PICTURES (${all.len()})", p.muted)
-        button(mut v, p, "paste", "Paste picture", if m.triage.is_busy { .Off } else { .Plain }, .Triage(.PastePicture))
+        button(mut v, p, "paste", "Paste picture", if is_busy { .Off } else { .Plain }, .Triage(.PastePicture))
         clipped(mut v, "help", "What you copied: a screenshot, or a picture's file.", 12.0, ui.FACE_REGULAR, p.muted)
     }
     let first: u64 = 0
@@ -379,7 +399,7 @@ priv fn picture_rows(m: Model, p: Palette, all: Vec<(str, str)>, mut v: ui.View<
                     }
                     v.row("name", ui.Box { h: .Fixed(22.0), gap: 4.0, align: .Center }) { mut v =>
                         clipped(mut v, "text", name, 11.5, ui.FACE_REGULAR, p.muted)
-                        icon_button(mut v, p, "drop", .Close, "Delete $name", p.muted, false, .Triage(.DropPicture(name.clone())))
+                        if can_delete { icon_button(mut v, p, "drop", .Close, "Delete $name", p.muted, false, .Triage(.DropPicture(name.clone()))) }
                     }
                 }
             }
@@ -406,9 +426,9 @@ priv fn fitted_picture(m: Model, p: Palette, name: str, w: f32, h: f32, mut v: u
 
 // --- Its dialogs
 
-fn new_feedback(m: Model, p: Palette, mut v: ui.View<Msg>) {
-    title(mut v, p, "New feedback")
-    if !m.triage.problem.is_empty() { prose(mut v, "problem", m.triage.problem, 13.0, p.error) }
+fn new_backlog(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    title(mut v, p, "New backlog entry")
+    if !m.new_entry.problem.is_empty() { prose(mut v, "problem", m.new_entry.problem, 13.0, p.error) }
     for mods in [ui.Mods { cmd: true }, ui.Mods { ctrl: true }] { v.key(.Char { ch: 'v' }, mods, .Triage(.PastePicture)) }
     fields(mut v, 0.0) { mut v =>
         kind_tabs(p, ENTRY_KINDS[m.picked(.EntryKind)], mut v) { i => Msg.Pick { choice: .EntryKind, option: i } }
@@ -433,8 +453,8 @@ fn new_feedback(m: Model, p: Palette, mut v: ui.View<Msg>) {
             labelled(mut v, p, "tags", "Tags", "") { mut v => entry(m, mut v, p, .EntryTags, "entry", "Tags", "comma-separated", .Fixed(32.0)) }
         }
         v.row("pickup", ui.Box { h: .Fixed(30.0), gap: 12.0, align: .Center }) { mut v =>
-            check(mut v, p, "mark", "Automated pickup", m.triage.takes_up, .Triage(.TakeUp(!m.triage.takes_up)))
-            if m.triage.takes_up {
+            check(mut v, p, "mark", "Automated pickup", m.new_entry.takes_up, .Triage(.TakeUp(!m.new_entry.takes_up)))
+            if m.new_entry.takes_up {
                 let now = m.new_entry_workflow()
                 let options = workflow_options(m.workflows_in(m.new_entry_workspace(), m.new_entry_project()).view_of(), now)
                 let names: Vec<str> = []
@@ -453,20 +473,20 @@ fn new_feedback(m: Model, p: Palette, mut v: ui.View<Msg>) {
         v.scroll("rest", ui.Box { w: .Fill, h: .Fixed(210.0) }) { mut v =>
             v.col("inside", ui.Box { gap: 8.0 }) { mut v =>
                 let all: Vec<(str, str)> = []
-                for one in m.triage.enclosed { all.push((enclosed_name(one.name), one.name.clone())) }
-                picture_rows(m, p, all, mut v)
+                for one in m.new_entry.enclosed { all.push((enclosed_name(one.name), one.name.clone())) }
+                picture_rows(m, p, all, m.new_entry.is_busy, !m.new_entry.is_busy, mut v)
                 heading(mut v, "repositories-title", "REPOSITORIES", p.muted)
                 repository_picker(m, p, .Dialog, true, mut v)
             }
         }
     }
-    actions(m, mut v, p, if m.triage.is_busy { "Adding…" } else { "Add" }, if m.text(.EntryTitle).trim().is_empty() || m.triage.is_busy || !m.has_entry_project() { .Off } else { .Primary }, .AddFeedback)
+    actions(m, mut v, p, if m.new_entry.is_busy { "Adding…" } else { "Add" }, if m.text(.EntryTitle).trim().is_empty() || m.new_entry.is_busy || !m.has_entry_project() { .Off } else { .Primary }, .AddEntry)
 }
 
 fn delete_entry(m: Model, p: Palette, mut v: ui.View<Msg>) {
     title(mut v, p, "Delete this entry?")
     prose(mut v, "help", "The entry, its comments and its images are gone for good. Dismissed keeps it out of the way instead.", 13.0, p.muted)
-    let stuck = m.would_be_stuck(m.entry)
+    let stuck = m.would_be_stuck(m.opened.id)
     if !stuck.is_empty() { prose(mut v, "stuck", stuck, 13.0, p.warn) }
     actions(m, mut v, p, "Delete", .Accent, .DeleteEntry)
 }
@@ -477,7 +497,7 @@ fn Model.mergeable(m: Model) -> Vec<u64> {
     let search = m.over.other_search.trim()
     for i in 0..m.shelf.entries.len() {
         let one = m.shelf.entries[i].clone()
-        if one.id == m.entry || !corvi_core.can_merge_entry(one) { continue }
+        if one.id == m.opened.id || !corvi_core.can_merge_entry(one) { continue }
         if if search.is_empty() { one.status == "open" } else { corvi_core.entry_says(one, search) } { out.push(i) }
     }
     out
@@ -487,12 +507,12 @@ fn merge_entries(m: Model, p: Palette, mut v: ui.View<Msg>) {
     let Some(target) = m.open_entry() else { return }
     title(mut v, p, "Merge into ${corvi_core.plain(target.id)}")
     prose(mut v, "help", "“${target.description}” stays, and takes in the details, tags, repositories, pictures and comments of the entries you pick. They are marked done and point to it.", 13.0, p.muted)
-    if !m.triage.problem.is_empty() { prose(mut v, "problem", m.triage.problem, 13.0, p.error) }
+    if !m.opened.problem.is_empty() { prose(mut v, "problem", m.opened.problem, 13.0, p.error) }
     v.col("search", ui.Box {}) { mut v => entry_of(mut v, p, "entry", "Search entries to merge", "Search all entries (open ones are listed)", .Fixed(34.0), false, m.over.other_search) { move text => Msg.Triage(.SearchOthers(text)) } }
     fields(mut v, 300.0) { mut v =>
         v.col("entries", ui.Box {}) { mut v =>
             let found = m.mergeable()
-            let unread = m.unread_finished()
+            let unread = m.unread_entries()
             if !unread.is_empty() { prose(mut v, "unread", unread, 13.0, p.muted) }
             else if found.is_empty() { prose(mut v, "none", if m.over.other_search.trim().is_empty() { "No other open entries to merge." } else { "No entries match." }, 13.0, p.muted) }
             for i in found {
@@ -503,7 +523,7 @@ fn merge_entries(m: Model, p: Palette, mut v: ui.View<Msg>) {
         }
     }
     let count = m.over.merging.len()
-    actions(m, mut v, p, if m.triage.is_busy { "Merging…" } else if count == 0 { "Merge" } else { "Merge $count" }, if count == 0 || m.triage.is_busy { .Off } else { .Primary }, .Triage(.Merge))
+    actions(m, mut v, p, if m.opened.is_busy { "Merging…" } else if count == 0 { "Merge" } else { "Merge $count" }, if count == 0 || m.opened.is_busy { .Off } else { .Primary }, .Triage(.Merge))
 }
 
 fn entry_waits(m: Model, p: Palette, mut v: ui.View<Msg>) {
@@ -515,7 +535,7 @@ fn entry_waits(m: Model, p: Palette, mut v: ui.View<Msg>) {
         v.col("others", ui.Box {}) { mut v =>
             let found = m.waitable(one, m.over.other_search)
             if found.is_empty() { prose(mut v, "none", if m.over.other_search.trim().is_empty() { "There is no other open work." } else { "Nothing matches." }, 13.0, p.muted) }
-            let all = m.triage.waits()
+            let all = m.opened.waits()
             for i in 0..found.len() {
                 let (id, name) = found[i].clone()
                 let kind = if m.place_of(id) is .Some(_) { "change" } else { "entry" }

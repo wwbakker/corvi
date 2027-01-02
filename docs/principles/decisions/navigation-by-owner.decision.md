@@ -27,7 +27,7 @@ reviewed: 2026-12-31
 | A workspace is a tree, a project a nest and a change an egg, in the column, on their pages and on the phone | The three are told apart without reading, and a page says what it is of. They are the raven's. |
 | A change's bar and step have one colour in every list and header: yellow when it waits for you, blue while its workflow goes on, green when that ended, grey without one | What you have to do stands out, and the colour says nothing of which step it is: its name does. The drawing of a workflow is of its steps, so the one that is worked on is green there. |
 | A workspace's page lists no workflows, prompts or profiles apart | They are under its **Files**, with the same editors. |
-| Feedback, Events and Change archive are about everything, and name the project | They are where you look for something of which you do not know whose it is. |
+| Events and Change archive are about everything, and name the project | They are where you look for something of which you do not know whose it is. An entry of a backlog always has a project, so its list is [on the page of that](backlog-opens-the-project.decision.md). |
 | **Files** of a project has those of its workspace too | Together they are what its agents can use. A change to a shared one is for every project, and the page says so. |
 | The examples are last in **Files** of a project and of a workspace, and never in the list of a project's settings | They are there [to copy from](built-ins-are-copied-in.decision.md), into either. That list is of what counts in the project. |
 | Files go to another project by **Copy to…**, and no longer by cut and paste | Each page has its own tree. A move is a copy, and then deleting the original. |

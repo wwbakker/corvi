@@ -35,7 +35,7 @@ one program.
   is typed into its terminal (`tell`, an errand). Review threads that the user sends go the same way, as items of the
   inbox; a notice never has a word of theirs
   ([why](../../docs/principles/decisions/words-of-others-are-quoted.decision.md)).
-- `feedback/`: entries with their pictures, a file each. Everything that writes one does it through `Entries`, one after
+- `backlog/`: entries with their pictures, a file each. Everything that writes one does it through `Entries`, one after
   another. `projects.blood` finds the project that a new one is for. `convert.blood` makes a change of one, and asks workflows and agents for the rest through `Starts`. `waiting.blood`
   says how what an entry waits for stands; that is worked out at each look and not stored.
   `links.blood` says what became of an entry and where a change came from: an entry whose change is inactive is listed as open, and is `done` in its file
@@ -48,7 +48,7 @@ one program.
 - `subagents/` (`corvi_subagents`): agents that work for the agent of a change. `subagent.blood` is what is on disk,
   `turns.blood` and `standing.blood` the rules on it, `starting.blood` and `speaking.blood` what is done with windows and
   messages. A record is only written through `Talks`, which also wakes who waits (`next`, `await_done`).
-- `orchestrator/` (`corvi_orchestrator`): picking up feedback. `tally.blood` counts who has a slot, from entries, changes
+- `orchestrator/` (`corvi_orchestrator`): picking up the backlog. `tally.blood` counts who has a slot, from entries, changes
   and what agents say, and nothing of that is stored; the `Ledger` remembers starts and stops in memory only.
   `pickup.blood` starts an agent of a project on it, an ordinary one.
 - `schedules/` (`corvi_schedules`): what a project starts at set times. A schedule is a record on this computer (`memory.blood`), which names

@@ -73,4 +73,4 @@ fn open_project(project: corvi_projects.Project) needs { Closing } fails { corvi
 }
 
 /// What a client shows of all these is another now.
-fn tell_all() needs { corvi_base.News } { for what in ["projects", "changes", "questions", "feedback", "windows"] { corvi_base.News.announce(what) } }
+fn tell_all() needs { corvi_base.News } { for what in ["projects", "changes", "questions", "backlog", "windows"] { corvi_base.News.announce(what) } }

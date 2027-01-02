@@ -147,11 +147,11 @@ priv fn Live.show_pictures(mut s: Live, mut slot: ui.app.WindowSlot<ui.app.Main,
             s.m.cabinet.pictures[i].problem = "This window cannot show this kind of picture."
             continue
         }
-        let (pixels, w, h) = if s.m.cabinet.pictures[i].is_of_feedback() { shrunk(it.pixels, it.w.to_u64(), it.h.to_u64(), 1400) } else { (it.pixels.clone(), it.w.to_u64(), it.h.to_u64()) }
+        let (pixels, w, h) = if s.m.cabinet.pictures[i].is_of_backlog() { shrunk(it.pixels, it.w.to_u64(), it.h.to_u64(), 1400) } else { (it.pixels.clone(), it.w.to_u64(), it.h.to_u64()) }
         s.m.cabinet.pictures[i].w = w
         s.m.cabinet.pictures[i].h = h
         s.m.cabinet.pictures[i].id = .Some(slot.sh.upload_image(pixels, w, h))
-        if s.m.cabinet.pictures[i].is_of_feedback() {
+        if s.m.cabinet.pictures[i].is_of_backlog() {
             let (less, less_w, less_h) = shrunk(pixels, w, h, 300)
             s.m.cabinet.pictures[i].small = .Some(slot.sh.upload_image(less, less_w, less_h))
         }
@@ -160,7 +160,7 @@ priv fn Live.show_pictures(mut s: Live, mut slot: ui.app.WindowSlot<ui.app.Main,
     }
     while s.m.picture_too_many() is .Some(at) {
         let old = s.m.cabinet.pictures.remove(at) ?? break
-        if old.is_of_feedback() { s.m.forget(old.name) }
+        if old.is_of_backlog() { s.m.forget(old.name) }
         for one in [old.id, old.small] { if one is .Some(id) { slot.sh.release_image(id) } }
     }
     has_new
@@ -218,7 +218,7 @@ fn Live.look(mut s: Live, mut slot: ui.app.WindowSlot<ui.app.Main, Msg>) -> Need
         let name = std.mem.take(mut s.m.pastes_into)
         is_pasted = s.m.paste_into(name, slot.sh.clipboard_read() ?? "")
         // The picture is looked for in the next turn.
-        if s.m.triage.wants_picture { need = AGAIN }
+        if s.m.picture_ask.is_wanted { need = AGAIN }
     }
     if s.m.clip_field_on(mut slot.session.scene, slot.sh.host_handle()) { is_pasted = true }
     let is_fit = s.fit_pads(slot) || is_relaid || is_pasted
@@ -268,7 +268,7 @@ fn Live.look(mut s: Live, mut slot: ui.app.WindowSlot<ui.app.Main, Msg>) -> Need
     need.and(DRAW_AND_LOOK.when(is_fit || has_pictures || s.m.asks.len() != asked))
 }
 
-/// Which picture to let go of: files are shown one at a time, and the pictures of feedback several, but smaller. Those of the
+/// Which picture to let go of: files are shown one at a time, and the pictures of backlog entries several, but smaller. Those of the
 /// entry that is open stay, however many: they would be asked for again at once.
 fn Model.picture_too_many(m: Model) -> Option<u64> {
     let kept: Vec<str> = if m.open_entry() is .Some(one) { one.images.map { name => picture_path(one, name) } } else { [] }
@@ -276,7 +276,7 @@ fn Model.picture_too_many(m: Model) -> Option<u64> {
         let count: u64 = 0
         let first: Option<u64> = .None
         for i in 0..m.cabinet.pictures.len() {
-            if m.cabinet.pictures[i].is_of_feedback() != is_small { continue }
+            if m.cabinet.pictures[i].is_of_backlog() != is_small { continue }
             count += 1
             if first is .None && !kept.contains(m.cabinet.pictures[i].name) { first = .Some(i) }
         }

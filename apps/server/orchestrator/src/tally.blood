@@ -31,12 +31,12 @@ fn Sight.standing(sight: Sight, now: u64, cooldown_ms: u64) -> Standing {
     Standing { is_working: if sight.started_at is .Some(at) { now < at + START_MS } else { false } }
 }
 
-fn is_queued(entry: corvi_api.FeedbackEntry) -> bool { entry.pickup.is_some() && entry.status == corvi_feedback.OPEN && entry.converted_to.is_empty() }
+fn is_queued(entry: corvi_api.BacklogEntry) -> bool { entry.pickup.is_some() && entry.status == corvi_backlog.OPEN && entry.converted_to.is_empty() }
 
-fn is_started(entry: corvi_api.FeedbackEntry) -> bool { entry.pickup.is_some() && !entry.converted_to.is_empty() }
+fn is_started(entry: corvi_api.BacklogEntry) -> bool { entry.pickup.is_some() && !entry.converted_to.is_empty() }
 
 /// So that no entry has to wait for all that come after it.
-fn oldest_first(entries: Vec<corvi_api.FeedbackEntry>) -> Vec<corvi_api.FeedbackEntry> {
+fn oldest_first(entries: Vec<corvi_api.BacklogEntry>) -> Vec<corvi_api.BacklogEntry> {
     let all = entries.clone()
     all.sort_by_key({ it => "${it.created_at} ${it.id}" })
     all
@@ -52,7 +52,7 @@ struct Reading {
     most_active: u64
     most_open: Option<u64>
     cooldown: u64
-    entries: Vec<corvi_api.FeedbackEntry>
+    entries: Vec<corvi_api.BacklogEntry>
     sights: Vec<Sight>
     now: u64
 }
@@ -131,27 +131,27 @@ fn Reading.status(reading: Reading, project: corvi_projects.Project, now_ms: u64
 
 /// What an entry still waits for; empty when that is nothing. What is stuck holds it too, until somebody puts that right or
 /// takes it off: the change would be built on work that is not there.
-fn held_by(entry: corvi_api.FeedbackEntry) -> str {
+fn held_by(entry: corvi_api.BacklogEntry) -> str {
     let all: Vec<str> = []
     let is_stuck = false
     for one in entry.waits {
-        if one.state == corvi_feedback.FINISHED { continue }
-        if one.state == corvi_feedback.STUCK { is_stuck = true }
+        if one.state == corvi_backlog.FINISHED { continue }
+        if one.state == corvi_backlog.STUCK { is_stuck = true }
         all.push("${one.id}${if one.title.is_empty() { "" } else { " (${one.title})" }}, which ${one.why}")
     }
     if all.is_empty() { return "" }
-    "feedback ${entry.id} waits for ${std.text.join(all, "; and for ")}${if is_stuck { ". That does not come right by itself: put it right, or take it off what the entry waits for" } else { "" }}"
+    "backlog entry ${entry.id} waits for ${std.text.join(all, "; and for ")}${if is_stuck { ". That does not come right by itself: put it right, or take it off what the entry waits for" } else { "" }}"
 }
 
 /// Why this entry cannot be started now; empty when it can. An orchestrator may leave a slot free, but never takes one that
 /// is not there.
-fn obstacle(status: corvi_api.OrchestratorStatus, project: corvi_projects.Project, entry: corvi_api.FeedbackEntry) -> str {
+fn obstacle(status: corvi_api.OrchestratorStatus, project: corvi_projects.Project, entry: corvi_api.BacklogEntry) -> str {
     let id = entry.id.clone()
-    if !entry.converted_to.is_empty() { return "feedback $id is already the change ${entry.converted_to}" }
-    if entry.pickup.is_none() { return "feedback $id is not marked for automated pickup" }
-    if entry.status != corvi_feedback.OPEN { return "feedback $id is ${if entry.status == corvi_feedback.DONE { "done" } else { "dismissed" }}" }
-    if entry.metadata.repositories.is_empty() { return "feedback $id names no repository: a change made from it would have nothing to work in" }
-    if entry.project != project.id { return "feedback $id is ${if entry.project.is_empty() { "in no project: give it one first" } else { "for the project ${entry.project}, and not for ${project.id}" }}" }
+    if !entry.converted_to.is_empty() { return "backlog entry $id is already the change ${entry.converted_to}" }
+    if entry.pickup.is_none() { return "backlog entry $id is not marked for automated pickup" }
+    if entry.status != corvi_backlog.OPEN { return "backlog entry $id is ${if entry.status == corvi_backlog.DONE { "done" } else { "dismissed" }}" }
+    if entry.metadata.repositories.is_empty() { return "backlog entry $id names no repository: a change made from it would have nothing to work in" }
+    if entry.project != project.id { return "backlog entry $id is ${if entry.project.is_empty() { "in no project: give it one first" } else { "for the project ${entry.project}, and not for ${project.id}" }}" }
     let held = held_by(entry)
     if !held.is_empty() { return held }
     if status.free > 0 { return "" }

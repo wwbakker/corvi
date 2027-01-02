@@ -36,7 +36,7 @@ struct Shop {
     readings: Basket
     hallway: corvi_web.Hallway
     switchboard: corvi_subagents.Switchboard
-    shelf: corvi_feedback.Shelf
+    shelf: corvi_backlog.Shelf
     ledger: corvi_orchestrator.Ledger
     diary: corvi_schedules.Diary
     /// What others said a moment ago.
@@ -56,7 +56,7 @@ fn Shop.open(places: corvi_places.Places) -> Shop needs { std.sys.Clock, std.sys
     Shop {
         keeper: corvi_settings.Keeper.open(places), room: corvi_base.Newsroom.new(), writing: std.sync.Shared.new_mutex(0), trusting: std.sync.Shared.new_mutex(0)
         runner: corvi_base.Runner.new(places), books: corvi_changes.Books.new(), drawer: corvi_projects.Drawer.new(), basket: Basket.new(), post: Basket.new(), saves: Basket.new(), readings: Basket.new()
-        hallway: corvi_web.Hallway.new(), switchboard: corvi_subagents.Switchboard.new(corvi_base.clock_ms()), shelf: corvi_feedback.Shelf.new(std.sys.Env.hostname() ?? ""), ledger: corvi_orchestrator.Ledger.new(), diary: corvi_schedules.Diary.new(), memory: corvi_calls.Memory.new()
+        hallway: corvi_web.Hallway.new(), switchboard: corvi_subagents.Switchboard.new(corvi_base.clock_ms()), shelf: corvi_backlog.Shelf.new(std.sys.Env.hostname() ?? ""), ledger: corvi_orchestrator.Ledger.new(), diary: corvi_schedules.Diary.new(), memory: corvi_calls.Memory.new()
         office: corvi_terminals.Office.open(places), lounge: corvi_change_workflow.Lounge.new(places), doorkeeper: corvi_devices.Doorkeeper.new(), outside: Outside.new(), booth: corvi_voice.Booth.new()
         neighbours: corvi_remotes.Neighbours.new(), switch: corvi_power.Switch.new(), workshop: corvi_updates.Workshop.new(corvi_updates.app_of(places))
         table: std.sync.Shared.new_mutex(paths())
@@ -87,7 +87,7 @@ fn Shop.release(move shop: Shop) needs { std.sys.Net, std.sys.Poll } {
     Basket.release(move readings)
     corvi_web.Hallway.release(move hallway)
     corvi_subagents.Switchboard.release(move switchboard)
-    corvi_feedback.Shelf.release(move shelf)
+    corvi_backlog.Shelf.release(move shelf)
     corvi_orchestrator.Ledger.release(move ledger)
     corvi_schedules.Diary.release(move diary)
     corvi_calls.Memory.release(move memory)
@@ -111,7 +111,7 @@ fn attend(move guest: Guest) needs { Machine } {
         corvi_settings.Kept(shop.keeper), corvi_base.Telling(shop.room), corvi_changes.OnDisk(shop.books), corvi_changes.InProjects, corvi_event_log.Written(shop.writing), corvi_base.Running(shop.runner)
         corvi_projects.Known, corvi_calls.Remembered(shop.memory), corvi_trackers.Linked, Sent(shop.basket), Finding(shop.basket), Outfits, corvi_harnesses.Trusting(shop.trusting)
         corvi_change_workflow.ByWorkflow, corvi_terminals.InOffice(shop.office), InTerminals, InWindows, InPanes, AtTheBell(shop.hallway, shop.basket), corvi_subagents.AtSwitchboard(shop.switchboard), corvi_subagents.OfSubagents, corvi_schedules.OfSchedules, corvi_change_workflow.InLounge(shop.lounge), corvi_orchestrator.InLedger(shop.ledger), AsUser, OnPrompt
-        corvi_feedback.OnShelf(shop.shelf), ForEntries
+        corvi_backlog.OnShelf(shop.shelf), ForEntries
         corvi_projects.Watching(shop.drawer), Carrying(shop.post, shop.saves), Reading(shop.readings)
         corvi_devices.AtTheDoor(shop.doorkeeper), Second(shop.outside, shop.basket), corvi_voice.InBooth(shop.booth, shop.keeper.places)
         corvi_remotes.Nearby(shop.neighbours), AtWork, corvi_power.AtHand(shop.switch), corvi_updates.InWorkshop(shop.workshop), Front(shop.table)

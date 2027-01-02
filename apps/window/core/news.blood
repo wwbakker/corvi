@@ -9,7 +9,7 @@ pub enum Topic {
     Windows
     Update
     Power
-    Feedback
+    Backlog
     Projects
     Questions
     Insights
@@ -36,7 +36,7 @@ pub enum Topic {
 
 /// The names of the server's news. What it tells and is not in here changes nothing that is shown.
 const SERVER_TOPICS: [(str, Topic); 10] = [
-    ("changes", .Changes), ("windows", .Windows), ("update", .Update), ("power", .Power), ("feedback", .Feedback)
+    ("changes", .Changes), ("windows", .Windows), ("update", .Update), ("power", .Power), ("backlog", .Backlog)
     ("projects", .Projects), ("questions", .Questions), ("insights", .Insights), ("event-log", .EventLog), ("voice", .Voice)
 ]
 

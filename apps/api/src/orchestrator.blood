@@ -1,4 +1,4 @@
-/// The orchestrators, each of which turns the marked feedback of a project into changes, a few at a time.
+/// The orchestrators, each of which turns the marked backlog entries of a project into changes, a few at a time.
 namespace corvi_api
 
 /// A change that an orchestrator started. One that is finished is not listed any more.
@@ -36,7 +36,7 @@ pub struct OrchestratorStatus {
     /// How many can be started now.
     @std.Json(rename: "freeSlots") free: u64
     /// The entries that wait, the oldest first.
-    queue: Vec<FeedbackEntry>
+    queue: Vec<BacklogEntry>
     changes: Vec<OrchestratedChange>
     others: Vec<OtherChange>
     /// The key of the prompt that Start sends. Not from an older server, nor while one waits for news.
@@ -84,7 +84,7 @@ pub struct OrchestratorStart {
 @derive(std.Json, Eq, Show)
 pub struct OrchestratorNews { outcome: str, status: OrchestratorStatus }
 
-/// The window of the agent that was started to pick feedback up.
+/// The window of the agent that was started to pick the backlog up.
 @derive(std.Json, Eq, Show)
 pub struct OrchestratorPickup { window: str }
 

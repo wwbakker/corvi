@@ -1,4 +1,4 @@
-/// What agents and people left in Corvi: events and feedback.
+/// What agents and people left in Corvi: events and backlog.
 namespace corvi_core
 
 /// The groups events are shown in, in the order of their kinds.
@@ -27,7 +27,7 @@ pub fn is_in_any(texts: [str], search: str) -> bool {
 }
 
 /// Whether an entry says this anywhere you would look for it.
-pub fn entry_says(e: corvi_api.FeedbackEntry, search: str) -> bool {
+pub fn entry_says(e: corvi_api.BacklogEntry, search: str) -> bool {
     if search.trim().is_empty() { return true }
     let all: Vec<str> = [plain(e.id), e.description.clone(), e.details.clone()]
     for tag in e.tags { all.push(tag.clone()) }
@@ -36,25 +36,25 @@ pub fn entry_says(e: corvi_api.FeedbackEntry, search: str) -> bool {
 }
 
 /// The status that it is listed under.
-pub fn status_of(e: corvi_api.FeedbackEntry) -> str { corvi_api.status_listed(e.status, e.became) }
+pub fn status_of(e: corvi_api.BacklogEntry) -> str { corvi_api.status_listed(e.status, e.became) }
 
 /// The change that it became, when that is inactive: it is activated in the place of made.
-pub fn inactive_change(e: corvi_api.FeedbackEntry) -> Option<str> { if e.became is .Some(it) && it.state == "inactive" { .Some(it.id.clone()) } else { .None } }
+pub fn inactive_change(e: corvi_api.BacklogEntry) -> Option<str> { if e.became is .Some(it) && it.state == "inactive" { .Some(it.id.clone()) } else { .None } }
 
 /// Whether it can take part in a merge: it is no change yet, and was not merged before.
-pub fn can_merge_entry(e: corvi_api.FeedbackEntry) -> bool { e.converted_to.is_empty() && e.merged_into.is_empty() }
+pub fn can_merge_entry(e: corvi_api.BacklogEntry) -> bool { e.converted_to.is_empty() && e.merged_into.is_empty() }
 
 /// Whether the orchestrator may not start it yet, for something that it waits for.
-pub fn is_waiting(e: corvi_api.FeedbackEntry) -> bool { e.waits.any({ it => it.state != "finished" }) }
+pub fn is_waiting(e: corvi_api.BacklogEntry) -> bool { e.waits.any({ it => it.state != "finished" }) }
 
-pub fn waiting_in(queue: [corvi_api.FeedbackEntry]) -> u64 {
+pub fn waiting_in(queue: [corvi_api.BacklogEntry]) -> u64 {
     let found: u64 = 0
     for one in queue { if is_waiting(one) { found += 1 } }
     found
 }
 
 /// Whether something that it waits for will not be finished, so that it waits until somebody looks.
-pub fn is_stuck(e: corvi_api.FeedbackEntry) -> bool { e.waits.any({ it => it.state == "stuck" }) }
+pub fn is_stuck(e: corvi_api.BacklogEntry) -> bool { e.waits.any({ it => it.state == "stuck" }) }
 
 /// Tags as they are typed, each once.
 pub fn tags_in(typed: str) -> Vec<str> {

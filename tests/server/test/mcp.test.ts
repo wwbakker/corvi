@@ -46,16 +46,7 @@ test("the tools are listed before any server is there, and a call says that ther
     expect(hello.result.instructions).toContain("MCP-1");
     const tools = await toolsOf(mcp);
     const names = tools.map((tool) => tool.name);
-    for (const name of [
-      "change",
-      "workflow",
-      "subagent",
-      "script",
-      "prompt",
-      "terminal",
-      "setup",
-      "feedback",
-    ])
+    for (const name of ["change", "workflow", "subagent", "script", "prompt", "terminal", "setup", "backlog"])
       expect(names).toContain(name);
     expect(names).not.toContain("inbox");
     for (const { inputSchema } of tools) {
@@ -198,9 +189,9 @@ test("a long call says that it still runs, and stops when it is cancelled", asyn
       await waitFor("a sign of life", () => Promise.resolve(progress() >= 2));
       mcp.notify("notifications/cancelled", { requestId: 900, reason: "enough" });
       // Answered in order: what follows is served, and nothing is said of the cancelled call any more.
-      await mcp.call("feedback", { operation: "list" });
+      await mcp.call("backlog", { operation: "list" });
       const after = progress();
-      for (let asked = 0; asked < 10; asked++) await mcp.call("feedback", { operation: "list" });
+      for (let asked = 0; asked < 10; asked++) await mcp.call("backlog", { operation: "list" });
       expect(progress()).toBeLessThanOrEqual(after + 1);
     },
   );

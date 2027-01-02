@@ -1,4 +1,4 @@
-/// The orchestrators, which turn marked feedback into changes, and the agents of projects that are started to do so.
+/// The orchestrators, which turn marked backlog entries into changes, and the agents of projects that are started to do so.
 Package {
     name: "corvi_orchestrator"
     src: "src"
@@ -10,7 +10,7 @@ Package {
         Dep { name: "corvi_change_workflow", source: .Path { path: "../change-workflow" }, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }
         Dep { name: "corvi_changes", source: .Path { path: "../changes" }, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }
         Dep { name: "corvi_event_log", source: .Path { path: "../event-log" }, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }
-        Dep { name: "corvi_feedback", source: .Path { path: "../feedback" }, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }
+        Dep { name: "corvi_backlog", source: .Path { path: "../backlog" }, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }
         Dep { name: "corvi_harnesses", source: .Path { path: "../harnesses" }, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }
         Dep { name: "corvi_places", source: .Path { path: "../../places" }, caps: [.Fs, .Process] }
         Dep { name: "corvi_projects", source: .Path { path: "../projects" }, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }

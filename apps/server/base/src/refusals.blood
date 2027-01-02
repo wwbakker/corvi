@@ -114,7 +114,7 @@ const MOST_NULLS: u64 = 32
 
 /// The words that a client can send as an enumeration. Every other type of the API is an object, one of which (`AnswerInput`)
 /// is told by its `kind`.
-const WORDS: [str; 3] = ["FeedbackKind", "FeedbackStatus", "FeedbackSource"]
+const WORDS: [str; 3] = ["BacklogKind", "BacklogStatus", "BacklogSource"]
 
 /// What is wrong with a body, for who sent it.
 fn said_of(bad: std.json.Bad, text: str) -> str {

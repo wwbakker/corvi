@@ -1,6 +1,6 @@
 /// What links entries and changes. An entry says which change it became, and nothing else is stored: how that change stands now, and
-/// what feedback a change came from, is worked out at each look.
-namespace corvi_feedback
+/// which entries a change came from, is worked out at each look.
+namespace corvi_backlog
 
 fn told_of(change: corvi_changes.Change) -> corvi_api.BecameChange { corvi_api.BecameChange { id: change.id.clone(), title: change.name(), state: change.standing() } }
 
@@ -19,7 +19,7 @@ pub fn standings() -> std.Map<str, corvi_api.BecameChange> needs { corvi_changes
 }
 
 /// The entries that a change came from: the one that became it, and then those that were merged into that one.
-pub fn sources_of(change: corvi_changes.Change) -> Vec<corvi_api.ChangeFeedback> needs { Entries, corvi_settings.Settings } fails { corvi_base.Refusal } {
+pub fn sources_of(change: corvi_changes.Change) -> Vec<corvi_api.ChangeBacklog> needs { Entries, corvi_settings.Settings } fails { corvi_base.Refusal } {
     let all = Entries.all(corvi_settings.Settings.now().workspace(change.workspace).id)?
     let found: Vec<Entry> = all.filter { it => it.it.converted_to == change.id }
     let at: u64 = 0
@@ -29,7 +29,7 @@ pub fn sources_of(change: corvi_changes.Change) -> Vec<corvi_api.ChangeFeedback>
         for one in all { if one.it.merged_into == into && !found.any({ it => it.it.id == one.it.id }) { found.push(one.clone()) } }
         at += 1
     }
-    found.map { it => corvi_api.ChangeFeedback { id: it.it.id.clone(), description: title_of(it), merged_into: it.it.merged_into.clone() } }
+    found.map { it => corvi_api.ChangeBacklog { id: it.it.id.clone(), description: title_of(it), merged_into: it.it.merged_into.clone() } }
 }
 
 /// Takes the mark for the orchestrator off what became a change that is made inactive: nobody picks that up by itself.

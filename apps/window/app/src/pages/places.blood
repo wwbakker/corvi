@@ -3,7 +3,7 @@
 namespace corvi_desktop
 
 const PROJECT_VIEWS: [(ProjectView, Icon, str); 7] = [
-    (ProjectView.Overview, Icon.Plan, "Overview"), (.Changes, .Change, "Changes"), (.Files, .Review, "Files"), (.Schedules, .Clock, "Schedules"), (.Feedback, .Feedback, "Feedback"), (.Insights, .Insights, "Insights"), (.Settings, .Gear, "Settings")
+    (ProjectView.Backlog, Icon.Backlog, "Backlog"), (.Overview, .Plan, "Overview"), (.Changes, .Change, "Changes"), (.Files, .Review, "Files"), (.Schedules, .Clock, "Schedules"), (.Insights, .Insights, "Insights"), (.Settings, .Gear, "Settings")
 ]
 const WORKSPACE_VIEWS: [(WorkspaceView, Icon, str); 3] = [(WorkspaceView.Projects, Icon.Project, "Projects"), (.Files, .Review, "Files"), (.Settings, .Gear, "Settings")]
 

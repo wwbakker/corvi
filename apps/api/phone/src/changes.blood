@@ -145,9 +145,9 @@ pub struct Workspaces {
     platform: str = ""
 }
 
-/// Feedback that a change came from.
+/// A backlog entry that a change came from.
 @derive(std.Json, Eq, Show)
-pub struct ChangeFeedback {
+pub struct ChangeBacklog {
     id: str
     description: str
     /// The entry it was merged into, when it came along with that one.
@@ -166,8 +166,8 @@ pub struct Change {
     @std.Json(rename: "createdAt") created_at: str
     @std.Json(rename: "completedAt", omit_empty) completed_at: str = ""
     @std.Json(rename: "inactiveSince", omit_empty) inactive_since: str = ""
-    /// The feedback that it came from, when one change is asked for. A list of changes does not say it.
-    @std.Json(omit_empty) feedback: Vec<ChangeFeedback> = []
+    /// The backlog entries that it came from, when one change is asked for. A list of changes does not say it.
+    @std.Json(omit_empty) backlog: Vec<ChangeBacklog> = []
     /// The harness profiles of its new terminals, when it does not follow the default.
     @std.Json(rename: "userHarnessProfile", omit_empty) shell_profile: str = ""
     @std.Json(rename: "subagentHarnessProfile", omit_empty) subagent_profile: str = ""

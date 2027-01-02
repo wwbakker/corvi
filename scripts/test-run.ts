@@ -2,10 +2,10 @@
  * Runs the tests: `bun run test`.
  *
  *   bun run test                           # everything
- *   bun run test tests/server feedback     # the test files whose path has one of these in it
+ *   bun run test tests/server backlog      # the test files whose path has one of these in it
  *   bun run test --not=apps/window         # all but the files whose path has this in it
  *   bun run test tests/server -t pairing   # what else is said goes to `bun test`
- *   bun run test feedback --repeat=20      # again and again, until it fails
+ *   bun run test backlog --repeat=20       # again and again, until it fails
  *
  * It gives a run a name and folders of its own, builds what the tests start (the terminal host, and `corvi` when a
  * file that needs it runs), calls `bun test`, and ends whatever is left. The name (`CORVI_TEST_RUN`) is in

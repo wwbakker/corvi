@@ -1,4 +1,4 @@
-/// The history of what is written in a workspace: the small text files of its changes and its feedback. Corvi copies them into a folder
+/// The history of what is written in a workspace: the small text files of its changes and its backlog. Corvi copies them into a folder
 /// with a repository of its own, so that there is a way back from what an agent or a person overwrites while nobody looks. Where it goes
 /// from there is in `backup.blood`.
 namespace corvi_history
@@ -70,12 +70,12 @@ fn files_of(workspace: str) -> (Vec<Kept>, str) needs { corvi_changes.Changes, c
         }
         for name in OF_A_CHANGE { all.push(Kept { from: "${change.folder}/$name", to: "${place_of(change)}/$name" }) }
     }
-    let feedback = corvi_feedback.folder_of(workspace)?
-    let names = match (try corvi_base.names_in(feedback)) {
+    let backlog = corvi_backlog.folder_of(workspace)?
+    let names = match (try corvi_base.names_in(backlog)) {
         .Ok(it) => it
-        .Err(error) => fail corvi_base.broken("could not list $feedback: ${corvi_base.io_failure(error)}")
+        .Err(error) => fail corvi_base.broken("could not list $backlog: ${corvi_base.io_failure(error)}")
     }
-    for name in names { if name.ends_with(".json") { all.push(Kept { from: "$feedback/$name", to: "feedback/$name" }) } }
+    for name in names { if name.ends_with(".json") { all.push(Kept { from: "$backlog/$name", to: "backlog/$name" }) } }
     (all, problem)
 }
 

@@ -35,8 +35,8 @@ fn projects_for_feedback(config: corvi_settings.Config, places: corvi_places.Pla
         }
         if left > 0 {
             reports.push(Report {
-                title: if left == 1 { "An open entry of feedback is in no project" } else { "$left open entries of feedback are in no project" }
-                detail: "$folder: no project, or more than one, has all repositories of ${if left == 1 { "it" } else { "each of these" }}. On the page Feedback they say \"no project\": give them one there, or they are not picked up."
+                title: if left == 1 { "An open entry of the backlog is in no project" } else { "$left open entries of the backlog are in no project" }
+                detail: "The workspace $workspace: no project, or more than one, has all repositories of ${if left == 1 { "it" } else { "each of these" }}. Choose No project in the backlog of one of its projects, and give them one there, or they are not picked up."
             })
         }
     }

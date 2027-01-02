@@ -36,7 +36,7 @@ fn Screen.least_view(s: Screen) -> f32 {
             .Files => LEAST_FILES
         }
         .Project { view, .. } => match view {
-            .Overview | .Changes | .Schedules | .Feedback => 400.0
+            .Overview | .Changes | .Schedules | .Backlog => 400.0
             .Insights => 700.0
             .Settings => 560.0
             .Files => LEAST_FILES

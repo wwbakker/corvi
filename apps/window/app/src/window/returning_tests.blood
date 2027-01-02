@@ -23,7 +23,7 @@ priv fn with_both() -> Model {
 }
 
 test "a window that begins again is on the page that it was on" {
-    let pages: Vec<Screen> = [.Archive, .NewIdea, .AzureDevops, .Leftovers, .Feedback, .Events, .Settings { page: 0 }, .Settings { page: VOICE }, .Settings { page: EXTENSION_PAGES + 1 }]
+    let pages: Vec<Screen> = [.Archive, .NewIdea, .AzureDevops, .Leftovers, .Events, .Settings { page: 0 }, .Settings { page: VOICE }, .Settings { page: EXTENSION_PAGES + 1 }]
     let m = with_both()
     for (view, _, _) in CHANGE_VIEWS { if !(view is .Questions) { pages.push(.Change { at: 0, view }) } }
     for (view, _, _) in PROJECT_VIEWS { pages.push(.Project { at: 1, view }) }
@@ -75,7 +75,7 @@ test "a page that is gone leaves the window at the project that was used last" {
         let m = returning_to(page)
         m.adopt(server(""))
         m.office_heard(.Listed { workspace: "oss" }, 200, api_alone())
-        assert m.screen == .Project { at: 0, view: .Overview } && m.returns_to is .None
+        assert m.screen == .Project { at: 0, view: .Backlog } && m.returns_to is .None
     }
 }
 
@@ -87,7 +87,7 @@ test "the page is waited for while its list can come, and not after that failed"
     assert m.is_arriving && m.screen is .Archive
     m.office_heard(.Listed { workspace: "home" }, 500, "{\"error\":\"It cannot be read.\"}")
     m.adopt(server(""))
-    assert m.screen == .Project { at: 0, view: .Overview }
+    assert m.screen == .Project { at: 0, view: .Backlog }
     // Changes that were not read yet.
     let change = returning_to("{\"name\":\"change\",\"of\":\"a\",\"view\":\"Files\",\"workspace\":\"oss\"}")
     let s = corvi_core.Server {}
@@ -152,7 +152,7 @@ test "changes that this computer's server refuses to tell, or tells in a way tha
         s.answered(.Changes, "", status, body, mut out)
         m.adopt(s)
         m.office_heard(.Listed { workspace: "oss" }, 200, api_alone())
-        assert m.screen == .Project { at: 0, view: .Overview }
+        assert m.screen == .Project { at: 0, view: .Backlog }
     }
 }
 
@@ -200,7 +200,7 @@ test "a change that ended is asked for by its id, and returned to when its serve
         keep_changes(mut s, .Sought { change: "done" }, status, body)
         m.adopt(s)
         assert !m.is_arriving && m.returns_to is .None && m.sought is .None && m.past.is_empty() && m.notice.is_empty()
-        if is_back { assert m.screen is .Change { at, view: .Files } && m.changes[at].id == "done" } else { assert m.screen == .Project { at: 0, view: .Overview } }
+        if is_back { assert m.screen is .Change { at, view: .Files } && m.changes[at].id == "done" } else { assert m.screen == .Project { at: 0, view: .Backlog } }
     }
 }
 

@@ -50,7 +50,7 @@ pub fn scenes() -> Vec<Scene> {
         Scene { name: "new-idea-repositories", msgs: [.Go(.NewIdea), .Idea(.Repositories(true)), .ToggleRepository("/repositories/example-web"), drawn_menu("body/page/behind/sheet/form/side/fields/inside/repositories/picked-0/asks/0 base/button", ["main", "develop", "release/2.4"])] }
         Scene { name: "new-idea-browser", msgs: [.Go(.NewIdea), .Idea(.Repositories(true)), .Disk(.Press("/repositories/example-web")), .Disk(.Press("/repositories/example-web/packages")), .Disk(.Take("/repositories/example-web/packages/icons"))] }
         Scene { name: "new-idea-new-repository", msgs: [.Go(.NewIdea), .Idea(.Repositories(true)), .Disk(.AskNew(.None)), .Disk(.NewName("example-mail"))] }
-        Scene { name: "new-idea-browser-behind", msgs: [.Go(.NewIdea), .Idea(.Repositories(true)), .Disk(.Press("/repositories/example-web")), .Show(.NewFeedback), .Disk(.Open { destination: .Repository, from: "/repositories/tools", workspace: "default" }), .Disk(.Take("/repositories/tools/release"))] }
+        Scene { name: "new-idea-browser-behind", msgs: [.Go(.NewIdea), .Idea(.Repositories(true)), .Disk(.Press("/repositories/example-web")), .Show(.NewEntry), .Disk(.Open { destination: .Repository, from: "/repositories/tools", workspace: "default" }), .Disk(.Take("/repositories/tools/release"))] }
         Scene { name: "new-idea-project", msgs: [.Go(.NewIdea), .Show(.IdeaProject)] }
         Scene { name: "new-idea-issue", msgs: [.Go(.NewIdea), .Issue(.Ask { tracker: "jira", is_idea: true })] }
         Scene { name: "change-issue", msgs: [change(.Dashboard), .Issue(.Ask { tracker: "github-issues", is_idea: false })] }
@@ -117,7 +117,6 @@ pub fn scenes() -> Vec<Scene> {
         Scene { name: "schedule", msgs: [.Go(.Project { at: 1, view: .Schedules }), .Project(.AskSchedule("update-dependencies"))] }
         Scene { name: "schedule-workflow", msgs: [.Go(.Project { at: 1, view: .Schedules }), .Project(.AskSchedule("")), .Schedule(.Target(2))] }
         Scene { name: "schedule-delete", msgs: [.Go(.Project { at: 1, view: .Schedules }), .Project(.AskDeleteSchedule("update-dependencies"))] }
-        Scene { name: "project-feedback", msgs: [.Go(.Project { at: 1, view: .Feedback })] }
         Scene { name: "project-insights", msgs: [.Go(.Project { at: 1, view: .Insights })] }
         Scene { name: "project-insights-models", msgs: [.Go(.Project { at: 1, view: .Insights }), .Insight(.Cost(.Measure("tokens"))), .Insight(.Cost(.Per("change"))), .Insight(.Cost(.By("model")))] }
         Scene { name: "project-insights-changes", msgs: [.Go(.Project { at: 1, view: .Insights }), .Insight(.Cost(.Per("lines"))), .Insight(.Cost(.By("model"))), .Insight(.Cost(.Into("claude-opus-5-6")))] }
@@ -126,13 +125,13 @@ pub fn scenes() -> Vec<Scene> {
         Scene { name: "project-insights-approaches", msgs: [.Go(.Project { at: 1, view: .Insights }), .Insight(.Cost(.By("benchmark"))), .Insight(.Cost(.Into("High or medium effort"))), .Insight(.Cost(.Measure("score")))] }
         Scene { name: "project-insights-runs", msgs: [.Go(.Project { at: 1, view: .Insights }), .Insight(.Rank { kind: "command", name: "bun run test" }), .Insight(.Point { chart: "runs", at: .Some(14) })] }
         Scene { name: "project-insights-graph", msgs: [.Go(.Project { at: 2, view: .Insights }), .Insight(.Point { chart: "workspace:time-per-command.query.md", at: .Some(20) })] }
-        Scene { name: "feedback", msgs: [.Go(.Feedback)] }
-        Scene { name: "feedback-search", msgs: [.Go(.Feedback), .Type { field: .FeedbackSearch, text: "sound" }] }
-        Scene { name: "feedback-entry", msgs: [.Go(.Feedback), .OpenEntry("halted-row")] }
-        Scene { name: "feedback-inactive", msgs: [.Go(.Feedback), .OpenEntry("keys-help")] }
-        Scene { name: "feedback-merge", msgs: [.Go(.Feedback), .OpenEntry("diff-plus"), .Triage(.AskMerge), .Triage(.PickMerge("halted-row"))] }
-        Scene { name: "feedback-stuck", msgs: [.Go(.Feedback), .OpenEntry("renamed-branch")] }
-        Scene { name: "feedback-waits", msgs: [.Go(.Feedback), .OpenEntry("renamed-branch"), .Triage(.AskWaits)] }
+        Scene { name: "project-backlog", msgs: [.Go(.Project { at: 1, view: .Backlog })] }
+        Scene { name: "project-backlog-search", msgs: [.Go(.Project { at: 1, view: .Backlog }), .Type { field: .BacklogSearch, text: "sound" }] }
+        Scene { name: "project-backlog-entry", msgs: [.Go(.Project { at: 1, view: .Backlog }), .OpenEntry("halted-row")] }
+        Scene { name: "project-backlog-inactive", msgs: [.Go(.Project { at: 1, view: .Backlog }), .OpenEntry("keys-help")] }
+        Scene { name: "project-backlog-merge", msgs: [.Go(.Project { at: 1, view: .Backlog }), .OpenEntry("diff-plus"), .Triage(.AskMerge), .Triage(.PickMerge("halted-row"))] }
+        Scene { name: "project-backlog-stuck", msgs: [.Go(.Project { at: 1, view: .Backlog }), .OpenEntry("renamed-branch")] }
+        Scene { name: "project-backlog-waits", msgs: [.Go(.Project { at: 1, view: .Backlog }), .OpenEntry("renamed-branch"), .Triage(.AskWaits)] }
         Scene { name: "events", msgs: [.Go(.Events)] }
         Scene { name: "settings", msgs: [.Go(.Settings { page: APPEARANCE })] }
         Scene { name: "settings-locations", msgs: [.Go(.Settings { page: 1 })] }
@@ -157,7 +156,7 @@ pub fn scenes() -> Vec<Scene> {
         Scene { name: "import-project", msgs: [.Go(.Workspace { at: 0, view: .Projects }), .Show(.ImportProject)] }
         Scene { name: "imported-project", msgs: [.Go(.Workspace { at: 0, view: .Projects }), .Show(.ImportProject), .ProjectForm(.Address("git@github.com:example/their-shop.git")), .Project(.Import)] }
         Scene { name: "share-project", msgs: [.Go(.Project { at: 0, view: .Overview }), .Project(.AskShare)] }
-        Scene { name: "new-feedback", msgs: [change(.Plan), .Show(.NewFeedback)] }
+        Scene { name: "new-backlog", msgs: [change(.Plan), .Show(.NewEntry)] }
         Scene { name: "new-terminal", msgs: [change(.Plan), .Show(.NewTerminal)] }
         Scene { name: "deploy", msgs: [.Go(.AzureDevops), .Azure(.Ask { service: "example-api", version: "", environment: "" })] }
         Scene { name: "cheat-sheet", msgs: [change(.Plan), .Show(.CheatSheet)] }

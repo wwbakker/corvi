@@ -1,4 +1,4 @@
-/** The history of a workspace's records: what is kept of changes and feedback, and where it is pushed. */
+/** The history of a workspace's records: what is kept of changes and of the backlog, and where it is pushed. */
 import { beforeAll, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { chmod, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
@@ -24,7 +24,7 @@ const corvi = suite("suite-records-history", {
   before: (root) => put(join(root, "home", ".config", "git"), { ignore: "PLAN.md\n*.json\n" }),
 });
 const { api } = corvi;
-// Feedback needs a project to be for.
+// A backlog entry needs a project to be for.
 beforeAll(async () => {
   for (const workspace of ["first", "main", "other", "leaving"])
     expect((await api.post(`/api/projects?workspace=${workspace}`, { title: "Notes" })).status).toBe(201);
@@ -96,16 +96,16 @@ test("without a difference there is no commit", async () => {
 
 test("a finished change stays in its place, and what is gone keeps its last version", async () => {
   const folder = await planned("RH-2", "main", "to be finished");
-  const entry = (await api.post("/api/feedback?workspace=main", { project: "notes", description: "An idea" }))
+  const entry = (await api.post("/api/backlog?workspace=main", { project: "notes", description: "An idea" }))
     .body;
   await untilCommitted("changes/RH-2/PLAN.md", "to be finished");
-  await untilCommitted(`feedback/${entry.id}.json`, "An idea");
+  await untilCommitted(`backlog/${entry.id}.json`, "An idea");
   expect((await api.post("/api/changes/RH-2/cancel", {})).status).toBe(200);
   expect(existsSync(folder)).toBe(false);
-  expect((await api.delete(`/api/feedback/${entry.id}?workspace=main`)).status).toBe(200);
+  expect((await api.delete(`/api/backlog/${entry.id}?workspace=main`)).status).toBe(200);
   await untilCommitted("changes/RH-2/change.json", "Cancelled");
   expect(await committed("changes/RH-2/PLAN.md")).toBe("to be finished");
-  expect(await committed(`feedback/${entry.id}.json`)).toContain("An idea");
+  expect(await committed(`backlog/${entry.id}.json`)).toContain("An idea");
 }, 45_000);
 
 test("a git that hangs in one workspace keeps no other waiting", async () => {
@@ -118,11 +118,11 @@ test("a git that hangs in one workspace keeps no other waiting", async () => {
 exec "${Bun.which("git")}" "$@"`,
   );
   try {
-    await api.post("/api/feedback?workspace=main", { project: "notes", description: "Held up" });
+    await api.post("/api/backlog?workspace=main", { project: "notes", description: "Held up" });
     const entry = (
-      await api.post("/api/feedback?workspace=other", { project: "notes", description: "Elsewhere" })
+      await api.post("/api/backlog?workspace=other", { project: "notes", description: "Elsewhere" })
     ).body;
-    await untilCommitted(`feedback/${entry.id}.json`, "Elsewhere", history("other"));
+    await untilCommitted(`backlog/${entry.id}.json`, "Elsewhere", history("other"));
     expect(await git(history(), "grep", "-l", "Held up", "HEAD").catch(() => "")).toBe("");
   } finally {
     await rm(held, { force: true });
@@ -175,15 +175,15 @@ exec "${Bun.which("git")}" "$@"`,
     for (const id of ["main", "other", "first"]) {
       await rm(asked, { force: true });
       await backUpTo(await bare(`slow-${id}`), id);
-      await api.post(`/api/feedback?workspace=${id}`, { project: "notes", description: "To be pushed" });
+      await api.post(`/api/backlog?workspace=${id}`, { project: "notes", description: "To be pushed" });
       await until(`a push of ${id}`, async () => existsSync(asked));
     }
     await writeFile(plan, "written during a push\n");
     await untilCommitted("changes/RH-1/PLAN.md", "written during a push");
     const entry = (
-      await api.post("/api/feedback?workspace=leaving", { project: "notes", description: "No backup" })
+      await api.post("/api/backlog?workspace=leaving", { project: "notes", description: "No backup" })
     ).body;
-    await untilCommitted(`feedback/${entry.id}.json`, "No backup", history("leaving"));
+    await untilCommitted(`backlog/${entry.id}.json`, "No backup", history("leaving"));
     expect(existsSync(held)).toBe(true);
   } finally {
     await rm(held, { force: true });
@@ -314,7 +314,7 @@ test("without a repository of its own nothing is pushed, whatever is around it",
   try {
     const remote = await bare("around");
     await backUpTo(remote, "other");
-    await api.post("/api/feedback?workspace=other", { project: "notes", description: "Nowhere to go" });
+    await api.post("/api/backlog?workspace=other", { project: "notes", description: "Nowhere to go" });
     await until("it is told", async () => (await failures()).some(({ workspace }) => workspace === "other"));
     await someLooks();
     expect(await git(around, "remote")).toBe("");
@@ -346,9 +346,9 @@ test("a change stays in its history when its workspace is removed, and goes to n
   try {
     // The rest is kept all the same.
     const entry = (
-      await api.post("/api/feedback?workspace=main", { project: "notes", description: "After they left" })
+      await api.post("/api/backlog?workspace=main", { project: "notes", description: "After they left" })
     ).body;
-    await untilCommitted(`feedback/${entry.id}.json`, "After they left");
+    await untilCommitted(`backlog/${entry.id}.json`, "After they left");
     await until("it is told", async () =>
       (await failures()).some(({ detail }) => detail.includes("could not look at")),
     );

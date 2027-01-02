@@ -15,7 +15,7 @@ fn kinds() -> Vec<str> {
 fn event_operations() -> Vec<Operation> {
     [
         Operation {
-            name: "events.list", words: "events list", tool: "setup", is_of_change: false, summary: "what happened, newest first: agents, terminals, changes, workflows, questions and feedback"
+            name: "events.list", words: "events list", tool: "setup", is_of_change: false, summary: "what happened, newest first: agents, terminals, changes, workflows, questions and the backlog"
             takes: [
                 words("kind", "only these kinds of event (${std.text.join(kinds(), ", ")})")
                 whole("limit", "how many events at most, up to 500 (default: $USUAL_EVENTS)", -9007199254740991, 9007199254740991)

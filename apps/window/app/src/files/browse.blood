@@ -69,7 +69,7 @@ pub struct Cabinet {
     typing: Typing = Typing {}
 }
 
-/// A picture that is on screen, or on its way to it; those of feedback also have a small one.
+/// A picture that is on screen, or on its way to it; those of a backlog entry also have a small one.
 pub struct Picture { name: str, base64: str, id: Option<ui.ImageId> = Option.None, small: Option<ui.ImageId> = Option.None, w: u64 = 0, h: u64 = 0, problem: str = "" }
 
 /// The tree on screen.

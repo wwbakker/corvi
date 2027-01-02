@@ -1,4 +1,4 @@
-/// Picking feedback up for a project: what is queued, what was started, and starting the next.
+/// Picking the backlog up for a project: what is queued, what was started, and starting the next.
 namespace corvi_command
 
 fn orchestrator_operations() -> Vec<Operation> {
@@ -20,7 +20,7 @@ fn orchestrator_operations() -> Vec<Operation> {
         Operation {
             name: "orchestrator.start", words: "orchestrator start", tool: "orchestrator", is_of_change: false, summary: "turn one queued entry into a change with its workflow and start an agent on it; refused when no slot is free or the entry still waits for another"
             takes: [
-                text("entry", "the feedback entry's id, as queue prints it").filled().needed()
+                text("entry", "the backlog entry's id, as queue prints it").filled().needed()
                 text("project", "the project whose orchestrator it is, by its id (default: the pane's own project)")
                 text("workspace", "the project's workspace, by its id (default: the pane's own, else the default workspace)")
             ]

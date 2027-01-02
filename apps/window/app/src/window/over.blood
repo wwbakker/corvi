@@ -2,7 +2,7 @@
 /// that nothing of an earlier dialog is left.
 namespace corvi_desktop
 
-@derive(Copy, Eq, Show) pub enum Dialog { NewProject, ImportProject, ImportedProject, ShareProject, CloseProject, ChangeProject, IdeaProject, ChangeProfiles, Schedule, DeleteSchedule, NewFeedback, NewTerminal, EndTerminal, RenameTerminal, Rename, DeleteEntry, MergeEntries, EntryWaits, EntryPicture, EndChange, Repositories, CardAction, Deploy, Power, Update, DeleteLeftover, RestartHost, Exit, CheatSheet, Unsaved, ChooseDirectory, NameFile, DeleteFile, GoToFile, Commit, Shelve, MoveReferences, ImportSkills, Bench, Issues }
+@derive(Copy, Eq, Show) pub enum Dialog { NewProject, ImportProject, ImportedProject, ShareProject, CloseProject, ChangeProject, IdeaProject, ChangeProfiles, Schedule, DeleteSchedule, NewEntry, NewTerminal, EndTerminal, RenameTerminal, Rename, DeleteEntry, MergeEntries, EntryWaits, EntryPicture, EndChange, Repositories, CardAction, Deploy, Power, Update, DeleteLeftover, RestartHost, Exit, CheatSheet, Unsaved, ChooseDirectory, NameFile, DeleteFile, GoToFile, Commit, Shelve, MoveReferences, ImportSkills, Bench, Issues }
 
 pub struct OpenDialog {
     dialog: Option<Dialog> = Option.None
@@ -25,7 +25,7 @@ pub struct OpenDialog {
     shelve: ShelveForm = ShelveForm {}
     skills: SkillsForm = SkillsForm {}
     deploy: DeployForm = DeployForm {}
-    /// The entries of feedback that are picked to merge.
+    /// The backlog entries that are picked to merge.
     merging: Vec<str> = []
     /// The picture of an entry that is shown large, by the path it is at.
     picture: str = ""

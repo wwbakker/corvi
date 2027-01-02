@@ -52,9 +52,9 @@ beforeAll(async () => {
   ];
   expect((await api.post("/api/changes/IN/questions", { questions })).status).toBe(201);
   const about = { repositories: [{ path: shop, location: "new", branch: { kind: "change" } }] };
-  entry = (await api.post("/api/feedback", { description: "Fix the cart", project: "shop", ...about })).body
+  entry = (await api.post("/api/backlog", { description: "Fix the cart", project: "shop", ...about })).body
     .id;
-  await api.post("/api/feedback", { description: "About nothing", project: "open" });
+  await api.post("/api/backlog", { description: "About nothing", project: "open" });
 });
 
 const patch = (body: object, id = "shop"): Promise<Answer> => api.patch(`/api/projects/${id}`, body);
@@ -74,38 +74,38 @@ const seen = async (): Promise<object> => ({
   changes: (await api.get("/api/changes")).body.map((one: { id: string }) => one.id).sort(),
   questions: (await api.get("/api/questions?workspace=*")).body.open,
   pointers: Object.keys((await api.get("/api/workflow-pointers")).body).sort(),
-  feedback: (await api.get("/api/feedback?workspace=main")).body.entries
+  backlog: (await api.get("/api/backlog?workspace=main")).body.entries
     .map((one: { description: string }) => one.description)
     .sort(),
 });
 
-test("closing hides a project with its changes, questions and feedback, and opening brings the same back", async () => {
+test("closing hides a project with its changes, questions and backlog, and opening brings the same back", async () => {
   const before = await seen();
   expect(before).toMatchObject({
     changes: ["ALONE", "BESIDE", "IN", "THERE"],
     questions: 1,
-    feedback: ["About nothing", "Fix the cart"],
+    backlog: ["About nothing", "Fix the cart"],
   });
   const { revision, approvals } = (await api.get("/api/projects/shop")).body;
   expect(approvals).toBe(0);
   const events = await corvi.events();
   expect((await close()).body).toMatchObject({ id: "shop", archived: true });
-  for (const name of ["projects", "changes", "questions", "feedback"])
+  for (const name of ["projects", "changes", "questions", "backlog"])
     await events.next(({ event }) => event === name);
   expect(await closedIn()).toEqual([["shop"], []]);
   expect(await seen()).toMatchObject({
     changes: ["ALONE", "BESIDE", "THERE"],
     questions: 0,
-    feedback: ["About nothing"],
+    backlog: ["About nothing"],
   });
   // It is not finished, so nobody is told that it was left out for that.
-  expect((await api.get("/api/feedback?workspace=main&finished=0")).body.leftOut).toBe(0);
+  expect((await api.get("/api/backlog?workspace=main&finished=0")).body.leftOut).toBe(0);
   // It is still in the list, and each thing in it is found by its id.
   expect((await api.get("/api/projects")).body.projects).toContainEqual(
     expect.objectContaining({ id: "shop", archived: true }),
   );
   expect((await api.get("/api/changes/IN")).body.project).toBe("shop");
-  expect((await api.get(`/api/feedback/${entry}?workspace=main`)).status).toBe(200);
+  expect((await api.get(`/api/backlog/${entry}?workspace=main`)).status).toBe(200);
   // Its own file says nothing of it: other computers have that too.
   expect((await api.get("/api/projects/shop")).body.revision).toBe(revision);
 
@@ -259,11 +259,11 @@ test("a save of the settings leaves closed what is closed, whatever it says", as
   await open();
 });
 
-test("the changes of a closed project take no slot, and its feedback is nobody's to miss", async () => {
+test("the changes of a closed project take no slot, and its backlog is nobody's to miss", async () => {
   const overview = async (): Promise<Answer["body"]> =>
     (await api.get("/api/orchestrator/overview?workspace=main")).body;
   expect(
-    (await api.patch(`/api/feedback/${entry}?workspace=main`, { pickup: { workflow: "feature" } })).status,
+    (await api.patch(`/api/backlog/${entry}?workspace=main`, { pickup: { workflow: "feature" } })).status,
   ).toBe(200);
   expect(await overview()).toMatchObject({
     uncovered: [],
