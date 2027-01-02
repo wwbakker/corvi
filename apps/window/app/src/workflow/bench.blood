@@ -367,6 +367,7 @@ priv fn Model.bench_errand(mut m: Model, given: corvi_flow.Flow, deed: BenchDeed
         }
         .Jump(id) => m.ask_move(given, "Go to ${given.name_of(id)}", corvi_api.FlowOperation { op: "jump", step: id.clone() })
         .Do => m.answer_bench(given)
+        .TypeId(text) => m.over.flow_id = text.clone()
         .OpenFile { kind, reference } => m.open_flow_file(kind, reference)
         .TileKey { from, key } => m.bench.picked = choice_beside(m.bench, from, key)
         .Agent { waiting } => m.tell_agent(waiting)
@@ -422,12 +423,12 @@ fn Model.ask_bench(mut m: Model, ask: BenchAsk) {
     }
     if ask is .Action { step } && m.bench.flow is .Some(flow) && flow.place(step) is .Some(at) { m.bench.picked = if m.bench.action_of(flow.steps[at]) is .Some(now) { now.key } else { "" } }
     if ask is .Add { m.bench.picked = EMPTY }
-    if ask is .Save { step, steps } {
-        let template = if m.bench.flow is .Some(flow) { flow.template.clone() } else { "" }
-        m.write(.FlowId, if !step.is_empty() { step.clone() } else if steps.len() > 0 { steps[0].clone() } else if template.is_empty() { "my-workflow" } else { last_part(template) })
-    }
     m.bench.ask = ask.clone()
     m.open_dialog(.Bench)
+    if ask is .Save { step, steps } {
+        let template = if m.bench.flow is .Some(flow) { flow.template.clone() } else { "" }
+        m.over.flow_id = if !step.is_empty() { step.clone() } else if steps.len() > 0 { steps[0].clone() } else if template.is_empty() { "my-workflow" } else { last_part(template) }
+    }
 }
 
 /// The files of the workspace that a change's save would replace, while its dialog is open.
@@ -503,7 +504,7 @@ priv fn Model.answer_bench(mut m: Model, given: corvi_flow.Flow) {
 }
 
 priv fn Model.save_for_others(mut m: Model, flow: corvi_flow.Flow, step: str, steps: Vec<str>) {
-    let id = m.text(.FlowId).trim()
+    let id = m.over.flow_id.trim()
     if id.is_empty() { return }
     let kind = if step.is_empty() { "workflow" } else { "step" }
     let old = m.replaces(kind, id)

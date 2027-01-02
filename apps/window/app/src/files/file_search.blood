@@ -1,0 +1,36 @@
+/// The dialog that finds a file by a few letters of its name, in every place of the tree. It knows no window.
+namespace corvi_desktop
+
+pub struct FileSearch {
+    text: str = ""
+    /// The files of each place that was read.
+    all: Vec<(corvi_api.FileRoot, corvi_api.FileList)> = []
+    /// Which one of those that were found is picked.
+    at: u64 = 0
+}
+
+/// Other letters find other files, so the first one is picked again.
+fn FileSearch.type_in(mut s: FileSearch, move text: str) {
+    s.text = move text
+    s.at = 0
+}
+
+/// The files of a place were read, or why not.
+fn FileSearch.take(mut s: FileSearch, of: corvi_api.FileRoot, status: u64, body: str) {
+    s.all.retain({ one => one.0 != of })
+    let list = if (try std.json.decode<corvi_api.FileList>(body)) is .Ok(it) { it } else { corvi_api.FileList { files: [], truncated: false, problem: unread_because(status, body) } }
+    s.all.push((of.clone(), move list))
+}
+
+/// What was found for what is typed, as paths of the tree.
+fn FileSearch.found(s: FileSearch, b: Browse) -> Vec<str> {
+    let paths: Vec<str> = []
+    for (of, list) in s.all {
+        let .Some(mount) = b.mount_of(of) else { continue }
+        for file in list.files { paths.push(joined(b.mounts[mount].name, file)) }
+    }
+    corvi_core.rank_paths(s.text, paths, 12)
+}
+
+/// Pick the one that is this much further, around the end, when this many were found.
+fn FileSearch.step(mut s: FileSearch, by: i64, n: u64) { if n > 0 { s.at = ((s.at.to_i64() + by + n.to_i64()) % n.to_i64()).to_u64() } }

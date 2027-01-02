@@ -7,9 +7,8 @@ pub struct Machine {
     pages: Map<str, Vec<corvi_api.ExtensionPage>> = Map.new()
     leftovers: Option<Vec<corvi_api.Leftover>> = Option.None
     leftover_problem: str = ""
-    /// The one that is unfolded, the one a dialog asks about, and the one that is being deleted.
+    /// The one that is unfolded, and the one that is being deleted.
     unfolded: str = ""
-    leaving: str = ""
     deleting: str = ""
     power: Option<corvi_api.PowerState> = Option.None
     results: Vec<corvi_api.PowerResult> = []
@@ -46,6 +45,8 @@ pub enum MachineDeed {
     DismissUpdate
     CheckUpdate
     TakeUpdate
+    /// Choose the folder of Corvi the app is installed from, by its path.
+    PickWorktree(str)
     InstallWorktree
     /// Open the Corvi of the picked worktree beside this one.
     TryWorktree
@@ -117,7 +118,7 @@ priv fn Model.leftover_workspaces(m: Model) -> Vec<str> {
 
 fn Model.leftover_asked(m: Model) -> Option<corvi_api.Leftover> {
     let .Some(list) = m.machine.leftovers else { return .None }
-    for one in list { if one.name == m.machine.leaving { return .Some(one.clone()) } }
+    for one in list { if one.name == m.over.leftover { return .Some(one.clone()) } }
     .None
 }
 
@@ -125,17 +126,23 @@ priv fn Model.post(mut m: Model, path: str, move body: str, errand: Errand) {
     m.wishes.push(Wish { request: corvi_core.Request { method: "POST", path: path.clone(), body: move body }, then: .Machine(errand.clone()) })
 }
 
+/// The place of the picked folder among those there are: the first, when it is not there any more.
+priv fn Model.worktree_picked(m: Model, it: corvi_api.UpdateStatus) -> Option<u64> {
+    for i in 0..it.worktrees.len() { if it.worktrees[i].path == m.over.worktree { return .Some(i) } }
+    if it.worktrees.is_empty() { .None } else { .Some(0) }
+}
+
 fn Model.machine_deed(mut m: Model, deed: MachineDeed) {
     match deed {
         .Unfold(name) => m.machine.unfolded = if m.machine.unfolded == name { "" } else { name.clone() }
         .AskDelete(name) => {
             m.settle()
-            m.machine.leaving = name.clone()
             m.open_dialog(.DeleteLeftover)
+            m.over.leftover = name.clone()
         }
         .Delete => {
+            m.machine.deleting = m.over.leftover.clone()
             m.close_dialog()
-            m.machine.deleting = m.machine.leaving.clone()
             m.machine.leftover_problem = ""
             for id in m.leftover_workspaces() {
                 if corvi_core.source_of(id) != corvi_core.source_of(m.machine.deleting) { continue }
@@ -153,10 +160,9 @@ fn Model.machine_deed(mut m: Model, deed: MachineDeed) {
             m.settle()
             m.see_update()
             m.machine.update_problem = ""
-            m.picks.insert(.Worktree, 0)
-            if m.machine.update is .Some(it) { for i in 0..it.worktrees.len() { if it.worktrees[i].current { m.picks.insert(.Worktree, i) } } }
             m.machine_deed(.LookForPhones)
             m.open_dialog(.Update)
+            if m.machine.update is .Some(it) { for one in it.worktrees { if one.current { m.over.worktree = one.path.clone() } } }
         }
         .DismissUpdate => m.see_update()
         .CheckUpdate => {
@@ -168,11 +174,12 @@ fn Model.machine_deed(mut m: Model, deed: MachineDeed) {
             m.start_update()
             m.post("/app/update", "", .Updating)
         }
-        .InstallWorktree => if m.machine.update is .Some(it) && m.picked(.Worktree) < it.worktrees.len() {
-            m.install(it.worktrees[m.picked(.Worktree)].path, it.linked.len() > 0 && !m.has(.LeaveExtensions))
+        .PickWorktree(path) => m.over.worktree = path.clone()
+        .InstallWorktree => if m.machine.update is .Some(it) && m.worktree_picked(it) is .Some(at) {
+            m.install(it.worktrees[at].path, it.linked.len() > 0 && !m.has(.LeaveExtensions))
         }
-        .TryWorktree => if m.machine.update is .Some(it) && m.picked(.Worktree) < it.worktrees.len() && !m.machine.is_trying {
-            let wanted = std.json.encode(corvi_api.WorktreeTrial { path: it.worktrees[m.picked(.Worktree)].path.clone() })
+        .TryWorktree => if m.machine.update is .Some(it) && m.worktree_picked(it) is .Some(at) && !m.machine.is_trying {
+            let wanted = std.json.encode(corvi_api.WorktreeTrial { path: it.worktrees[at].path.clone() })
             m.machine.is_trying = true
             m.machine.update_problem = ""
             m.post("/app/update/try", move wanted, .Tried)
@@ -459,7 +466,7 @@ priv fn left_row(m: Model, p: Palette, one: corvi_api.Leftover, mut v: ui.View<M
 }
 
 fn delete_leftover(m: Model, p: Palette, mut v: ui.View<Msg>) {
-    title(mut v, p, "Delete ${corvi_core.plain(m.machine.leaving)}?")
+    title(mut v, p, "Delete ${corvi_core.plain(m.over.leftover)}?")
     let stays = if m.leftover_asked() is .Some(one) && corvi_core.is_in_a_change(one) { " The change itself stays in the archive." } else { "" }
     prose(mut v, "help", "The directory goes with everything in it.$stays This cannot be undone.", 13.0, p.muted)
     if m.leftover_asked() is .Some(one) && !corvi_core.leftover_warning(one).is_empty() { prose(mut v, "warning", corvi_core.leftover_warning(one), 13.0, p.warn) }
@@ -561,13 +568,12 @@ fn update_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
     if is_updated { prose(mut v, "updated", if m.can_restart { "The new version is ready. Terminals go on while Corvi starts again." } else { "The new version is ready. Close and reopen Corvi to use it." }, 13.0, p.text) }
     if it.eligible && !is_running && !is_updated && it.behind > 0 && !it.refusal.is_empty() { prose(mut v, "refusal", it.refusal, 13.0, p.warn) }
     if !m.machine.update_problem.is_empty() { prose(mut v, "problem", m.machine.update_problem, 13.0, p.error) }
-    if !is_running && !is_updated && it.worktrees.len() > 0 {
+    if !is_running && !is_updated && m.worktree_picked(it) is .Some(picked) {
         let names: Vec<str> = []
         for one in it.worktrees { names.push(corvi_core.worktree_told(one)) }
-        let picked = if m.picked(.Worktree) < it.worktrees.len() { m.picked(.Worktree) } else { 0 }
         labelled(mut v, p, "worktree", "Another worktree", it.worktrees[picked].path) { mut v =>
             v.row("both", ui.Box { gap: 8.0, align: .Center }) { mut v =>
-                select(m, mut v, p, .Worktree, .Fill, names.view_of())
+                select_of(m, mut v, p, "worktrees", names[picked], names.view_of(), .Some(picked)) { i => Msg.Machine(.PickWorktree(it.worktrees[i].path.clone())) }
                 button(mut v, p, "install", if it.worktrees[picked].current { "Reinstall" } else { "Install" }, if is_trying { .Off } else { .Plain }, .Machine(.InstallWorktree))
                 button(mut v, p, "try", if is_trying { "Building…" } else { "Try it" }, if is_trying { .Off } else { .Plain }, .Machine(.TryWorktree))
             }

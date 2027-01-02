@@ -46,10 +46,10 @@ pub fn scenes() -> Vec<Scene> {
         Scene { name: "new-idea-written", msgs: [
             .Go(.NewIdea), .Pad { name: "idea", input: .Text("# Search every change\n\n- find a word in all plans"), room: Room {} }
         ] }
-        Scene { name: "new-idea-repositories", msgs: [.Go(.NewIdea), .Flip(.IdeaRepositories), .ToggleRepository("/repositories/example-web"), drawn_menu("body/page/behind/sheet/form/side/fields/inside/repositories/picked-0/asks/0 base/button", ["main", "develop", "release/2.4"])] }
-        Scene { name: "new-idea-browser", msgs: [.Go(.NewIdea), .Flip(.IdeaRepositories), .Disk(.Press("/repositories/example-web")), .Disk(.Press("/repositories/example-web/packages")), .Disk(.Take("/repositories/example-web/packages/icons"))] }
-        Scene { name: "new-idea-new-repository", msgs: [.Go(.NewIdea), .Flip(.IdeaRepositories), .Disk(.AskNew(.None)), .Disk(.NewName("example-mail"))] }
-        Scene { name: "new-idea-browser-behind", msgs: [.Go(.NewIdea), .Flip(.IdeaRepositories), .Disk(.Press("/repositories/example-web")), .Show(.NewFeedback), .Disk(.Open { destination: .Repository, from: "/repositories/tools", workspace: "default" }), .Disk(.Take("/repositories/tools/release"))] }
+        Scene { name: "new-idea-repositories", msgs: [.Go(.NewIdea), .Idea(.Repositories(true)), .ToggleRepository("/repositories/example-web"), drawn_menu("body/page/behind/sheet/form/side/fields/inside/repositories/picked-0/asks/0 base/button", ["main", "develop", "release/2.4"])] }
+        Scene { name: "new-idea-browser", msgs: [.Go(.NewIdea), .Idea(.Repositories(true)), .Disk(.Press("/repositories/example-web")), .Disk(.Press("/repositories/example-web/packages")), .Disk(.Take("/repositories/example-web/packages/icons"))] }
+        Scene { name: "new-idea-new-repository", msgs: [.Go(.NewIdea), .Idea(.Repositories(true)), .Disk(.AskNew(.None)), .Disk(.NewName("example-mail"))] }
+        Scene { name: "new-idea-browser-behind", msgs: [.Go(.NewIdea), .Idea(.Repositories(true)), .Disk(.Press("/repositories/example-web")), .Show(.NewFeedback), .Disk(.Open { destination: .Repository, from: "/repositories/tools", workspace: "default" }), .Disk(.Take("/repositories/tools/release"))] }
         Scene { name: "new-idea-project", msgs: [.Go(.NewIdea), .Show(.IdeaProject)] }
         Scene { name: "new-idea-issue", msgs: [.Go(.NewIdea), .Issue(.Ask { tracker: "jira", is_idea: true })] }
         Scene { name: "change-issue", msgs: [change(.Dashboard), .Issue(.Ask { tracker: "github-issues", is_idea: false })] }
@@ -150,11 +150,11 @@ pub fn scenes() -> Vec<Scene> {
         Scene { name: "settings-remote", msgs: [.Go(.Settings { page: 11 })] }
         Scene { name: "settings-devices", msgs: [.Go(.Settings { page: 12 })] }
         Scene { name: "settings-voice", msgs: [.Go(.Settings { page: 13 })] }
-        Scene { name: "unfinished", msgs: [.Go(.NewIdea), .Type { field: .IdeaTitle, text: "Faster search" }, .Go(.Archive), .Quit] }
+        Scene { name: "unfinished", msgs: [.Go(.NewIdea), .Idea(.Title("Faster search")), .Go(.Archive), .Quit] }
         Scene { name: "unsaved", msgs: [.Go(.Settings { page: 1 }), .Setting(.Put { path: ["archiveRoot"], value: "\"~/old\"" }), .Go(.Archive)] }
         Scene { name: "new-project", msgs: [.Go(.Workspace { at: 0, view: .Projects }), .Show(.NewProject)] }
         Scene { name: "import-project", msgs: [.Go(.Workspace { at: 0, view: .Projects }), .Show(.ImportProject)] }
-        Scene { name: "imported-project", msgs: [.Go(.Workspace { at: 0, view: .Projects }), .Show(.ImportProject), .Type { field: .ProjectAddress, text: "git@github.com:example/their-shop.git" }, .Project(.Import)] }
+        Scene { name: "imported-project", msgs: [.Go(.Workspace { at: 0, view: .Projects }), .Show(.ImportProject), .ProjectForm(.Address("git@github.com:example/their-shop.git")), .Project(.Import)] }
         Scene { name: "share-project", msgs: [.Go(.Project { at: 0, view: .Overview }), .Project(.AskShare)] }
         Scene { name: "new-feedback", msgs: [change(.Plan), .Show(.NewFeedback)] }
         Scene { name: "new-terminal", msgs: [change(.Plan), .Show(.NewTerminal)] }

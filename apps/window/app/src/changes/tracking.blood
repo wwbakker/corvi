@@ -1,0 +1,176 @@
+/// The issue that a change is linked to, or that is picked for a new idea: the lists of a tracker, what narrows them, what is picked there, and
+/// a new issue. It knows no window: what it wants done outside itself is a `WindowAsk`, whose answer has the `turn` of the dialog.
+namespace corvi_desktop
+
+/// An issue that was picked, in the tracker of an integration.
+@derive(Eq, Show)
+pub struct Linked {
+    tracker: str
+    /// Its key in Jira; or its number and the repository it is looked for in, on GitHub.
+    key: str = ""
+    number: u64 = 0
+    repo: str = ""
+    label: str = ""
+    name: str = ""
+}
+
+fn Linked.is_same(a: Linked, b: Linked) -> bool { a.tracker == b.tracker && a.key == b.key && a.number == b.number && a.repo == b.repo }
+
+/// The dialog an issue is picked in, and in which a new one is written.
+@derive(Eq, Show)
+pub struct Tracking {
+    tracker: str = ""
+    /// The change it is for; empty for the new idea.
+    change: str = ""
+    workspace: str = ""
+    board: corvi_api.JiraBoard = corvi_api.JiraBoard {}
+    listing: Option<corvi_api.GithubIssues> = Option.None
+    /// Where GitHub's issues are looked for, and which of those is on show.
+    repos: Vec<str> = []
+    repo: str = ""
+    assignee: str = ""
+    sprint: str = ""
+    /// What the list is narrowed by.
+    filter: str = ""
+    folded: Vec<str> = []
+    chosen: Option<Linked> = Option.None
+    current: Option<Linked> = Option.None
+    /// A new issue is written, in the place of the list.
+    is_new: bool = false
+    title: str = ""
+    is_reading: bool = false
+    is_busy: bool = false
+    problem: str = ""
+}
+
+@derive(Eq, Show)
+pub enum IssueDeed {
+    Ask { tracker: str, is_idea: bool }
+    Assignee(str)
+    Sprint(str)
+    Filter(str)
+    Repo(str)
+    Fold(str)
+    Refresh
+    Choose(Linked)
+    New(bool)
+    Title(str)
+    Make
+    Use
+}
+
+/// What an answer about issues is for.
+@derive(Eq, Show)
+pub enum IssueErrand { Board, Listing { repo: str }, Made, Linked { change: str, tracker: str } }
+
+fn linked_in(links: corvi_api.ChangeLinks, tracker: str) -> Option<Linked> {
+    if tracker == corvi_core.JIRA && links.jira is .Some(it) { return .Some(Linked { tracker: tracker.clone(), key: it.key.clone(), label: it.key.clone() }) }
+    if tracker == corvi_core.GITHUB_ISSUES && links.hub is .Some(it) { return .Some(Linked { tracker: tracker.clone(), number: it.number, repo: it.repo.clone(), label: "#${it.number}" }) }
+    .None
+}
+
+fn from_ticket(one: corvi_api.JiraIssue) -> Linked { Linked { tracker: corvi_core.JIRA, key: one.key.clone(), label: one.key.clone(), name: one.summary.clone() } }
+
+fn from_hub(one: corvi_api.GithubIssue, repo: str, repository: str) -> Linked {
+    Linked { tracker: corvi_core.GITHUB_ISSUES, number: one.number, repo: repo.clone(), label: "$repository#${one.number}", name: one.title.clone() }
+}
+
+/// What is done within the dialog. What also touches the window is in `Model.issue_deed`.
+fn Tracking.does(mut t: Tracking, move deed: IssueDeed, turn: u64, mut out: Vec<WindowAsk>) {
+    match move deed {
+        .Assignee(name) => t.assignee = move name
+        .Sprint(name) => t.sprint = move name
+        .Filter(text) => t.filter = move text
+        .Title(text) => t.title = move text
+        .Repo(path) => {
+            if path == t.repo { return }
+            t.repo = move path
+            t.chosen = .None
+            t.listing = .None
+            t.look_up(false, turn, mut out)
+        }
+        .Fold(name) => if t.folded.contains(name) { t.folded.retain({ one => one != name }) } else { t.folded.push(move name) }
+        .Refresh => t.look_up(true, turn, mut out)
+        // A second click on it takes the pick back.
+        .Choose(it) => {
+            let is_on = if t.chosen is .Some(now) { now.is_same(it) } else { false }
+            t.chosen = if is_on { .None } else { .Some(move it) }
+        }
+        .New(on) => {
+            t.is_new = on
+            t.problem = ""
+            if on { t.title = "" }
+        }
+        .Ask { .. } | .Make | .Use => {}
+    }
+}
+
+/// Read the board, or the open issues of the repository on show.
+fn Tracking.look_up(mut t: Tracking, is_again: bool, turn: u64, mut out: Vec<WindowAsk>) {
+    let is_jira = t.tracker == corvi_core.JIRA
+    t.problem = ""
+    if !is_jira && t.repo.is_empty() { return }
+    t.is_reading = true
+    let asked: Vec<str> = []
+    if !is_jira { asked.push("repo=${corvi_core.escaped(t.repo)}") }
+    if !t.workspace.is_empty() { asked.push("workspace=${corvi_core.escaped(t.workspace)}") }
+    if is_jira && is_again { asked.push("refresh=1") }
+    let errand = if is_jira { IssueErrand.Board } else { IssueErrand.Listing { repo: t.repo.clone() } }
+    out.push(sent("GET", "/ext/${t.tracker}/issues?${std.text.join(asked, "&")}", "", .Issues { turn, errand }))
+}
+
+/// Make the issue that was written, with this description.
+fn Tracking.make(mut t: Tracking, description: str, turn: u64, mut out: Vec<WindowAsk>) {
+    let title = t.title.trim().clone()
+    if title.is_empty() || t.is_busy { return }
+    t.is_busy = true
+    t.problem = ""
+    let body = if t.tracker == corvi_core.JIRA { std.json.encode(corvi_api.NewJiraIssue { summary: title, description: description.clone(), workspace: t.workspace.clone() }) }
+        else { std.json.encode(corvi_api.NewGithubIssue { repo: t.repo.clone(), title, description: description.clone() }) }
+    // Which server it is, and whose account.
+    let of = if t.workspace.is_empty() { "" } else { "?workspace=${corvi_core.escaped(t.workspace)}" }
+    out.push(sent("POST", "/ext/${t.tracker}/issues$of", body, .Issues { turn, errand: .Made }))
+}
+
+/// Whether what is picked is something else than what was linked.
+fn Tracking.is_changed(t: Tracking) -> bool {
+    match t.chosen {
+        .Some(it) => if t.current is .Some(now) { !now.is_same(it) } else { true }
+        // The form takes no issue for an answer; a change keeps the one it has.
+        .None => t.change.is_empty() && t.current is .Some(_)
+    }
+}
+
+/// Whether what is picked can be used now.
+fn Tracking.can_use(t: Tracking) -> bool { !t.is_busy && t.is_changed() }
+
+/// Link the change to what is picked.
+fn Tracking.link(mut t: Tracking, turn: u64, mut out: Vec<WindowAsk>) {
+    let Some(it) = t.chosen.clone() else { return }
+    t.is_busy = true
+    t.problem = ""
+    let body = if t.tracker == corvi_core.JIRA { std.json.encode(corvi_api.JiraLink { key: it.key.clone() }) } else { std.json.encode(corvi_api.GithubLink { repo: it.repo.clone(), number: it.number }) }
+    out.push(sent("PUT", "/ext/${t.tracker}/changes/${corvi_core.escaped(t.change)}/link", body, .Issues { turn, errand: .Linked { change: t.change.clone(), tracker: t.tracker.clone() } }))
+}
+
+/// The answer to something that this dialog asked.
+fn Tracking.heard(mut t: Tracking, errand: IssueErrand, turn: u64, status: u64, body: str, mut out: Vec<WindowAsk>) {
+    let is_good = status >= 200 && status < 300
+    // Another repository was picked meanwhile.
+    if errand is .Listing { repo } && repo != t.repo { return }
+    t.problem = if is_good { "" } else { corvi_core.refusal_of(status, body) }
+    if errand is .Board | .Listing { .. } { t.is_reading = false } else { t.is_busy = false }
+    if !is_good { return }
+    match errand {
+        .Board => if (try std.json.decode<corvi_api.JiraBoard>(body)) is .Ok(it) { t.board = move it }
+        .Listing { .. } => if (try std.json.decode<corvi_api.GithubIssues>(body)) is .Ok(it) { t.listing = .Some(it) }
+        .Made => {
+            if t.tracker == corvi_core.JIRA {
+                if (try std.json.decode<corvi_api.JiraIssue>(body)) is .Ok(it) { t.chosen = .Some(from_ticket(it)) }
+            } else if (try std.json.decode<corvi_api.GithubIssueMade>(body)) is .Ok(it) { t.chosen = .Some(from_hub(it.issue, t.repo, it.repository)) }
+            t.is_new = false
+            t.look_up(true, turn, mut out)
+        }
+        .Linked { .. } => {}
+    }
+}

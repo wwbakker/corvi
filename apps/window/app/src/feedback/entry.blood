@@ -115,7 +115,7 @@ priv fn Model.want_entries(mut m: Model, workspace: str) { m.want("/feedback?wor
 /// The workspaces whose finished entries are on screen, or are searched there.
 priv fn Model.shows_finished_of(m: Model) -> Vec<str> {
     if m.entry.is_empty() { return if m.entry_state is .Some(.Open) { [] } else { m.workspace_ids.clone() } }
-    if m.dialog() == .Some(.MergeEntries) && !m.text(.OtherSearch).trim().is_empty() { [m.entry_in.clone()] } else { [] }
+    if m.dialog() == .Some(.MergeEntries) && !m.over.other_search.trim().is_empty() { [m.entry_in.clone()] } else { [] }
 }
 
 /// What is not known of those, in a sentence; empty once all were read.
@@ -302,25 +302,23 @@ fn Model.triage_deed(mut m: Model, move deed: TriageDeed) {
         .AskWaits => {
             m.settle()
             m.triage.problem = ""
-            m.write(.OtherSearch, "")
             m.open_dialog(.EntryWaits)
         }
         .Wait(id) => m.triage.toggle_wait(id)
         .AskMerge => {
             m.settle()
-            m.triage.merging = []
             m.triage.problem = ""
-            m.write(.OtherSearch, "")
             m.open_dialog(.MergeEntries)
         }
-        .PickMerge(id) => m.triage.pick_merge(id)
-        .Merge => if !m.triage.merging.is_empty() && !m.triage.is_busy { m.ask_of_entry("POST", "/merge", std.json.encode(corvi_api.FeedbackMerge { sources: m.triage.merging.clone() }), .EntryMerged) }
+        .SearchOthers(text) => m.over.other_search = move text
+        .PickMerge(id) => if m.over.merging.contains(id) { m.over.merging.retain({ one => one != id }) } else { m.over.merging.push(move id) }
+        .Merge => if !m.over.merging.is_empty() && !m.triage.is_busy { m.ask_of_entry("POST", "/merge", std.json.encode(corvi_api.FeedbackMerge { sources: m.over.merging.clone() }), .EntryMerged { turn: m.over.turn }) }
         .DropComment(id) => m.ask_of_entry("DELETE", "/comments/${corvi_core.escaped(id)}", "", .Entry)
         .PastePicture => m.triage.wants_picture = true
         .DropPicture(name) => if m.dialog() == .Some(.NewFeedback) { m.triage.enclosed.retain({ one => one.name != name }) } else { m.ask_of_entry("DELETE", "/images/${corvi_core.escaped(name)}", "", .Entry) }
         .ShowPicture(path) => {
-            m.triage.shown = move path
             m.open_dialog(.EntryPicture)
+            m.over.picture = move path
         }
         .TakeUp(on) => {
             m.triage.takes_up = on
@@ -620,8 +618,10 @@ fn Model.entry_heard(mut m: Model, then: Then, status: u64, body: str) {
     m.outdate(.Feedback)
     if !is_good {
         let why = corvi_core.refusal_of(status, body)
+        let is_late = then is .EntryMerged { turn } && turn != m.over.turn
+        if is_late { m.notice = "The entries were not merged: $why" }
         // An entry that was closed meanwhile has no place for it.
-        if m.entry.is_empty() && m.dialog() != .Some(.NewFeedback) { m.notice = why } else { m.triage.problem = why }
+        else if m.entry.is_empty() && m.dialog() != .Some(.NewFeedback) { m.notice = why } else { m.triage.problem = why }
         return
     }
     let saved = if (try std.json.decode<corvi_api.FeedbackEntry>(body)) is .Ok(one) {
@@ -632,7 +632,7 @@ fn Model.entry_heard(mut m: Model, then: Then, status: u64, body: str) {
     match then {
         .EntrySaved => if saved is .Some(one) { m.entry_saved(one) }
         .Commented => if m.paper(ENTRY_COMMENT) is .Some(at) { m.papers[at].pad.put("") }
-        .EntryMerged => if m.dialog() == .Some(.MergeEntries) { m.settle() }
+        .EntryMerged { turn } => if turn == m.over.turn { m.settle() }
         .EntryMade { is_picture } => {
             if is_picture { if !m.triage.enclosed.is_empty() { let _ = m.triage.enclosed.remove(0) ?? return } }
             else if saved is .Some(one) {

@@ -1,15 +1,5 @@
-/// Another name for a workspace, a project or a change: by a click on the title of its page, or from its menu.
+/// Another name for a workspace, a project, a change or a terminal: by a click on the title of its page, or from its menu.
 namespace corvi_desktop
-
-/// What gets another name. It is known by its id, as the lists can change while you type.
-@derive(Eq, Show)
-enum Named {
-    /// As the settings of this computer have it, also when another one has the workspace.
-    Workspace(str)
-    /// The key of a project.
-    Project(str)
-    Change(str)
-}
 
 /// What is open, and what it is called.
 priv fn Model.named_here(m: Model) -> Option<(Named, str)> {
@@ -23,23 +13,33 @@ priv fn Model.named_here(m: Model) -> Option<(Named, str)> {
 fn Model.ask_name(mut m: Model) {
     let .Some((what, name)) = m.named_here() else { return }
     m.settle()
-    m.renaming = .Some(what)
-    m.renamed_from = name.clone()
-    m.write(.NewName, name)
     m.open_dialog(.Rename)
+    m.over.name = name_form(what, name)
+    m.field_clip = .Some(.All)
+}
+
+/// The same for a terminal, by its place.
+fn Model.ask_terminal_name(mut m: Model, at: u64) {
+    if at >= m.terminals.len() { return }
+    m.settle()
+    m.open_dialog(.RenameTerminal)
+    m.over.name = name_form(.Terminal(m.terminals[at].window.clone()), m.terminals[at].name)
     m.field_clip = .Some(.All)
 }
 
 fn Model.rename(mut m: Model) {
-    let name = m.text(.NewName).trim()
-    let .Some(what) = m.renaming.clone() else { return }
-    if name.is_empty() { return }
+    let form = m.over.name.clone()
+    let .Some(what) = form.what else { return }
+    if !form.can_give() { return }
+    let name = form.name()
+    if what is .Terminal(window) { return m.rename_window(window, name) }
     m.close_dialog()
-    if name == m.renamed_from { return }
+    if name == form.was { return }
     match what {
         .Change(id) => m.wishes.push(Wish { request: corvi_core.Request { method: "PATCH", path: change_path(id), body: std.json.encode(corvi_api.ChangePatch { title: .Some(name) }) }, then: .Told })
         .Project(key) => m.edit_project("project/$key", .Name(name), false)
         .Workspace(id) => m.name_workspace(id, name)
+        .Terminal(_) => {}
     }
 }
 
@@ -52,12 +52,20 @@ fn named_in(file: str, id: str, name: str) -> Option<str> {
 }
 
 fn rename_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
-    let (kind, help) = match m.renaming {
+    let (kind, help) = match m.over.name.what {
         .Some(.Workspace(_)) => ("workspace", "Only what it is called changes. Its id and its folders stay as they are.")
         .Some(.Project(_)) => ("project", "Only what it is called changes. Its folder stays as it is.")
         _ => ("change", "A name of your own. The ticket's summary is only a suggestion.")
     }
     title(mut v, p, "Rename the $kind")
-    labelled(mut v, p, "name", "Name", help) { mut v => entry(m, mut v, p, .NewName, "entry", "Name", "", .Fixed(34.0)) }
-    actions(m, mut v, p, "Rename", if m.text(.NewName).trim().is_empty() { .Off } else { .Primary }, .Rename)
+    labelled(mut v, p, "name", "Name", help) { mut v => name_entry(m, p, mut v) }
+    actions(m, mut v, p, "Rename", if m.over.name.can_give() { .Primary } else { .Off }, .Rename)
 }
+
+fn rename_terminal(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    title(mut v, p, "Rename the terminal")
+    labelled(mut v, p, "name", "Name", "Empty gives it back its own name.") { mut v => name_entry(m, p, mut v) }
+    actions(m, mut v, p, "Rename", .Primary, .Rename)
+}
+
+priv fn name_entry(m: Model, p: Palette, mut v: ui.View<Msg>) { entry_of(mut v, p, "entry", "Name", "", .Fixed(34.0), false, m.over.name.text) { move text => Msg.Name(text) } }

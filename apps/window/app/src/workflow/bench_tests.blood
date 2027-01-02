@@ -331,7 +331,7 @@ priv fn on_saving() -> Model {
     m.follow()
     m.granted(.Templates { change: "a" }, 200, library_with("of-a"))
     m.update(.Bench(.Ask(.Save { step: "", steps: [] })))
-    m.update(.Type { field: .FlowId, text: "mine" })
+    m.update(.Bench(.TypeId("mine")))
     let _ = m.sent()
     m.update(.Bench(.Do))
     assert m.sent().contains("POST /changes/a/workflow/save-as ") && m.bench.is_busy
@@ -356,7 +356,7 @@ test "a save looks for what is there already in the workspace of its change" {
     assert !m.answered(asked, old, 200, std.json.encode(corvi_api.ConfigIndex { files: [] })) && m.there_already("workflow") is .None
     m.hears(asked, 200, std.json.encode(corvi_api.ConfigIndex { files: [there] }))
     assert m.replaces("workflow", "mine") is .Some(_) && m.replaces("workflow", "yours") is .None
-    m.update(.Type { field: .FlowId, text: "mine" })
+    m.update(.Bench(.TypeId("mine")))
     m.update(.Bench(.Do))
     assert m.sent().contains("\"overwrite\":true")
 }
@@ -483,7 +483,7 @@ test "a block is written out here, and steps become a template with a block in t
     n.update(.Bench(.Choose(.Steps(["notes"]))))
     n.update(.Bench(.Extract))
     assert n.dialog() == .Some(.Bench)
-    n.update(.Type { field: .FlowId, text: "write-notes" })
+    n.update(.Bench(.TypeId("write-notes")))
     let _ = n.sent()
     n.update(.Bench(.Do))
     let on_its_way = n.wishes.clone()
@@ -509,7 +509,7 @@ priv fn Model.made(mut m: Model, status: u64, body: str) -> bool {
 /// Save this step of the template that is open under an id, up to where the answer is waited for.
 priv fn Model.save_step(mut m: Model, step: str, id: str) {
     m.update(.Bench(.Ask(.Save { step: step.clone(), steps: [] })))
-    m.update(.Type { field: .FlowId, text: id.clone() })
+    m.update(.Bench(.TypeId(id.clone())))
     m.update(.Bench(.Do))
     assert m.dialog() == .Some(.Bench) && m.bench.is_busy
 }

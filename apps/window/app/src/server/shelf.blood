@@ -256,7 +256,7 @@ fn Model.follow(mut m: Model) {
     for c in m.changes.clone() { if c.state.is_active() { m.want("${change_path(c.id)}/summary", .Summaries, .Summary { change: c.id.clone() }) } }
     m.follow_repositories()
     m.follow_branches()
-    if m.dialog() == .Some(.EndChange) && m.asking.ending is .Cancel { m.want_entries_of(corvi_core.source_of(m.asking.change)) }
+    if m.dialog() == .Some(.EndChange) && m.over.asking.ending is .Cancel { m.want_entries_of(corvi_core.source_of(m.over.asking.change)) }
     if m.dialog() == .Some(.NewFeedback) { m.want_wizard(m.new_entry_workspace(), m.new_entry_project()) }
     match m.screen {
         .Change { at, view } => {

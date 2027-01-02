@@ -179,15 +179,15 @@ test "the + keeps an idea that was begun, in its project or with its text to ano
     let rows = under("body/column/list/inside/tree/workspace")
     d.m.update(.NewIdeaIn(1))
     let first = d.m.idea_project()
-    d.m.update(.Type { field: .IdeaTitle, text: "Search" })
+    d.m.update(.Idea(.Title("Search")))
     d.m.update(.ToggleRepository("/r/mine"))
-    let repositories = d.m.idea_repositories.len()
+    let repositories = d.m.idea.repositories.len()
     d.m.update(.Go(.Project { at: 0, view: .Overview }))
     d.show()
     assert d.click_on(rows.index(0).child("new"))
     assert d.m.screen == .NewIdea && d.m.idea_project() == first && d.m.idea_name() == "Search"
     assert d.click_on(rows.index(1).child("new"))
-    assert d.m.idea_workspace() == d.m.workspace_ids[1] && d.m.idea_project() != first && d.m.idea_name() == "Search" && d.m.idea_repositories.len() == repositories
+    assert d.m.idea_workspace() == d.m.workspace_ids[1] && d.m.idea_project() != first && d.m.idea_name() == "Search" && d.m.idea.repositories.len() == repositories
 }
 
 test "an idea that begins in something folded is in sight, and can be folded away again" {
@@ -205,13 +205,13 @@ test "an idea that begins in something folded is in sight, and can be folded awa
     // One that was begun comes back in sight with New change, also out of a folded workspace.
     let m = with_tree()
     m.update(.NewIdeaIn(1))
-    m.update(.Type { field: .IdeaTitle, text: "Search" })
+    m.update(.Idea(.Title("Search")))
     m.update(.Go(.Archive))
     for key in ["default", "default/b", "default/a"] { m.update(.Habit(.FoldInTree(key.clone()))) }
     m.update(.NewIdeaHere)
     assert m.screen is .NewIdea && m.habits.folded == ["default/a"] && m.tree().contains(.Draft)
     // And so does one that you put somewhere else in the wizard.
-    m.update(.Pick { choice: .IdeaProject, option: 1 })
+    m.update(.Idea(.Project("a")))
     assert m.habits.folded.is_empty() && m.tree().contains(.Draft)
     m.update(.Habit(.FoldInTree("open-source")))
     m.update(.Pick { choice: .IdeaWorkspace, option: 1 })
@@ -222,22 +222,22 @@ test "an idea begins with an agent or without as its workspace remembers, howeve
     let m = with_tree()
     m.habits.start_agent.insert("default", true)
     m.update(.NewIdeaIn(0))
-    assert m.has(.StartAgent)
+    assert m.idea.starts_agent
     m.update(.NewIdeaOf(1))
-    assert !m.has(.StartAgent)
+    assert !m.idea.starts_agent
     m.update(.NewIdeaOf(0))
-    assert m.has(.StartAgent)
+    assert m.idea.starts_agent
     // What you choose is remembered at once, so beginning again does not undo it.
-    m.update(.Flip(.StartAgent))
+    m.update(.Idea(.StartAgent))
     m.update(.NewIdeaIn(1))
-    assert !m.has(.StartAgent)
+    assert !m.idea.starts_agent
     // Without an idea the wizard is of the first workspace again, also when you go back to it.
     m.habits.start_agent.insert("open-source", true)
     m.update(.NewIdeaOf(1))
-    assert m.has(.StartAgent)
+    assert m.idea.starts_agent
     m.update(.DiscardIdea)
     m.update(.Back)
-    assert m.screen is .NewIdea && m.idea_workspace() == "default" && !m.has(.StartAgent)
+    assert m.screen is .NewIdea && m.idea_workspace() == "default" && !m.idea.starts_agent
 }
 
 /// What is free above each row.
@@ -520,14 +520,14 @@ priv fn listed_with(closed: str) -> str {
 test "an idea keeps its project while that is closed, unless you pick another" {
     let m = with_tree()
     m.update(.Go(.NewIdea))
-    m.update(.Pick { choice: .IdeaProject, option: 2 })
+    m.update(.Idea(.Project("b")))
     assert m.idea_project() == "b"
     m.office_heard(.Listed { workspace: "default" }, 200, listed_with("b"))
     assert m.idea_project().is_empty()
     m.office_heard(.Listed { workspace: "default" }, 200, listed_with(""))
     assert m.idea_project() == "b"
     m.office_heard(.Listed { workspace: "default" }, 200, listed_with("b"))
-    m.update(.Pick { choice: .IdeaProject, option: 0 })
+    m.update(.Idea(.Project("")))
     m.office_heard(.Listed { workspace: "default" }, 200, listed_with(""))
     assert m.idea_project().is_empty()
 }

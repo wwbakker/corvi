@@ -89,7 +89,7 @@ test "Enter on a kind chooses that one and goes on with the name, and makes noth
 
 /// The file that is made when Enter is pressed now, its first line that says something, and whether it is open after that.
 priv fn Desk.made(mut d: Desk) -> str {
-    let name = d.m.text(.FileName).to_owned()
+    let name = d.m.over.file.text.clone()
     let (file, content) = d.m.new_of_kind(name)
     d.send(.Key { key: .Enter })
     let b = d.m.browse() ?? 99
@@ -120,7 +120,7 @@ test "a kind that is chosen after the name takes the place of the one in the nam
         let d = choosing()
         d.keys(name)
         assert d.click_on(kind_place(kind_at(to)))
-        std.test.assert_eq("what is left of $name", d.m.text(.FileName), left)
+        std.test.assert_eq("what is left of $name", d.m.over.file.text, left)
         std.test.assert_eq("what $name makes", d.made(), made)
     }
 }
@@ -188,7 +188,7 @@ test "a kind that is chosen in a checkout takes the place of one that is not rea
         assert d.click_on(dialog_field("name"))
         d.keys("example.prompt.md")
         assert KINDS_TO_MAKE[d.m.kind_asked()].kind == "" && d.click_on(kind_place(kind_at(to)))
-        std.test.assert_eq("what is left", d.m.text(.FileName), left)
+        std.test.assert_eq("what is left", d.m.over.file.text, left)
         std.test.assert_eq("what is made", d.m.new_of_kind(left).0, made)
     }
 }
@@ -197,7 +197,7 @@ test "a decision that follows from another has no kind to choose" {
     let d = Desk.opened([.Go(.Workspace { at: 0, view: .Files }), .Files(.Focus(.File { path: "Default workspace/principles/plain-files.decision.md" }))])
     d.m.update(.Reason(.AddChild))
     d.show()
-    assert d.m.dialog() == .Some(.NameFile) && d.m.config.child_of is .Some(_) && d.w.rect_of(dialog_field("name")) is .Some(_)
+    assert d.m.dialog() == .Some(.NameFile) && d.m.over.file.child_of is .Some(_) && d.w.rect_of(dialog_field("name")) is .Some(_)
     assert d.w.rect_of(kind_place(0)) is .None
 }
 

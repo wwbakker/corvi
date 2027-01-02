@@ -1,0 +1,30 @@
+/// The dialog in which a workspace, a project, a change or a terminal gets another name. It knows no window.
+namespace corvi_desktop
+
+/// What gets another name. It is known by its id, as the lists can change while you type.
+@derive(Eq, Show)
+enum Named {
+    /// As the settings of this computer have it, also when another one has the workspace.
+    Workspace(str)
+    /// The key of a project.
+    Project(str)
+    Change(str)
+    /// The window of a terminal on the server.
+    Terminal(str)
+}
+
+pub struct NameForm {
+    what: Option<Named> = Option.None
+    /// What it was called when the dialog opened.
+    was: str = ""
+    text: str = ""
+}
+
+/// Begin with what it is called now.
+fn name_form(move what: Named, name: str) -> NameForm { NameForm { what: .Some(move what), was: name.clone(), text: name.clone() } }
+
+/// The name that was typed.
+fn NameForm.name(f: NameForm) -> str { f.text.trim().clone() }
+
+/// Whether it can have that name. A terminal without one gets its own back.
+fn NameForm.can_give(f: NameForm) -> bool { f.what is .Some(.Terminal(_)) || !f.name().is_empty() }

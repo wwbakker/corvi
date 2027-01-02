@@ -178,9 +178,9 @@ fn Model.recall(mut m: Model, h: corvi_core.Habits) {
 priv fn within_whole(x: u64, least: u64, most: u64) -> u64 { if x < least { least } else if x > most { most } else { x } }
 
 /// Whether an idea starts an agent is remembered for its workspace.
-fn Model.recall_start(mut m: Model) { m.flags.insert(.StartAgent, m.habits.start_agent.get(m.idea_workspace()) ?? false) }
+fn Model.recall_start(mut m: Model) { m.idea.starts_agent = m.habits.start_agent.get(m.idea_workspace()) ?? false }
 
-fn Model.remember_start(mut m: Model) { m.habits.start_agent.insert(m.idea_workspace(), m.has(.StartAgent)) }
+fn Model.remember_start(mut m: Model) { m.habits.start_agent.insert(m.idea_workspace(), m.idea.starts_agent) }
 
 /// The view a change opens on: its questions while one waits for you, and otherwise the one it had last.
 fn Model.view_kept(m: Model, at: u64) -> ChangeView { m.first_view(at, m.habits.views.get(m.changes[at].id) ?? ChangeView.Plan) }

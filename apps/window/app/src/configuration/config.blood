@@ -17,10 +17,6 @@ pub struct Config {
     /// The field that was edited last.
     field: str = ""
     moves: Moves = Moves {}
-    /// Skills that can be copied into a folder, and which are picked.
-    into: str = ""
-    skills: Option<Vec<corvi_api.ImportableSkill>> = Option.None
-    ticked: Vec<str> = []
     /// Every edit is on its way to the disk, and then the page is left.
     is_leaving: bool = false
     /// The principles and decisions the open file sees, and what they were read from: `round` counts the indexes.
@@ -34,8 +30,6 @@ pub struct Config {
     resolved: Vec<corvi_api.Profile> = []
     resolved_of: str = ""
     resolved_for: str = ""
-    /// The new file is a decision that follows from this one: how it is named, and what it is called.
-    child_of: Option<(str, str)> = Option.None
     /// A file of the page to open once it is known where it is, by its key.
     awaited: str = ""
     awaited_in: str = ""
@@ -93,7 +87,7 @@ pub enum ConfigErrand {
     Index { of: str }
     References
     Resolved { change: str }
-    Moved { from: str, mount: u64 }
+    Moved { from: str, mount: u64, turn: Option<u64> }
     /// A file was read to turn it on or off, or to give a skill the name of its folder; then it is written.
     TurnRead { path: str, on: bool }
     NameRead { path: str, name: str }
@@ -108,8 +102,9 @@ pub enum ConfigErrand {
     CarryRead { file: str, to: str }
     CarryMade
     CarryDeleted
-    Importable
-    Imported { mount: u64 }
+    /// For the dialog of this turn.
+    Importable { turn: u64 }
+    Imported { mount: u64, turn: u64 }
     /// A file that Corvi ships was copied in: from the tree, for an agent that wants it, or with the others for a new workspace.
     BuiltinCopied { file: str, to: corvi_api.FileRoot }
     LackingCopied { file: str }
@@ -245,20 +240,19 @@ fn Model.config_deed(mut m: Model, deed: ConfigDeed) {
         .AskImport(dir) => {
             let .Some((i, _)) = m.cabinet.browses[b].spot(dir) else { return }
             m.ask_about_files(.ImportSkills)
-            m.config.into = dir.clone()
-            m.config.skills = .None
-            m.config.ticked = []
-            m.ask_config("GET", "/config/skills/importable?${corvi_core.root_query(m.cabinet.browses[b].mounts[i].root)}", "", .Importable)
+            m.over.skills.into = dir.clone()
+            m.ask_config("GET", "/config/skills/importable?${corvi_core.root_query(m.cabinet.browses[b].mounts[i].root)}", "", .Importable { turn: m.over.turn })
         }
-        .Tick(key) => if m.config.ticked.contains(key) { m.config.ticked.retain({ one => one != key }) } else { m.config.ticked.push(key.clone()) }
+        .Tick(key) => m.over.skills.tick(key)
         .Import => {
-            let picked = m.picked_skills()
-            let .Some((i, into)) = m.cabinet.browses[b].spot(m.config.into) else { return }
-            if picked.is_empty() || m.cabinet.work.is_busy || !clash_in(picked).is_empty() { return }
+            let picked = m.over.skills.chosen()
+            let .Some((i, into)) = m.cabinet.browses[b].spot(m.over.skills.into) else { return }
+            if picked.is_empty() || m.over.skills.is_busy || !clash_in(picked).is_empty() { return }
             m.cabinet.work.start(m.cabinet.browses[b])
-            m.cabinet.work.problem = ""
+            m.over.skills.is_busy = true
+            m.over.skills.problem = ""
             let root = m.cabinet.browses[b].mounts[i].root.clone()
-            m.ask_config("POST", "/config/skills/import${corvi_core.root_within(root)}", std.json.encode(corvi_api.SkillImport { root: root.clone(), into, skills: move picked }), .Imported { mount: i })
+            m.ask_config("POST", "/config/skills/import${corvi_core.root_within(root)}", std.json.encode(corvi_api.SkillImport { root: root.clone(), into, skills: move picked }), .Imported { mount: i, turn: m.over.turn })
         }
     }
 }
@@ -297,26 +291,12 @@ priv fn turned(path: str, text: str, on: bool) -> Option<str> {
     if corvi_core.kind_of(path) == "workflow" { corvi_text.yaml_put(text, "enabled", value, true) } else { corvi_text.front_put(text, "enabled", value) }
 }
 
-fn skill_key(one: corvi_api.ImportableSkill) -> str { "${one.folder}\n${one.name}" }
-
-fn Model.picked_skills(m: Model) -> Vec<corvi_api.SkillPick> {
-    let out: Vec<corvi_api.SkillPick> = []
-    if m.config.skills is .Some(all) { for one in all { if m.config.ticked.contains(skill_key(one)) { out.push(corvi_api.SkillPick { folder: one.folder.clone(), name: one.name.clone() }) } } }
-    out
-}
-
-/// A name two of the picked skills have: they cannot go in one folder.
-fn clash_in(picked: [corvi_api.SkillPick]) -> str {
-    for i in 0..picked.len() { for j in i + 1..picked.len() { if picked[i].name == picked[j].name { return picked[i].name.clone() } } }
-    ""
-}
-
 // --- Files that move
 
-/// Look for what names a file before it moves.
-fn Model.move_named(mut m: Model, b: u64, from: str, to_mount: u64, to: str, git: bool) {
+/// Look for what names a file before it moves. The `turn` is of the dialog that asked for its name.
+fn Model.move_named(mut m: Model, b: u64, from: str, to_mount: u64, to: str, git: bool, turn: Option<u64>) {
     let asks: Vec<WindowAsk> = []
-    m.config.moves.look(m.cabinet.browses[b], from, to_mount, to, git, mut asks)
+    m.config.moves.look(m.cabinet.browses[b], from, to_mount, to, git, turn, mut asks)
     m.do_asked(move asks)
 }
 
@@ -357,11 +337,11 @@ priv fn Model.leave_moves(mut m: Model) {
 priv fn Model.stepped(mut m: Model, step: Progress) {
     match step {
         .Going => {}
-        .Landed { from, mount, to, is_move } => m.placed(from, if is_move { .Moved { mount } } else { .Copied { mount } }, 200, std.json.encode(corvi_api.FilePlaced { file: to.clone() }))
+        .Landed { from, mount, to, is_move } => m.placed(from, if is_move { .Moved { mount } } else { .Copied { mount } }, .None, 200, std.json.encode(corvi_api.FilePlaced { file: to.clone() }))
         .Stopped(why) => {
             m.cabinet.work.is_busy = false
             m.outdate(.Files)
-            if m.dialog() == .Some(.NameFile) { m.cabinet.work.problem = why.clone() } else { m.notice = m.cabinet.work.bring_failed(why) }
+            m.notice = m.cabinet.work.bring_failed(why)
         }
     }
 }
@@ -394,12 +374,12 @@ fn Model.config_heard(mut m: Model, errand: ConfigErrand, status: u64, body: str
         }
         .References => {
             let .Some(at) = m.moving_in() else { return m.leave_moves() }
-            if m.config.moves.moving is .None { return }
+            let turn = if m.config.moves.moving is .Some(waiting) { waiting.turn } else { return }
             let Ok(it) = try std.json.decode<corvi_api.ConfigReferences>(body) else {
                 m.config.moves.moving = .None
                 m.cabinet.work.is_busy = false
                 let why = corvi_core.refusal_of(status, body)
-                if m.dialog() == .Some(.NameFile) { m.cabinet.work.problem = why } else { m.notice = why }
+                if m.awaits_name(turn) { m.over.file.problem = why } else { m.notice = why }
                 return
             }
             let is_free = it.references.is_empty()
@@ -408,11 +388,11 @@ fn Model.config_heard(mut m: Model, errand: ConfigErrand, status: u64, body: str
             m.cabinet.work.is_busy = false
             m.open_dialog(.MoveReferences)
         }
-        .Moved { from, mount } => {
+        .Moved { from, mount, turn } => {
             // A skill is called what its folder is called.
             let of = m.tree_at_work()
             let was_skill = of is .Some(at) && m.skill_entry(at, from) is .Some(_)
-            m.placed(from, .Moved { mount }, status, body)
+            m.placed(from, .Moved { mount }, turn, status, body)
             let Ok(it) = try std.json.decode<corvi_api.ConfigMoved>(body) else { return }
             if it.rewritten > 0 { m.notice = if it.rewritten == 1 { "1 reference is rewritten." } else { "${it.rewritten} references are rewritten." } }
             if !was_skill || last_part(from) == last_part(it.file) { return }
@@ -450,9 +430,9 @@ fn Model.config_heard(mut m: Model, errand: ConfigErrand, status: u64, body: str
             m.do_asked(move asks)
             m.stepped(step)
         }
-        .Importable => {
-            if is_good && (try std.json.decode<corvi_api.ImportableSkills>(body)) is .Ok(it) { m.config.skills = .Some(move it.skills) }
-            else { m.cabinet.work.problem = corvi_core.refusal_of(status, body) }
+        .Importable { turn } => if turn == m.over.turn {
+            if is_good && (try std.json.decode<corvi_api.ImportableSkills>(body)) is .Ok(it) { m.over.skills.all = .Some(move it.skills) }
+            else { m.over.skills.problem = corvi_core.refusal_of(status, body) }
         }
         .BuiltinCopied { file, to } => {
             let there = if m.tree_at_work() is .Some(b) { m.cabinet.browses[b].mount_of(to) } else { Option<u64>.None }
@@ -462,7 +442,7 @@ fn Model.config_heard(mut m: Model, errand: ConfigErrand, status: u64, body: str
                 m.outdate(.Local)
                 return
             }
-            m.placed("$BUILTIN/$file", .Copied { mount }, if is_good { 200 } else { status }, if is_good { std.json.encode(corvi_api.FilePlaced { file: file.clone() }) } else { body.clone() })
+            m.placed("$BUILTIN/$file", .Copied { mount }, .None, if is_good { 200 } else { status }, if is_good { std.json.encode(corvi_api.FilePlaced { file: file.clone() }) } else { body.clone() })
         }
         .LackingCopied { file } => {
             m.outdate(.Files)
@@ -484,16 +464,19 @@ fn Model.config_heard(mut m: Model, errand: ConfigErrand, status: u64, body: str
             m.outdate(.Local)
             if !is_good { m.notice = "Corvi's built-in files were not copied into $name: ${corvi_core.refusal_of(status, body)} Copy the ones you want from Built-in, under Files of the workspace." }
         }
-        .Imported { mount } => {
+        .Imported { mount, turn } => {
+            let is_awaited = turn == m.over.turn
             m.cabinet.work.is_busy = false
+            if is_awaited { m.over.skills.is_busy = false }
             let Ok(it) = try std.json.decode<corvi_api.SkillsImported>(body) else {
-                m.cabinet.work.problem = corvi_core.refusal_of(status, body)
+                let why = corvi_core.refusal_of(status, body)
+                if is_awaited { m.over.skills.problem = why } else { m.notice = "No skill was imported: $why" }
                 return
             }
-            m.settle()
+            if is_awaited { m.settle() }
             m.outdate(.Files)
             m.notice = if it.paths.len() == 1 { "Imported ${it.paths[0]}." } else { "Imported ${it.paths.len()} skills." }
-            if b is .Some(at) && b == m.tree_at_work() && it.paths.len() > 0 && mount < m.cabinet.browses[at].mounts.len() {
+            if is_awaited && b is .Some(at) && b == m.tree_at_work() && it.paths.len() > 0 && mount < m.cabinet.browses[at].mounts.len() {
                 m.file_deed(.Focus(.File { path: "${joined(m.cabinet.browses[at].mounts[mount].name, it.paths[0])}/SKILL.md" }))
             }
         }

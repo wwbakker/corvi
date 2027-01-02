@@ -23,7 +23,8 @@ pub enum ProjectDefault { Workflow, User, Subagents }
 @derive(Eq, Show)
 pub enum Paperwork {
     Listed { workspace: str }
-    Made
+    /// A new project is there, for the dialog of this turn.
+    Made { turn: u64 }
     One { key: str }
     /// It is read right before it is edited, for the edit to be made on what is there; once more when that was too late.
     Read { key: str, edit: ProjectEdit, is_again: bool }
@@ -44,13 +45,14 @@ pub enum Paperwork {
     /// It is not used any more, or asked once more.
     Remote { key: str }
     Times { path: str }
-    /// An agent was started to pick feedback up in a project of this workspace, or not.
-    Started { workspace: str }
+    /// An agent was started to pick feedback up in the project with this key, or not.
+    Started { key: str, workspace: str }
     Status { key: str }
     Overview { workspace: str }
     Settings { workspace: str }
     Set { workspace: str }
-    Moved
+    /// The change went to another project, for the dialog of this turn.
+    Moved { turn: u64 }
 }
 
 /// What a click or a key does with projects.
@@ -114,26 +116,17 @@ pub struct Office {
     statuses: Map<str, corvi_api.OrchestratorStatus> = Map.new()
     overviews: Map<str, corvi_api.OrchestratorOverview> = Map.new()
     settings: Map<str, corvi_api.OrchestratorSettings> = Map.new()
-    /// Why the last try of a dialog failed.
-    problem: str = ""
-    is_busy: bool = false
+    /// An agent is being started to pick feedback up, and why the last try failed, by the key of its project.
+    is_pickup_starting: bool = false
+    pickup_problems: Map<str, str> = Map.new()
     /// The schedule that is being started by hand.
     starting: str = ""
     /// What Corvi suggests is being copied in.
     is_copying: bool = false
     /// The repository that is being cloned, by its address.
     cloning: str = ""
-    /// The project that is being closed or opened, or asked about, by its `project_key`.
+    /// The project that is being closed or opened, by its `project_key`.
     closing: str = ""
-    /// The one that you are asked about, since closing it ends terminals.
-    asked_to_close: str = ""
-    /// The project of the new idea, by its key, while it is closed. Or its workspace, by its id, when the projects of that were not read
-    /// yet: then it is for the one that was used last there.
-    idea_waits: str = ""
-    /// The repositories that the idea got from its project, as they were then.
-    idea_given: FilledIn = FilledIn {}
-    /// What came with the project that was imported last.
-    imported: Option<corvi_api.ProjectImported> = .None
     /// The workspaces whose projects were read.
     read: Vec<str> = []
     /// Those where that was refused. Without an answer it is read once its server is there.
@@ -193,81 +186,6 @@ fn Model.workspace_name(m: Model, id: str) -> str {
     id.clone()
 }
 
-/// The project picked for the new idea, by its id.
-fn Model.idea_project(m: Model) -> str {
-    let own = m.projects_in(m.idea_workspace())
-    let n = m.picked(.IdeaProject)
-    if n > 0 && n <= own.len() { m.projects[own[n - 1]].id.clone() } else { "" }
-}
-
-/// How many projects are a click away, and for how many days a change counts as their use.
-priv const USUAL: u64 = 3
-priv const USED_DAYS: i64 = 30
-
-/// The projects of a workspace, the most used first: those with the most changes made lately. The latest change decides
-/// between two that are as much used, and those without any follow as they are listed.
-fn Model.used_projects(m: Model, workspace: str) -> Vec<u64> {
-    let since = m.shelf.zone.days_before(m.shelf.now, USED_DAYS)
-    let ranks: Vec<(u64, u64, str)> = []
-    for project in m.projects_in(workspace) {
-        let count: u64 = 0
-        let last = ""
-        for i in m.changes_in(project) {
-            if m.changes[i].created >= since { count += 1 }
-            if m.changes[i].created > last { last = m.changes[i].created.clone() }
-        }
-        let at = ranks.len()
-        while at > 0 && (ranks[at - 1].1 < count || (ranks[at - 1].1 == count && ranks[at - 1].2 < last)) { at -= 1 }
-        ranks.insert(at, (project, count, last)) ?? continue
-    }
-    let out: Vec<u64> = []
-    for (project, _, _) in ranks { out.push(project) }
-    out
-}
-
-/// The projects with a button on the new idea: the most used, and the one that is picked.
-fn Model.usual_projects(m: Model) -> Vec<u64> {
-    let all = m.used_projects(m.idea_workspace())
-    let out: Vec<u64> = []
-    for i in 0..all.len() { if i < USUAL { out.push(all[i]) } }
-    let picked = m.picked(.IdeaProject)
-    let own = m.projects_in(m.idea_workspace())
-    if picked > 0 && picked <= own.len() && !out.contains(own[picked - 1]) { out[USUAL - 1] = own[picked - 1] }
-    out
-}
-
-/// A button for the new idea's project.
-struct ProjectChoice { name: str, is_on: bool, msg: Msg }
-
-/// About how wide the buttons may be together, and what one takes besides its name.
-priv const CHOICES_W: f32 = 400.0
-priv const CHOICE_PAD: f32 = 32.0
-
-/// The buttons that pick the new idea's project, in rows.
-fn Model.project_choices(m: Model) -> Vec<Vec<ProjectChoice>> {
-    let own = m.projects_in(m.idea_workspace())
-    let picked = m.picked(.IdeaProject)
-    let all: Vec<ProjectChoice> = [ProjectChoice { name: "No project", is_on: picked == 0 || picked > own.len(), msg: .Pick { choice: .IdeaProject, option: 0 } }]
-    let usual = m.usual_projects()
-    for one in usual {
-        for i in 0..own.len() { if own[i] == one { all.push(ProjectChoice { name: shortened(m.projects[one].title, NAME_IN_BUTTON), is_on: picked == i + 1, msg: .Pick { choice: .IdeaProject, option: i + 1 } }) } }
-    }
-    if own.len() > usual.len() { all.push(ProjectChoice { name: "Other…", is_on: false, msg: .Show(.IdeaProject) }) }
-    let rows: Vec<Vec<ProjectChoice>> = [[]]
-    let w: f32 = 0.0
-    for one in all {
-        let own_w = one.name.len().to_f32() * 7.0 + CHOICE_PAD
-        if w > 0.0 && w + own_w > CHOICES_W {
-            rows.push([])
-            w = 0.0
-        }
-        let last = rows.len() - 1
-        rows[last].push(one.clone())
-        w += own_w
-    }
-    rows
-}
-
 /// The project of the new idea or the feedback that repositories are picked for.
 priv fn Model.project_picked_for(m: Model, of: Layer) -> Option<u64> {
     if of is .Dialog { return if m.dialog() is .Some(.NewFeedback) { m.entry_project() } else { .None } }
@@ -300,78 +218,6 @@ fn Model.suggested(m: Model, of: Layer) -> Vec<corvi_api.Directory> {
         out.push(one.clone())
     }
     out
-}
-
-fn Model.pick_project(mut m: Model, id: str) {
-    m.picks.insert(.IdeaProject, 0)
-    let own = m.projects_in(m.idea_workspace())
-    for i in 0..own.len() { if m.projects[own[i]].id == id { m.picks.insert(.IdeaProject, i + 1) } }
-}
-
-/// The projects of its workspace are there, which an idea that began before that waited for.
-priv fn Model.settle_idea(mut m: Model, workspace: str) {
-    m.office.idea_waits = ""
-    let .Some(at) = m.last_project_in(workspace) else { return }
-    m.give_repositories(.Some(at))
-    m.pick_project(m.projects[at].id.clone())
-    m.unfold_idea()
-}
-
-/// The idea stays in its project after the lists were read again. One that was closed meanwhile waits until it is open.
-fn Model.keep_idea_project(mut m: Model, id: str) {
-    let workspace = m.idea_workspace()
-    if m.office.idea_waits == workspace && m.office.read.contains(workspace) { return m.settle_idea(workspace) }
-    if !id.is_empty() { m.office.idea_waits = "$workspace/$id" }
-    m.picks.insert(.IdeaProject, 0)
-    let own = m.projects_in(workspace)
-    for i in 0..own.len() { if m.project_key(own[i]) == m.office.idea_waits { m.picks.insert(.IdeaProject, i + 1) } }
-    if m.picked(.IdeaProject) > 0 { m.office.idea_waits = "" }
-}
-
-/// The repositories that an idea in this project starts with, of those that this computer has.
-fn idea_specs(one: Project) -> Vec<corvi_api.CheckoutSpec> {
-    let out: Vec<corvi_api.CheckoutSpec> = []
-    for it in one.repositories { if !it.path.is_empty() { out.push(corvi_api.CheckoutSpec { path: it.path.clone() }) } }
-    out
-}
-
-/// Whether the idea has only the repositories that its project gave it, and no choice of yours.
-fn Model.has_given_repositories(m: Model) -> bool {
-    m.office.idea_given.is_all(m.idea_repositories.view_of())
-}
-
-/// The idea gets the repositories of this project, unless you chose some.
-priv fn Model.give_repositories(mut m: Model, project: Option<u64>) {
-    let specs = if project is .Some(at) { idea_specs(m.projects[at]) } else { [] }
-    m.office.idea_given.give(mut m.idea_repositories, move specs, Stored {})
-}
-
-/// Start an idea in this project. One that is not on the computer is left out of its repositories.
-fn Model.idea_in(mut m: Model, project: u64) {
-    if project >= m.projects.len() { return }
-    for i in 0..m.workspace_ids.len() { if m.workspace_ids[i] == m.projects[project].workspace { return m.start_idea(i, .Some(project)) } }
-}
-
-/// Start an idea in this workspace, and in this project of it or in none. One that was begun keeps what you chose for it.
-fn Model.start_idea(mut m: Model, workspace: u64, project: Option<u64>) {
-    if workspace >= m.workspace_ids.len() { return }
-    m.give_repositories(project)
-    m.pick(.IdeaWorkspace, workspace)
-    if project is .Some(at) { m.pick_project(m.projects[at].id.clone()) }
-    m.open_idea()
-}
-
-/// Go to the idea, with its row in sight.
-fn Model.open_idea(mut m: Model) {
-    m.unfold_idea()
-    m.go(.NewIdea)
-}
-
-/// Unfold what the idea is in.
-fn Model.unfold_idea(mut m: Model) {
-    let workspace = m.idea_workspace()
-    let place = if m.project_at(workspace, m.idea_project()) is .Some(at) { m.project_key(at) } else { loose_key(workspace) }
-    m.habits.folded.retain({ one => one != workspace && one != place })
 }
 
 fn project_root(one: Project) -> corvi_api.FileRoot { corvi_api.FileRoot { tag: "project", workspace: one.workspace.clone(), project: one.id.clone() } }
@@ -441,12 +287,15 @@ fn Model.project_deed(mut m: Model, deed: ProjectDeed) {
         .AskClose(at) => {
             if at >= m.projects.len() { return }
             m.settle()
-            m.office.asked_to_close = m.project_key(at)
-            if m.ends_with(at).is_empty() { m.close_asked(false) } else { m.open_dialog(.CloseProject) }
+            let key = m.project_key(at)
+            if m.ends_with(at).is_empty() { return m.close_project(key, false) }
+            m.open_dialog(.CloseProject)
+            m.over.project.closing = key
         }
         .EndAndClose => {
+            let key = m.over.project.closing.clone()
             m.settle()
-            m.close_asked(true)
+            m.close_project(key, true)
         }
         .OpenProject(at) => if at < m.projects.len() {
             m.office.closing = m.project_key(at)
@@ -473,11 +322,9 @@ fn Model.project_deed(mut m: Model, deed: ProjectDeed) {
         .AskShare => {
             let Some(at) = m.open_project() else { return }
             m.settle()
-            m.office.problem = ""
-            m.office.is_busy = false
-            // Git may know one that is not used.
-            m.write(.ProjectAddress, if m.remote_of(at) is .Some(it) { it.url.clone() } else { "" })
             m.open_dialog(.ShareProject)
+            // Git may know one that is not used.
+            if m.remote_of(at) is .Some(it) { m.over.project.address = it.url.clone() }
         }
         .OpenShell => {
             if m.open_project() is .None { return }
@@ -490,9 +337,9 @@ fn Model.project_deed(mut m: Model, deed: ProjectDeed) {
     }
 }
 
-/// Close the project that was asked about. What was typed in its record is kept first.
-priv fn Model.close_asked(mut m: Model, can_end: bool) {
-    let Some(at) = m.project_keyed(m.office.asked_to_close) else { return }
+/// Close the project with this key. What was typed in its record is kept first.
+priv fn Model.close_project(mut m: Model, key: str, can_end: bool) {
+    let Some(at) = m.project_keyed(key) else { return }
     m.office.closing = m.project_key(at)
     m.keep_record(at)
     m.edit_project(m.windows_key(.Project(at)), .Close { can_end }, false)
@@ -541,9 +388,9 @@ priv fn Model.do_paperwork(mut m: Model, deed: ProjectDeed) {
         }
         .EditPrompt(key) => m.open_config(key)
         .StartAgent => {
-            m.office.is_busy = true
-            m.office.problem = ""
-            m.wishes.push(Wish { request: corvi_core.Request { method: "POST", path: orchestrator_path("pickup", one) }, then: .Office(.Started { workspace: one.workspace.clone() }) })
+            m.office.is_pickup_starting = true
+            m.office.pickup_problems.insert(key.clone(), "")
+            m.wishes.push(Wish { request: corvi_core.Request { method: "POST", path: orchestrator_path("pickup", one) }, then: .Office(.Started { key, workspace: one.workspace.clone() }) })
         }
         .KeepSchedule => {
             let asks: Vec<WindowAsk> = []
@@ -571,11 +418,9 @@ priv fn Model.do_paperwork(mut m: Model, deed: ProjectDeed) {
             m.wishes.push(Wish { request: corvi_core.Request { method: "POST", path: schedule_path(one, id, "/run") }, then: .Office(.Ran) })
         }
         .Share => {
-            let url = m.text(.ProjectAddress).trim()
-            if url.is_empty() || m.office.is_busy { return }
-            m.office.is_busy = true
-            m.office.problem = ""
-            m.wishes.push(Wish { request: corvi_core.Request { method: "PUT", path: remote_path(one, ""), body: std.json.encode(corvi_api.ProjectClone { url }) }, then: .Office(.Shared { key, turn: m.over.turn }) })
+            let asks: Vec<WindowAsk> = []
+            m.over.project.share(one, .Office(.Shared { key, turn: m.over.turn }), mut asks)
+            m.do_asked(move asks)
         }
         .LeaveRemote => m.wishes.push(Wish { request: corvi_core.Request { method: "DELETE", path: remote_path(one, "") }, then: .Office(.Remote { key }) })
         .CheckRemote => m.wishes.push(Wish { request: corvi_core.Request { method: "POST", path: remote_path(one, "/check") }, then: .Office(.Remote { key }) })
@@ -595,7 +440,7 @@ priv fn project_path_of(key: str) -> str {
     "/projects/${corvi_core.escaped(parts[2])}?workspace=${corvi_core.escaped(parts[1])}"
 }
 
-priv fn remote_path(one: Project, under: str) -> str { "/projects/${corvi_core.escaped(one.id)}/remote$under?workspace=${corvi_core.escaped(one.workspace)}" }
+fn remote_path(one: Project, under: str) -> str { "/projects/${corvi_core.escaped(one.id)}/remote$under?workspace=${corvi_core.escaped(one.workspace)}" }
 
 /// Where a project is shared, as far as that was read.
 fn Model.remote_of(m: Model, at: u64) -> Option<corvi_api.ProjectRemote> {
@@ -606,30 +451,26 @@ fn Model.edit_project(mut m: Model, key: str, edit: ProjectEdit, is_again: bool)
     m.wishes.push(Wish { request: corvi_core.Request.read(project_path_of(key)), then: .Office(.Read { key: key.clone(), edit: edit.clone(), is_again }) })
 }
 
-fn Model.new_project_workspace(m: Model) -> str { m.workspace_id(m.picked(.ProjectWorkspace)) }
+/// Where a new project comes: in the first workspace while none is picked, or when that one is gone.
+fn Model.new_project_workspace(m: Model) -> str { if m.workspace_ids.contains(m.over.project.workspace) { m.over.project.workspace.clone() } else { m.workspace_id(0) } }
 
 fn Model.post_project(mut m: Model) {
     let title = m.text(.ProjectTitle).trim()
-    if title.is_empty() || m.office.is_busy { return }
+    if title.is_empty() || m.over.project.is_busy { return }
     m.take_typed_repository()
     let repositories: Vec<str> = []
     for one in m.over.picked { repositories.push(one.path.clone()) }
     let workspace = m.new_project_workspace()
-    m.office.is_busy = true
-    m.office.problem = ""
-    m.wishes.push(Wish {
-        request: corvi_core.Request { method: "POST", path: "/projects?workspace=${corvi_core.escaped(workspace)}", body: std.json.encode(corvi_api.ProjectCreate { title, repositories }) }
-        then: .Office(.Made)
-    })
+    let asks: Vec<WindowAsk> = []
+    m.over.project.make(title, workspace, repositories, .Office(.Made { turn: m.over.turn }), mut asks)
+    m.do_asked(move asks)
 }
 
 priv fn Model.import_project(mut m: Model) {
-    let url = m.text(.ProjectAddress).trim()
-    if url.is_empty() || m.office.is_busy { return }
-    m.office.is_busy = true
-    m.office.problem = ""
-    let path = "/project-imports?workspace=${corvi_core.escaped(m.new_project_workspace())}"
-    m.wishes.push(Wish { request: corvi_core.Request { method: "POST", path, body: std.json.encode(corvi_api.ProjectClone { url }) }, then: .Office(.Imported { turn: m.over.turn }) })
+    let workspace = m.new_project_workspace()
+    let asks: Vec<WindowAsk> = []
+    m.over.project.fetch(workspace, .Office(.Imported { turn: m.over.turn }), mut asks)
+    m.do_asked(move asks)
 }
 
 /// How a project stands with its remote after something was done with that, or why it was not.
@@ -657,32 +498,35 @@ priv fn Model.show_new_project(mut m: Model, it: corvi_api.ProjectRecord) {
 
 priv fn Model.move_change(mut m: Model) {
     let Some(at) = m.open_change() else { return }
-    let own = m.projects_in(m.workspace_id(m.changes[at].workspace))
-    let n = m.picked(.ChangeProject)
-    let project: Option<str> = if n > 0 && n <= own.len() { .Some(m.projects[own[n - 1]].id.clone()) } else { .None }
-    // One that it cannot be moved to again, such as a closed one, stays when nothing else was picked.
-    if n > own.len() || (project ?? "") == m.changes[at].project {
-        m.settle()
-        return
-    }
-    m.office.is_busy = true
-    m.office.problem = ""
-    let body = std.json.encode(corvi_api.ChangePatch { project: .Some(move project) })
-    m.wishes.push(Wish { request: corvi_core.Request { method: "PATCH", path: change_path(m.changes[at].id), body }, then: .Office(.Moved) })
+    let options = m.movable_to(at)
+    let project = options[m.going_to(options.view_of())].0.clone()
+    if project == m.changes[at].project { return m.settle() }
+    let id = m.changes[at].id.clone()
+    let asks: Vec<WindowAsk> = []
+    m.over.project.move_change(id, project, .Office(.Moved { turn: m.over.turn }), mut asks)
+    m.do_asked(move asks)
 }
 
-/// The projects to pick from for the open change.
-fn Model.movable_to(m: Model) -> Vec<u64> { if m.open_change() is .Some(at) { m.projects_in(m.workspace_id(m.changes[at].workspace)) } else { [] } }
+/// The projects to pick from for a change, by their ids with what they are called; the first is none.
+fn Model.movable_to(m: Model, change: u64) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = [("", "No project")]
+    for one in m.projects_in(m.workspace_id(m.changes[change].workspace)) { out.push((m.projects[one].id.clone(), m.projects[one].title.clone())) }
+    // The one it is in may be closed or gone: it stays the choice until another is made.
+    let now = m.changes[change].project.clone()
+    if !out.any({ one => one.0 == now }) { out.push((now.clone(), if m.project_of(change) is .Some(it) { m.projects[it].title.clone() } else { now.clone() })) }
+    out
+}
+
+/// The place of the one that is picked among these. One that is gone leaves none picked.
+fn Model.going_to(m: Model, options: [(str, str)]) -> u64 {
+    for i in 0..options.len() { if options[i].0 == m.over.project.into { return i } }
+    0
+}
 
 /// The dialog in which a change goes to another project, on the one it is in.
 fn Model.ask_project(mut m: Model, at: u64) {
-    m.office.problem = ""
-    m.office.is_busy = false
-    let own = m.projects_in(m.workspace_id(m.changes[at].workspace))
-    let picked: u64 = if m.changes[at].project.is_empty() { 0 } else { own.len() + 1 }
-    for i in 0..own.len() { if m.projects[own[i]].id == m.changes[at].project { picked = i + 1 } }
-    m.picks.insert(.ChangeProject, picked)
     m.open_dialog(.ChangeProject)
+    m.over.project.into = m.changes[at].project.clone()
 }
 
 // --- Schedules
@@ -890,24 +734,30 @@ fn Model.office_heard(mut m: Model, what: Paperwork, status: u64, body: str) {
             if !m.office.read.contains(workspace) { m.office.read.push(workspace.clone()) }
             m.adopt_projects(workspace, it.projects.view_of())
         } else if status != 0 && !m.office.unread.contains(workspace) { m.office.unread.push(workspace.clone()) }
-        .Made => {
-            m.office.is_busy = false
+        .Made { turn } => {
+            let is_awaited = turn == m.over.turn
             let Ok(it) = try std.json.decode<corvi_api.ProjectRecord>(body) else {
-                m.office.problem = corvi_core.refusal_of(status, body)
+                let why = corvi_core.refusal_of(status, body)
+                if is_awaited { m.over.project.refused(why) } else { m.notice = "The project was not made: $why" }
                 return
             }
             it.workspace = m.known_as(it.workspace)
+            // Once the dialog was closed, the title can be that of another one.
+            if is_awaited || m.text(.ProjectTitle).trim() == it.title { m.write(.ProjectTitle, "") }
+            if !is_awaited {
+                m.outdate(.Projects)
+                m.notice = "${it.title} is made."
+                return
+            }
             m.settle()
-            m.write(.ProjectTitle, "")
             m.show_new_project(it)
         }
         .Imported { turn } => {
             // One that takes long goes on after the dialog was closed, and who went on with something else is not taken from it.
             let is_awaited = turn == m.over.turn
-            if is_awaited { m.office.is_busy = false }
             let Ok(it) = try std.json.decode<corvi_api.ProjectImported>(body) else {
                 let why = corvi_core.refusal_of(status, body)
-                if is_awaited { m.office.problem = why } else { m.notice = "The project was not imported: $why" }
+                if is_awaited { m.over.project.refused(why) } else { m.notice = "The project was not imported: $why" }
                 return
             }
             it.project.workspace = m.known_as(it.project.workspace)
@@ -917,15 +767,14 @@ fn Model.office_heard(mut m: Model, what: Paperwork, status: u64, body: str) {
                 return
             }
             m.settle()
-            m.office.imported = .Some(it.clone())
-            m.show_new_project(it.project)
+            m.show_new_project(it.project.clone())
             m.open_dialog(.ImportedProject)
+            m.over.project.imported = .Some(move it)
         }
         .Shared { key, turn } => {
             let is_awaited = turn == m.over.turn
-            if is_awaited { m.office.is_busy = false }
             if is_awaited && is_good { m.settle() }
-            if is_awaited && !is_good { m.office.problem = corvi_core.refusal_of(status, body) } else { m.remote_heard(key, is_good, status, body) }
+            if is_awaited && !is_good { m.over.project.refused(corvi_core.refusal_of(status, body)) } else { m.remote_heard(key, is_good, status, body) }
         }
         .Remote { key } => m.remote_heard(key, is_good, status, body)
         .One { key } => if is_good && (try std.json.decode<corvi_api.ProjectRecord>(body)) is .Ok(it) && it.history is .Some(history) { m.office.histories.insert(key.clone(), history.clone()) }
@@ -1024,14 +873,14 @@ fn Model.office_heard(mut m: Model, what: Paperwork, status: u64, body: str) {
             let times = if is_good && (try std.json.decode<corvi_api.ScheduleTimes>(body)) is .Ok(it) { Times { next: it.next.clone() } } else { Times { problem: corvi_core.refusal_of(status, body) } }
             m.office.times.insert(path.clone(), move times)
         }
-        .Started { workspace } => {
-            m.office.is_busy = false
+        .Started { key, workspace } => {
+            m.office.is_pickup_starting = false
             if !is_good {
                 if (try std.json.decode<corvi_api.PickupRefusal>(body)) is .Ok(it) {
                     m.miss_builtin("The agent did not start: the workspace has no ${it.lacks}.", workspace, it.lacks)
                     return
                 }
-                m.office.problem = corvi_core.refusal_of(status, body)
+                m.office.pickup_problems.insert(key.clone(), corvi_core.refusal_of(status, body))
                 return
             }
             // It opened in front of the project's other terminals.
@@ -1053,9 +902,11 @@ fn Model.office_heard(mut m: Model, what: Paperwork, status: u64, body: str) {
             m.show_settings(workspace)
             m.outdate(.Orchestrators)
         }
-        .Moved => {
-            m.office.is_busy = false
-            if is_good { m.settle() } else { m.office.problem = corvi_core.refusal_of(status, body) }
+        .Moved { turn } => {
+            let is_awaited = turn == m.over.turn
+            if is_good { return if is_awaited { m.settle() } }
+            let why = corvi_core.refusal_of(status, body)
+            if is_awaited { m.over.project.refused(why) } else { m.notice = "The change was not moved: $why" }
         }
     }
 }

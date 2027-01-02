@@ -1,0 +1,49 @@
+/// The dialog that asks before files are deleted. It knows no window, and deletes nothing: what you say yes to is a `Removal`, which goes on
+/// by itself.
+namespace corvi_desktop
+
+pub struct DeleteForm {
+    paths: Vec<str> = []
+    /// What each of them would lose, as far as that was looked at.
+    assessed: Vec<corvi_api.Deletion> = []
+    /// Why they could not be looked at, or why the last try failed.
+    problem: str = ""
+}
+
+/// Ask what the next of them would lose.
+fn DeleteForm.assess_next(mut f: DeleteForm, b: Browse, turn: u64, mut out: Vec<WindowAsk>) {
+    let at = f.assessed.len()
+    if at >= f.paths.len() { return }
+    let Some((mount, file)) = b.spot(f.paths[at]) else { return }
+    out.push(sent("GET", "/files/deletion?${corvi_core.root_query(b.mounts[mount].root)}&file=${corvi_core.escaped(file)}", "", .Assessed { turn }))
+}
+
+fn DeleteForm.assess(mut f: DeleteForm, b: Browse, status: u64, body: str, turn: u64, mut out: Vec<WindowAsk>) {
+    let Ok(it) = try std.json.decode<corvi_api.Deletion>(body) else {
+        f.problem = corvi_core.refusal_of(status, body)
+        return
+    }
+    f.assessed.push(move it)
+    f.assess_next(b, turn, mut out)
+}
+
+/// What deleting all of them loses together; none until all were looked at.
+fn DeleteForm.deletion(f: DeleteForm) -> Option<corvi_api.Deletion> {
+    if f.paths.is_empty() || f.assessed.len() < f.paths.len() { return .None }
+    let all = f.assessed[0].clone()
+    for i in 1..f.assessed.len() {
+        all.files += f.assessed[i].files
+        all.lost_count += f.assessed[i].lost_count
+        for one in f.assessed[i].lost { all.lost.push(one.clone()) }
+        if all.problem.is_empty() { all.problem = f.assessed[i].problem.clone() }
+    }
+    .Some(move all)
+}
+
+/// What is deleted now that you said yes: these files, as they were when they were looked at.
+fn DeleteForm.removal(f: DeleteForm, b: Browse, turn: u64) -> Option<Removal> {
+    if f.deletion() is .None { return .None }
+    let files: Vec<(str, str)> = []
+    for i in 0..f.paths.len() { files.push((f.paths[i].clone(), f.assessed[i].revision.clone())) }
+    .Some(Removal { files: move files, of: b.key.clone(), turn })
+}

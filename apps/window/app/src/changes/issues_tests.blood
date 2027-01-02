@@ -16,13 +16,13 @@ test "an issue names the idea that has no name yet, and goes with it" {
     let m = on_idea()
     m.update(.Issue(.Ask { tracker: "jira", is_idea: true }))
     assert m.sent() == "GET /ext/jira/issues?workspace=default \n" && m.dialog() == .Some(.Issues)
-    m.granted(.Issues(.Board), 200, BOARD)
-    assert !m.tracking.is_changed()
-    m.update(.Issue(.Choose(from_ticket(m.tracking.board.issues[0]))))
+    m.granted(.Issues { turn: m.over.turn, errand: .Board }, 200, BOARD)
+    assert !m.over.tracking.is_changed()
+    m.update(.Issue(.Choose(from_ticket(m.over.tracking.board.issues[0]))))
     m.update(.Issue(.Use))
     assert m.dialog() is .None && m.idea_name() == "Faster search" && m.idea_id() == "P-7" && m.idea_branch() == "P-7-faster-search"
     // Nobody typed them, so the server may put a number behind them.
-    assert m.text(.IdeaId) == "" && m.text(.IdeaBranch) == ""
+    assert m.idea.id == "" && m.idea.branch == ""
     m.update(.CreateIdea)
     let sent = m.sent()
     assert !sent.contains("{\"id\":\"P-7\",\"title\"") && sent.contains("\"suggested\":{\"id\":\"P-7\",\"branch\":\"P-7-faster-search\"}")
@@ -33,21 +33,21 @@ test "an issue leaves a title you wrote alone, and can be taken away again" {
     let m = on_idea()
     m.update(written("My own words"))
     m.update(.Issue(.Ask { tracker: "jira", is_idea: true }))
-    m.granted(.Issues(.Board), 200, BOARD)
-    let row = Msg.Issue(.Choose(from_ticket(m.tracking.board.issues[0])))
+    m.granted(.Issues { turn: m.over.turn, errand: .Board }, 200, BOARD)
+    let row = Msg.Issue(.Choose(from_ticket(m.over.tracking.board.issues[0])))
     m.update(row.clone())
     m.update(.Issue(.Use))
     assert m.idea_name() == "My own words"
     m.update(.Issue(.Ask { tracker: "jira", is_idea: true }))
     m.update(move row)
     m.update(.Issue(.Use))
-    assert m.idea_issue("jira") is .None && m.idea_id() == "my-own-words"
+    assert m.idea.issue("jira") is .None && m.idea_id() == "my-own-words"
 }
 
 test "a GitHub issue is looked for in the repositories that were picked, and a new one is picked at once" {
     let m = on_idea()
     m.update(.Issue(.Ask { tracker: "github-issues", is_idea: true }))
-    assert m.sent() == "" && m.tracking.repos.is_empty()
+    assert m.sent() == "" && m.over.tracking.repos.is_empty()
     m.update(.CloseDialog)
     m.update(.ToggleRepository("/r/web"))
     m.update(.ToggleRepository("/r/api"))
@@ -55,16 +55,16 @@ test "a GitHub issue is looked for in the repositories that were picked, and a n
     m.update(.Issue(.Repo("/r/api")))
     assert m.sent() == "GET /ext/github-issues/issues?repo=%2Fr%2Fweb&workspace=default \nGET /ext/github-issues/issues?repo=%2Fr%2Fapi&workspace=default \n"
     // The answer about the one that is no longer on show is late.
-    m.granted(.Issues(.Listing { repo: "/r/web" }), 200, "{\"repository\":\"o/web\",\"issues\":[]}")
-    assert m.tracking.listing is .None
-    m.granted(.Issues(.Listing { repo: "/r/api" }), 200, "{\"repository\":\"o/api\",\"issues\":[]}")
+    m.granted(.Issues { turn: m.over.turn, errand: .Listing { repo: "/r/web" } }, 200, "{\"repository\":\"o/web\",\"issues\":[]}")
+    assert m.over.tracking.listing is .None
+    m.granted(.Issues { turn: m.over.turn, errand: .Listing { repo: "/r/api" } }, 200, "{\"repository\":\"o/api\",\"issues\":[]}")
     m.update(.Issue(.New(true)))
-    m.update(.Type { field: .IssueTitle, text: "Say why" })
+    m.update(.Issue(.Title("Say why")))
     m.update(.Issue(.Make))
     assert m.sent() == "POST /ext/github-issues/issues?workspace=default {\"repo\":\"/r/api\",\"title\":\"Say why\",\"description\":\"\"}\n"
-    m.granted(.Issues(.Made), 201, "{\"repository\":\"o/api\",\"issue\":{\"number\":9,\"title\":\"Say why\",\"state\":\"open\",\"assignees\":[],\"labels\":[]}}")
+    m.granted(.Issues { turn: m.over.turn, errand: .Made }, 201, "{\"repository\":\"o/api\",\"issue\":{\"number\":9,\"title\":\"Say why\",\"state\":\"open\",\"assignees\":[],\"labels\":[]}}")
     m.update(.Issue(.Use))
-    assert m.idea_id() == "issue-9" && m.idea_issue("github-issues") is .Some(it) && it.label == "o/api#9"
+    assert m.idea_id() == "issue-9" && m.idea.issue("github-issues") is .Some(it) && it.label == "o/api#9"
 }
 
 test "a card links its change to another issue, and a refusal stays in the dialog" {
@@ -72,17 +72,17 @@ test "a card links its change to another issue, and a refusal stays in the dialo
     m.changes[0].links = corvi_api.ChangeLinks { jira: .Some(corvi_api.JiraLink { key: "P-1" }) }
     let _ = m.sent()
     m.update(.Issue(.Ask { tracker: "jira", is_idea: false }))
-    m.granted(.Issues(.Board), 200, BOARD)
+    m.granted(.Issues { turn: m.over.turn, errand: .Board }, 200, BOARD)
     let _ = m.sent()
     m.update(.Issue(.Use))
     assert m.sent() == ""
-    m.update(.Issue(.Choose(from_ticket(m.tracking.board.issues[0]))))
+    m.update(.Issue(.Choose(from_ticket(m.over.tracking.board.issues[0]))))
     m.update(.Issue(.Use))
     assert m.sent() == "PUT /ext/jira/changes/a/link {\"key\":\"P-7\"}\n"
-    m.granted(.Issues(.Linked { change: "a" }), 400, "{\"error\":\"It is finished.\"}")
-    assert m.tracking.problem == "It is finished." && m.dialog() == .Some(.Issues)
+    m.granted(.Issues { turn: m.over.turn, errand: .Linked { change: "a", tracker: "jira" } }, 400, "{\"error\":\"It is finished.\"}")
+    assert m.over.tracking.problem == "It is finished." && m.dialog() == .Some(.Issues)
     m.update(.Issue(.Use))
-    m.granted(.Issues(.Linked { change: "a" }), 200, "{}")
+    m.granted(.Issues { turn: m.over.turn, errand: .Linked { change: "a", tracker: "jira" } }, 200, "{}")
     assert m.dialog() is .None
 }
 
@@ -93,14 +93,14 @@ test "a branch that is there is offered from the repository's own, and only one 
     assert m.sent().contains("GET /repos/branches?path=%2Fr%2Fweb&workspace=default \n")
     m.granted(.Branches { path: "/repos/branches?path=%2Fr%2Fweb&workspace=default" }, 200, "{\"branches\":[\"origin/main\",\"origin/next\"],\"default\":\"origin/main\"}")
     m.update(.Branching(.Kind { at: 0, kind: "existing" }))
-    assert m.idea_repositories[0].branch.name == "origin/main"
+    assert m.idea.repositories[0].branch.name == "origin/main"
     m.update(.Branching(.Name { at: 0, name: "origin/next" }))
     m.update(.Branching(.Target { at: 0, name: "origin/main" }))
-    assert m.idea_repositories[0].branch.name == "origin/next" && m.idea_repositories[0].target == "origin/main"
+    assert m.idea.repositories[0].branch.name == "origin/next" && m.idea.repositories[0].target == "origin/main"
     m.update(.PlaceRepository { at: 0, place: 2 })
     m.update(.Branching(.Kind { at: 0, kind: "current" }))
     m.update(.PlaceRepository { at: 0, place: 1 })
-    assert m.idea_repositories[0].branch == corvi_api.CheckoutBranch {} && m.idea_repositories[0].kind == "clone"
+    assert m.idea.repositories[0].branch == corvi_api.CheckoutBranch {} && m.idea.repositories[0].kind == "clone"
 }
 
 test "reading the form again keeps the workflow and the profile you picked" {
@@ -116,19 +116,36 @@ test "reading the form again keeps the workflow and the profile you picked" {
 
 test "a new GitHub issue is made with the account of the workspace" {
     let m = on_idea()
-    m.tracking = Tracking { tracker: "github-issues", workspace: "client", repo: "/r/web" }
-    m.write(.IssueTitle, "Slow")
+    m.over.tracking = Tracking { tracker: "github-issues", workspace: "client", repo: "/r/web", title: "Slow" }
     m.update(.Issue(.Make))
     assert m.sent().starts_with("POST /ext/github-issues/issues?workspace=client {")
 }
 
 test "the description of a new issue has room on its pad" {
     let m = on_idea()
-    m.tracking = Tracking { tracker: "github-issues", workspace: "client", repo: "/r/web" }
     m.open_dialog(.Issues)
+    m.over.tracking = Tracking { tracker: "github-issues", workspace: "client", repo: "/r/web" }
     m.update(.Issue(.New(true)))
     let d = Desk { m: move m, w: ui.Scene.open<Msg>(4096, 1280.0, 840.0), shell: ui.FakeShell {} }
     d.show()
     let pads = d.m.pads_on_screen()
     assert pads.len() == 1 && pads[0].0 == ISSUE_WORDS && d.w.rect_of(pads[0].1) is .Some(_)
+}
+
+test "an answer about issues is for the dialog that asked, and a refusal after it was closed is told" {
+    let m = on_idea()
+    m.update(.Issue(.Ask { tracker: "jira", is_idea: true }))
+    m.update(.Issue(.Filter("search")))
+    let turn = m.over.turn
+    m.update(.Issue(.Ask { tracker: "jira", is_idea: true }))
+    assert m.over.tracking.filter.is_empty()
+    m.granted(.Issues { turn, errand: .Board }, 500, "{\"error\":\"no\"}")
+    m.granted(.Issues { turn, errand: .Board }, 200, BOARD)
+    assert m.over.tracking.board.issues.is_empty() && m.over.tracking.is_reading && m.over.tracking.problem.is_empty() && m.notice.is_empty()
+    for (errand, said) in [(IssueErrand.Made, "The issue was not made: no"), (.Linked { change: "a", tracker: "jira" }, "The issue was not linked: no")] {
+        m.granted(.Issues { turn, errand: errand.clone() }, 400, "{\"error\":\"no\"}")
+        std.test.assert_eq("told", m.notice, said)
+        m.granted(.Issues { turn, errand: errand.clone() }, 200, "{}")
+        assert m.dialog() == .Some(.Issues) && m.over.tracking.chosen is .None && m.over.tracking.problem.is_empty()
+    }
 }

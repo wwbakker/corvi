@@ -47,18 +47,6 @@ fn OfferGroup.title(g: OfferGroup, owner: Owner) -> str {
 /// An entry, and why it cannot be used now.
 pub struct Offer { label: str, deed: Deed, why_not: str = "" }
 
-/// What is done to a change that can ask something first: ending it, making it inactive, or having it work in these repositories.
-@derive(Eq, Show)
-pub enum Ending { Complete, Cancel, Deactivate, Repositories { checkouts: Vec<corvi_api.CheckoutSpec> } }
-
-pub struct Asking {
-    ending: Ending = Ending.Cancel
-    change: str = ""
-    hurdle: Option<corvi_api.Hurdle> = Option.None
-    /// What you said yes to: every reason of a completion by itself, and all of another at once.
-    agreed: Vec<bool> = []
-}
-
 /// Whether it ended: it is only a record then.
 fn State.is_finished(s: State) -> bool { s is .Completed | .Cancelled }
 
@@ -189,12 +177,12 @@ priv fn Model.carry_change(mut m: Model, at: u64, deed: Deed) {
         }
         .Complete => m.end_change(.Complete, id, false)
         .Cancel => {
-            m.asking = Asking { ending: .Cancel, change: id }
             m.open_dialog(.EndChange)
+            m.over.asking = Asking { ending: .Cancel, change: id }
         }
         .Deactivate => {
-            m.asking = Asking { ending: .Deactivate, change: id }
             m.open_dialog(.EndChange)
+            m.over.asking = Asking { ending: .Deactivate, change: id }
         }
         _ => {}
     }
@@ -215,11 +203,10 @@ priv fn Model.end_change(mut m: Model, ending: Ending, id: str, force: bool) {
 
 /// The button of the dialog that asks.
 fn Model.end_anyway(mut m: Model) {
-    if !m.asking.is_agreed() { return }
-    let force = m.asking.hurdle is .Some(_)
-    let ending = m.asking.ending.clone()
+    let asked = m.over.asking.clone()
+    if !asked.is_agreed() { return }
     m.close_dialog()
-    m.end_change(ending, m.asking.change.clone(), force)
+    m.end_change(asked.ending, asked.change, asked.hurdle is .Some(_))
 }
 
 /// Run a completion that stopped again, the way it was started: what was waived is not asked twice.
@@ -244,7 +231,7 @@ fn Model.save_repositories(mut m: Model) {
 fn Model.reopen_change(mut m: Model) {
     let Some(at) = m.open_change() else { return }
     let id = m.changes[at].id.clone()
-    m.wishes.push(Wish { request: corvi_core.Request { method: "POST", path: "${change_path(id)}/reopen", body: "{}" }, then: .Provisioned { is_new: false } })
+    m.wishes.push(Wish { request: corvi_core.Request { method: "POST", path: "${change_path(id)}/reopen", body: "{}" }, then: .Provisioned { idea: .None } })
 }
 
 /// Go on with an inactive change; one that is activated from an entry of feedback can get an agent at once.
@@ -285,14 +272,6 @@ fn Model.activated(mut m: Model, change: str, entry: str, status: u64, body: str
     for one in it.provision { if !one.lacks.is_empty() { m.miss_builtin("Not everything worked: $trouble", workspace, one.lacks) } }
 }
 
-fn Asking.is_agreed(a: Asking) -> bool {
-    let .Some(hurdle) = a.hurdle else { return true }
-    if a.ending is .Complete { for one in hurdle.reasons { if one.kind == "hard" { return false } } }
-    if a.agreed.len() == 0 { return false }
-    for one in a.agreed { if !one { return false } }
-    true
-}
-
 /// How an ending went.
 fn Model.ended(mut m: Model, change: str, ending: Ending, status: u64, body: str) {
     m.at_work.retain({ one => one != change })
@@ -314,11 +293,9 @@ fn Model.ended(mut m: Model, change: str, ending: Ending, status: u64, body: str
         return
     }
     if corvi_core.hurdle_of(status, body) is .Some(hurdle) {
-        let agreed: Vec<bool> = [false]
-        if ending is .Complete { for _ in 1..hurdle.reasons.len() { agreed.push(false) } }
         m.settle()
-        m.asking = Asking { ending: ending.clone(), change: change.clone(), hurdle: .Some(hurdle), agreed: move agreed }
         m.open_dialog(.EndChange)
+        m.over.asking = asking_over(ending, change, hurdle)
     } else { m.notice = corvi_core.refusal_of(status, body) }
 }
 
@@ -331,8 +308,11 @@ priv fn Model.told_provision(mut m: Model, body: str) {
     for one in it.provision { if !one.lacks.is_empty() { m.miss_builtin("Not everything worked: $trouble", m.known_as(it.change.workspace), one.lacks) } }
 }
 
-fn Model.provisioned(mut m: Model, is_new: bool, status: u64, body: str) {
-    m.is_making = false
+/// A change was made of the idea with this turn, or the parts of one that was there.
+fn Model.provisioned(mut m: Model, idea: Option<u64>, status: u64, body: str) {
+    let is_new = idea is .Some(_)
+    let is_awaited = idea == .Some(m.idea.turn)
+    if is_awaited { m.idea.is_making = false }
     if status < 200 || status >= 300 {
         // The answer was lost, on the way here or between two Corvis. Another try could make it twice.
         let is_lost = status == 0 || status == 502 || status == 504
@@ -342,7 +322,8 @@ fn Model.provisioned(mut m: Model, is_new: bool, status: u64, body: str) {
     if is_new && (try std.json.decode<corvi_api.Provisioned>(body)) is .Ok(it) {
         m.awaited = m.known_as(it.change.id)
         m.awaited_of = "${m.known_as(it.change.workspace)}/${it.change.project}"
-        m.clear_idea()
+        // You may have begun another one since.
+        if is_awaited { m.clear_idea() }
     }
     m.told_provision(body)
 }
@@ -354,14 +335,14 @@ fn Model.provisioned(mut m: Model, is_new: bool, status: u64, body: str) {
 fn Model.repositories_in(m: Model, of: Layer) -> view Vec<corvi_api.CheckoutSpec> from m {
     match of {
         .Dialog => if m.dialog() is .Some(.NewFeedback) { m.triage.new_repositories } else { m.over.picked }
-        .Page => if m.screen is .Feedback { m.triage.repositories } else { m.idea_repositories }
+        .Page => if m.screen is .Feedback { m.triage.repositories } else { m.idea.repositories }
     }
 }
 
 priv fn Model.edit_repositories(mut m: Model, of: Layer, edit: (mut Vec<corvi_api.CheckoutSpec>) -> ()) {
     match of {
         .Dialog => if m.dialog() is .Some(.NewFeedback) { edit(mut m.triage.new_repositories) } else { edit(mut m.over.picked) }
-        .Page => if m.screen is .Feedback { edit(mut m.triage.repositories) } else { edit(mut m.idea_repositories) }
+        .Page => if m.screen is .Feedback { edit(mut m.triage.repositories) } else { edit(mut m.idea.repositories) }
     }
 }
 
@@ -429,113 +410,14 @@ fn Model.take_typed_repository(mut m: Model) {
     m.pick_repository(of, path)
 }
 
-// --- A new idea
-
-/// Read what the form offers in the workspace and the project it is for.
-fn Model.look_up_wizard(mut m: Model) {
-    let key = wizard_key(m.idea_workspace(), m.idea_project())
-    m.want_wizard(m.idea_workspace(), m.idea_project())
-    // An entry of feedback may have asked for it before.
-    if (try m.shelf.wizards.get(key)) is .Ok(it) && it != m.shelf.wizard { m.take_wizard(move it) }
-    // A repository has profiles of its own; a checkout of the change's own has those that are committed.
-    let asked: Vec<str> = []
-    if !m.idea_workspace().is_empty() { asked.push("workspace=${corvi_core.escaped(m.idea_workspace())}") }
-    if !m.idea_project().is_empty() { asked.push("project=${corvi_core.escaped(m.idea_project())}") }
-    for one in m.idea_repositories { asked.push("repository=${corvi_core.escaped(one.path)}") }
-    for one in m.idea_repositories { if one.location == "new" { asked.push("trackedRepository=${corvi_core.escaped(one.path)}") } }
-    let path = "/harness-profiles${if asked.is_empty() { "" } else { "?" }}${std.text.join(asked, "&")}"
-    m.want(path, .Changes, .IdeaProfiles { path: path.clone() })
-}
-
-/// The profiles that can be picked now: what was picked stays when it is still among them.
-fn Model.take_profiles(mut m: Model, move all: Vec<corvi_api.Profile>) {
-    for choice in [Choice.IdeaHarness, .IdeaSubagents] {
-        let key = m.profile_picked(choice)
-        m.picks.insert(choice, 0)
-        for i in 0..all.len() { if !key.is_empty() && all[i].key == key { m.picks.insert(choice, i + 1) } }
-    }
-    m.shelf.profiles = move all
-}
-
-fn Model.idea_workspace(m: Model) -> str {
-    let at = m.picked(.IdeaWorkspace)
-    if at < m.workspace_ids.len() { m.workspace_ids[at].clone() } else { "" }
-}
-
-/// The place of the workflow a new change follows by itself; the first is none.
-fn usual_workflow(wizard: corvi_api.Wizard) -> u64 {
-    if wizard.default_workflow.is_empty() { return 0 }
-    for i in 0..wizard.workflows.len() { if wizard.workflows[i].id == wizard.default_workflow || wizard.workflows[i].key == wizard.default_workflow { return i + 1 } }
-    0
-}
-
-/// Whether the idea's plan is empty or what its template made it, and nothing that you wrote.
-fn Model.has_given_plan(m: Model) -> bool { m.idea_plan().trim().is_empty() || m.idea_plan() == m.shelf.wizard.plan.replace("\r\n", "\n") }
-
-/// The form's template fills a plan that has nothing in it, and its workflow is picked.
-fn Model.take_wizard(mut m: Model, move wizard: corvi_api.Wizard) {
-    if m.paper("idea") is .Some(at) {
-        if m.has_given_plan() && m.papers[at].pad.text != wizard.plan {
-            m.papers[at].pad.put(wizard.plan)
-            // You start where its heading ends.
-            let end = m.papers[at].pad.line(0).len()
-            m.papers[at].pad.anchor = end
-            m.papers[at].pad.caret = end
-        }
-    }
-    // Read again, it does not take back what you picked.
-    let usual = usual_workflow(m.shelf.wizard)
-    let now = m.picked(.IdeaWorkflow)
-    let is_mine = m.shelf.wizard != corvi_api.Wizard {} && now != usual
-    let key = if now > 0 && now <= m.shelf.wizard.workflows.len() { m.shelf.wizard.workflows[now - 1].key.clone() } else { "" }
-    let next = if is_mine && now == 0 { 0u64 } else { usual_workflow(wizard) }
-    if is_mine { for i in 0..wizard.workflows.len() { if wizard.workflows[i].key == key { next = i + 1 } } }
-    m.picks.insert(.IdeaWorkflow, next)
-    m.shelf.wizard = move wizard
-}
-
-priv fn Model.profile_picked(m: Model, choice: Choice) -> str {
-    let at = m.picked(choice)
-    if at > 0 && at <= m.shelf.profiles.len() { m.shelf.profiles[at - 1].key.clone() } else { "" }
-}
-
-/// The id that the new idea asks for: the one that was typed, else that of its issue, else its name. The server puts a number behind one
-/// that was not typed and is taken.
-fn Model.idea_id(m: Model) -> str {
-    let typed = m.text(.IdeaId).trim()
-    if !typed.is_empty() { return typed }
-    if m.issue_names() is .Some(names) { names.id } else { corvi_core.slug(m.idea_name()) }
-}
-
-/// The branch it gets when none is typed.
-fn Model.idea_branch(m: Model) -> str { if m.issue_names() is .Some(names) { names.branch } else { m.idea_id() } }
-
-fn Model.post_idea(mut m: Model) {
-    let title = m.idea_name()
-    // Without a title of its own, its issue gives it one.
-    if !m.can_create() { return }
-    let typed = m.text(.IdeaId).trim()
-    let workflow = m.picked(.IdeaWorkflow)
-    let body = corvi_api.NewChange {
-        state: corvi_api.BEFORE_WORK, id: if typed.is_empty() { .None } else { .Some(typed) }, title, branch: m.text(.IdeaBranch).trim(), suggested: m.issue_names(), checkouts: m.idea_repositories.clone(), workspace: m.idea_workspace()
-        user_harness: m.profile_picked(.IdeaHarness), subagent_harness: m.profile_picked(.IdeaSubagents), plan: m.idea_plan(), project: m.idea_project()
-        workflow: .Some(if workflow > 0 && workflow <= m.shelf.wizard.workflows.len() { m.shelf.wizard.workflows[workflow - 1].key.clone() } else { "" })
-        start_agent: if m.has(.StartAgent) && workflow > 0 { .Some(true) } else { .None }, extensions: (try std.json.Value.parse(std.json.encode(m.idea_links()))).ok()
-    }
-    m.is_making = true
-    m.wishes.push(Wish { request: corvi_core.Request { method: "POST", path: "/changes", body: std.json.encode(body) }, then: .Provisioned { is_new: true } })
-}
-
 // --- The dialogs
 
 fn end_change_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
-    let id = corvi_core.plain(m.asking.change)
-    let is_hard = false
-    if m.asking.ending is .Complete && m.asking.hurdle is .Some(h) { for one in h.reasons { if one.kind == "hard" { is_hard = true } } }
-    let (name, about, label) = match m.asking.ending {
+    let id = corvi_core.plain(m.over.asking.change)
+    let (name, about, label) = match m.over.asking.ending {
         .Complete => (
             "Complete $id anyway?",
-            if is_hard { "These requirements cannot be overridden. Resolve them first, then complete." } else { "The change is not ready to complete. Saying yes to each requirement completes it without them: pull requests that are not merged stay that way, and commits that are not pushed stay on the branch." },
+            if m.over.asking.is_hard() { "These requirements cannot be overridden. Resolve them first, then complete." } else { "The change is not ready to complete. Saying yes to each requirement completes it without them: pull requests that are not merged stay that way, and commits that are not pushed stay on the branch." },
             "Complete anyway",
         )
         .Cancel => (
@@ -552,13 +434,13 @@ fn end_change_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
     }
     title(mut v, p, name)
     prose(mut v, "help", about, 13.0, p.muted)
-    if m.asking.ending is .Cancel {
-        let stuck = m.would_be_stuck(m.asking.change)
+    if m.over.asking.ending is .Cancel {
+        let stuck = m.would_be_stuck(m.over.asking.change)
         if !stuck.is_empty() { prose(mut v, "stuck", stuck, 13.0, p.warn) }
-        let unread = m.unread_entries_of(corvi_core.source_of(m.asking.change))
+        let unread = m.unread_entries_of(corvi_core.source_of(m.over.asking.change))
         if !unread.is_empty() { prose(mut v, "unread", unread, 13.0, p.muted) }
     }
-    if m.asking.hurdle is .Some(hurdle) {
+    if m.over.asking.hurdle is .Some(hurdle) {
         if hurdle.to_merge.len() > 0 {
             let names: Vec<str> = []
             for one in hurdle.to_merge { names.push("#${one.number} ${last_part(one.repo)}") }
@@ -568,16 +450,16 @@ fn end_change_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
             for i in 0..hurdle.reasons.len() {
                 let one = hurdle.reasons[i].clone()
                 let text = if one.repository.is_empty() { one.text.clone() } else { "${one.repository}: ${one.text}" }
-                if m.asking.ending is .Complete && one.kind != "hard" {
-                    check(mut v, p, "reason-$i", text, i < m.asking.agreed.len() && m.asking.agreed[i], .Agree(i))
+                if m.over.asking.ending is .Complete && one.kind != "hard" {
+                    check(mut v, p, "reason-$i", text, i < m.over.asking.agreed.len() && m.over.asking.agreed[i], .Agree(i))
                 } else { prose(mut v, "reason-$i", "• $text", 13.0, if one.kind == "hard" { p.error } else { p.text }) }
             }
         }
-        if !(m.asking.ending is .Complete) {
-            check(mut v, p, "ack", if m.asking.ending is .Cancel { "Go ahead: the commits stay on the branch." } else if m.asking.ending is .Deactivate { "Go ahead without them." } else { "Go ahead." }, m.asking.agreed.len() > 0 && m.asking.agreed[0], .Agree(0))
+        if !(m.over.asking.ending is .Complete) {
+            check(mut v, p, "ack", if m.over.asking.ending is .Cancel { "Go ahead: the commits stay on the branch." } else if m.over.asking.ending is .Deactivate { "Go ahead without them." } else { "Go ahead." }, m.over.asking.agreed.len() > 0 && m.over.asking.agreed[0], .Agree(0))
         }
     }
-    actions(m, mut v, p, label, if m.asking.is_agreed() { .Accent } else { .Off }, .EndAnyway)
+    actions(m, mut v, p, label, if m.over.asking.is_agreed() { .Accent } else { .Off }, .EndAnyway)
 }
 
 fn repositories_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {

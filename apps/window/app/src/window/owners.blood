@@ -25,31 +25,6 @@ fn Model.project_here(m: Model) -> Option<u64> {
     if m.open_change() is .Some(_) || m.open_workspace() is .Some(_) { m.last_project_in(m.workspace_here()) } else { m.last_project() }
 }
 
-/// Whether the new idea has something in it that you wrote or chose.
-fn Model.has_idea_begun(m: Model) -> bool {
-    for field in [Field.IdeaTitle, .IdeaId, .IdeaBranch] { if !m.text(field).trim().is_empty() { return true } }
-    !m.has_given_plan() || !m.idea_issues.is_empty() || !m.has_given_repositories()
-}
-
-/// Start an idea in the project that was used last. One that was begun stays where it is.
-fn Model.begin_idea(mut m: Model) {
-    if !m.has_idea_begun() {
-        if m.last_project() is .Some(at) { return m.idea_in(at) }
-        if !m.workspace_ids.is_empty() { return m.start_idea(0, .None) }
-    }
-    m.open_idea()
-}
-
-/// Start an idea in this workspace, in the project that was used last there: the one you are in, when it is of this workspace.
-/// One that was begun stays in its project, unless it is in another workspace.
-fn Model.begin_idea_of(mut m: Model, workspace: u64) {
-    if workspace >= m.workspace_ids.len() { return }
-    let id = m.workspace_ids[workspace].clone()
-    if m.has_idea_begun() && m.idea_workspace() == id { return m.open_idea() }
-    m.start_idea(workspace, m.last_project_in(id))
-    if !m.office.read.contains(id) { m.office.idea_waits = move id }
-}
-
 // --- What a project is called
 
 /// With its workspace, for projects of all of them are in one list.

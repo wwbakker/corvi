@@ -457,12 +457,12 @@ fn move_references_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
 }
 
 fn import_skills_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
-    title(mut v, p, "Import skills into ${m.config.into}")
+    title(mut v, p, "Import skills into ${m.over.skills.into}")
     prose(mut v, "help", "A copy: it is yours to change from then on, and nothing keeps it in step with where it came from.", 13.0, p.muted)
-    if !m.cabinet.work.problem.is_empty() { prose(mut v, "trouble", m.cabinet.work.problem, 13.0, p.error) }
+    if !m.over.skills.problem.is_empty() { prose(mut v, "trouble", m.over.skills.problem, 13.0, p.error) }
     let b = m.browse()
-    let picked = m.picked_skills()
-    if m.config.skills is .Some(all) {
+    let picked = m.over.skills.chosen()
+    if m.over.skills.all is .Some(all) {
         if all.is_empty() { prose(mut v, "none", "No skills found in the programs' skill folders or the checkouts.", 13.0, p.muted) }
         fields(mut v, 340.0) { mut v =>
             v.col("skills", ui.Box { gap: 3.0 }) { mut v =>
@@ -473,18 +473,18 @@ fn import_skills_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
                         folder = one.folder.clone()
                         say(mut v, "folder-$i", one.folder_label, 12.0, p.mono, p.muted)
                     }
-                    let is_taken = b is .Some(at) && m.skill_entry(at, joined(m.config.into, one.name)) is .Some(_)
+                    let is_taken = b is .Some(at) && m.skill_entry(at, joined(m.over.skills.into, one.name)) is .Some(_)
                     v.col_ix(i, ui.Box {}) { mut v =>
                         let key = skill_key(one)
-                        check(mut v, p, "pick", if is_taken { "${one.name} (already here)" } else { one.name.clone() }, m.config.ticked.contains(key), if is_taken { .CloseMenu } else { .Config(.Tick(key.clone())) })
+                        check(mut v, p, "pick", if is_taken { "${one.name} (already here)" } else { one.name.clone() }, m.over.skills.ticked.contains(key), if is_taken { .CloseMenu } else { .Config(.Tick(key.clone())) })
                         let about = if one.problems.is_empty() { one.description.clone() } else { std.text.join(one.problems, "; ") }
                         if !about.is_empty() { clipped(mut v, "about", about, 11.5, ui.FACE_REGULAR, if one.problems.is_empty() { p.muted } else { p.warn }) }
                     }
                 }
             }
         }
-    } else if m.cabinet.work.problem.is_empty() { prose(mut v, "looking", "Looking for skills…", 13.0, p.muted) }
+    } else if m.over.skills.problem.is_empty() { prose(mut v, "looking", "Looking for skills…", 13.0, p.muted) }
     let clash = clash_in(picked)
     if !clash.is_empty() { prose(mut v, "clash", "Two of the skills picked are named “$clash”: pick one.", 13.0, p.error) }
-    actions(m, mut v, p, if picked.len() > 1 { "Import ${picked.len()}" } else { "Import" }, if picked.is_empty() || !clash.is_empty() || m.cabinet.work.is_busy { .Off } else { .Primary }, .Config(.Import))
+    actions(m, mut v, p, if picked.len() > 1 { "Import ${picked.len()}" } else { "Import" }, if picked.is_empty() || !clash.is_empty() || m.over.skills.is_busy { .Off } else { .Primary }, .Config(.Import))
 }

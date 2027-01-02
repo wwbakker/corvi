@@ -1,0 +1,137 @@
+/// The form of a new idea, without its plan, which is a paper. It is there also while another page is open, and is replaced whole when the
+/// idea is made or discarded. It knows no window: what there is to pick from is given to it.
+namespace corvi_desktop
+
+pub struct IdeaForm {
+    /// Which idea it is. An answer about an earlier one leaves this one alone.
+    turn: u64 = 0
+    /// The workspace it is for, by its id. The first counts while there is none, and when this one is gone.
+    workspace: str = ""
+    /// The project it is in, by its id; empty for none. One that is closed meanwhile counts again once it is open.
+    project: str = ""
+    /// It began before the projects of its workspace were read, and gets the one that was used last once they are.
+    awaits_project: bool = false
+    repositories: Vec<corvi_api.CheckoutSpec> = []
+    /// Those that its project gave it.
+    given: FilledIn = FilledIn {}
+    /// What it is about, one of a tracker.
+    issues: Vec<Linked> = []
+    title: str = ""
+    id: str = ""
+    branch: str = ""
+    /// The keys of the profiles; empty for the default.
+    harness: str = ""
+    subagents: str = ""
+    /// The key of the workflow that you chose, empty for none at all. Without a choice it follows the usual one.
+    workflow: Option<str> = Option.None
+    starts_agent: bool = false
+    shows_repositories: bool = false
+    is_making: bool = false
+}
+
+/// What a click or a key changes in it.
+@derive(Eq, Show)
+pub enum IdeaDeed {
+    Title(str)
+    Id(str)
+    Branch(str)
+    /// By its id; empty for none.
+    Project(str)
+    /// Show the tab with the repositories, or the other one.
+    Repositories(bool)
+    StartAgent
+}
+
+fn IdeaForm.does(mut f: IdeaForm, move deed: IdeaDeed) {
+    match move deed {
+        .Title(text) => f.title = move text
+        .Id(text) => f.id = move text
+        .Branch(text) => f.branch = move text
+        .Project(id) => {
+            f.project = move id
+            f.awaits_project = false
+        }
+        .Repositories(on) => f.shows_repositories = on
+        .StartAgent => f.starts_agent = !f.starts_agent
+    }
+}
+
+/// Put it in this workspace. The projects are those of the workspace, so it is in none then.
+fn IdeaForm.move_to(mut f: IdeaForm, workspace: str) {
+    f.workspace = workspace.clone()
+    f.project = ""
+    f.awaits_project = false
+}
+
+/// Whether there is something in it that you wrote or chose.
+fn IdeaForm.is_begun(f: IdeaForm) -> bool {
+    if !"${f.title}${f.id}${f.branch}".trim().is_empty() { return true }
+    !f.issues.is_empty() || !f.given.is_all(f.repositories.view_of())
+}
+
+/// It gets these repositories, unless you chose some.
+fn IdeaForm.give(mut f: IdeaForm, move specs: Vec<corvi_api.CheckoutSpec>) { f.given.give(mut f.repositories, move specs, Stored {}) }
+
+// --- The issue
+
+fn IdeaForm.issue(f: IdeaForm, tracker: str) -> Option<Linked> {
+    for one in f.issues { if one.tracker == tracker { return .Some(one.clone()) } }
+    .None
+}
+
+/// Take this issue of a tracker in place of the one it had, or none.
+fn IdeaForm.take_issue(mut f: IdeaForm, tracker: str, chosen: Option<Linked>) {
+    f.issues.retain({ one => one.tracker != tracker })
+    if chosen is .Some(it) { f.issues.push(it.clone()) }
+}
+
+/// The id and the branch that the issue picked last gives it, for which none was typed.
+fn IdeaForm.issue_names(f: IdeaForm) -> Option<corvi_api.SuggestedNames> {
+    if f.issues.is_empty() { return .None }
+    let it = f.issues[f.issues.len() - 1].clone()
+    let key = if it.key.is_empty() { "issue-${it.number}" } else { it.key.clone() }
+    .Some(corvi_api.SuggestedNames { id: key.clone(), branch: corvi_core.branch_for(key, it.name) })
+}
+
+// --- The workflow and the profiles
+
+/// The place of the workflow a new change follows by itself; the first is none.
+fn usual_workflow(wizard: corvi_api.Wizard) -> u64 {
+    if wizard.default_workflow.is_empty() { return 0 }
+    for i in 0..wizard.workflows.len() { if wizard.workflows[i].id == wizard.default_workflow || wizard.workflows[i].key == wizard.default_workflow { return i + 1 } }
+    0
+}
+
+/// The place of its workflow among those of the wizard; the first is none.
+fn IdeaForm.workflow_at(f: IdeaForm, wizard: corvi_api.Wizard) -> u64 {
+    let Some(key) = f.workflow.clone() else { return usual_workflow(wizard) }
+    for i in 0..wizard.workflows.len() { if wizard.workflows[i].key == key { return i + 1 } }
+    0
+}
+
+/// Choose the workflow at this place. The usual one is no choice: another one takes its place when that becomes the usual one.
+fn IdeaForm.choose_workflow(mut f: IdeaForm, wizard: corvi_api.Wizard, at: u64) {
+    f.workflow = if at == usual_workflow(wizard) { .None } else if at > 0 && at <= wizard.workflows.len() { .Some(wizard.workflows[at - 1].key.clone()) } else { .Some("") }
+}
+
+/// The wizard was read again: what you chose stays while it is there.
+fn IdeaForm.keep_workflow(mut f: IdeaForm, wizard: corvi_api.Wizard) {
+    let Some(key) = f.workflow.clone() else { return }
+    let at = f.workflow_at(wizard)
+    if at == usual_workflow(wizard) || (at == 0 && !key.is_empty()) { f.workflow = .None }
+}
+
+/// The place of the profile with this key; the first is the default.
+fn profile_at(profiles: [corvi_api.Profile], key: str) -> u64 {
+    if !key.is_empty() { for i in 0..profiles.len() { if profiles[i].key == key { return i + 1 } } }
+    0
+}
+
+/// The key of the profile at this place.
+fn profile_key(profiles: [corvi_api.Profile], at: u64) -> str { if at > 0 && at <= profiles.len() { profiles[at - 1].key.clone() } else { "" } }
+
+/// The profiles that can be picked now: what was picked stays when it is still among them.
+fn IdeaForm.keep_profiles(mut f: IdeaForm, profiles: [corvi_api.Profile]) {
+    if profile_at(profiles, f.harness) == 0 { f.harness = "" }
+    if profile_at(profiles, f.subagents) == 0 { f.subagents = "" }
+}

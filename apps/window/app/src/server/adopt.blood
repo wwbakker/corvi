@@ -25,7 +25,7 @@ priv fn Model.serial_of(mut m: Model, window: str) -> u64 {
 }
 
 /// What is on screen, by names that outlast the lists it is in.
-priv struct Held { screen: str, workspace: str, owner: str, past: Vec<str>, future: Vec<str>, front: str, was_active: Vec<str>, project: str, picked: Vec<str> }
+priv struct Held { screen: str, workspace: str, owner: str, past: Vec<str>, future: Vec<str>, front: str, was_active: Vec<str>, picked: Vec<str> }
 
 fn Model.called(m: Model, s: Screen) -> str {
     match s {
@@ -38,7 +38,7 @@ fn Model.called(m: Model, s: Screen) -> str {
 
 /// The menus with the changes or projects of the lists themselves, after a first option that is none of them.
 /// The changes offered for an entry are those of its project, which is picked again first.
-priv const PICKED_BY_NAME: [Choice; 5] = [.EventChange, .EventProject, .ChangeProject, .EntryProject, .EntryChange]
+priv const PICKED_BY_NAME: [Choice; 4] = [.EventChange, .EventProject, .EntryProject, .EntryChange]
 
 priv fn Model.names_in(m: Model, choice: Choice) -> Vec<str> {
     match choice {
@@ -46,7 +46,7 @@ priv fn Model.names_in(m: Model, choice: Choice) -> Vec<str> {
         .EventProject => m.event_projects().map({ at => m.project_key(at) })
         .EntryProject => m.open_projects().map({ at => m.project_key(at) })
         .EntryChange => m.entry_changes().map({ at => m.changes[at].id.clone() })
-        _ => m.movable_to().map({ at => m.project_key(at) })
+        _ => []
     }
 }
 
@@ -68,7 +68,7 @@ fn Model.pick_again(mut m: Model, choice: Choice, name: str) {
 priv fn Model.hold(m: Model) -> Held {
     let held = Held {
         screen: m.called(m.screen), workspace: if m.open_owner() is .Some(_) { m.workspace_here() } else { "" }, owner: if m.open_change() is .Some(at) && m.project_of(at) is .Some(project) { m.project_key(project) } else { "" }, past: [], future: [], front: if m.terminal < m.terminals.len() { m.terminals[m.terminal].window.clone() } else { "" }
-        was_active: [], project: m.idea_project(), picked: []
+        was_active: [], picked: []
     }
     for one in PICKED_BY_NAME { held.picked.push(m.name_picked(one)) }
     for one in m.past { held.past.push(m.called(one)) }
@@ -154,7 +154,7 @@ priv fn Model.resume(mut m: Model, move held: Held) {
         m.screen = m.home()
         m.keep_view()
     }
-    m.keep_idea_project(held.project)
+    m.settle_idea()
     for i in 0..held.picked.len() { m.pick_again(PICKED_BY_NAME[i], held.picked[i]) }
     let own = m.strip()
     // Another window comes to the front when the one that was there has closed.
