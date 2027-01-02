@@ -1,0 +1,77 @@
+/// The dialog that puts a deploy together and starts it. It knows no window.
+namespace corvi_desktop
+
+pub struct DeployForm {
+    service: str = ""
+    /// Taken when the dialog opens: a later read must not move it.
+    target: Option<corvi_api.DeployTarget> = Option.None
+    environments: Vec<str> = []
+    environment: u64 = 0
+    version: str = ""
+    /// What the row offered, and where the row saw it.
+    offered: str = ""
+    offered_on: Vec<str> = []
+    versions: Option<Vec<corvi_api.Buildable>> = Option.None
+    branches: Option<corvi_api.PipelineBranches> = Option.None
+    is_listing: bool = false
+    /// The branch the pipeline itself is read from: the option that was picked, of which the first is the pipeline's own, or what was typed when
+    /// there are none to pick.
+    branch_at: u64 = 0
+    branch: str = ""
+    is_busy: bool = false
+    problem: str = ""
+}
+
+fn DeployForm.has_running(d: DeployForm) -> bool {
+    if d.versions is .Some(all) { for one in all { if one.running ?? false { return true } } }
+    false
+}
+
+/// What can be picked: the builds, and what the row offered when it is not one of them.
+fn DeployForm.to_pick(d: DeployForm) -> Vec<corvi_api.Buildable> {
+    let .Some(all) = d.versions else { return [] }
+    let out: Vec<corvi_api.Buildable> = []
+    let is_listed = d.offered.is_empty()
+    for one in all { if one.version == d.offered { is_listed = true } }
+    if !is_listed { out.push(corvi_api.Buildable { run: 0, number: "", version: d.offered.clone(), branch: "", finished_at: "", deployed_to: d.offered_on.clone(), running: .None, started_at: "", expected_ms: .None }) }
+    for one in all { out.push(one.clone()) }
+    out
+}
+
+/// Why it cannot go there: an environment gets what the one before it has proved.
+fn DeployForm.hurdle(d: DeployForm) -> str {
+    if d.environment == 0 || d.environment >= d.environments.len() || d.version.is_empty() { return "" }
+    let before = d.environments[d.environment - 1].clone()
+    for one in d.to_pick() {
+        if one.version != d.version { continue }
+        for on in one.deployed_to { if on == before { return "" } }
+        return "${d.version} is not on $before yet: deploy it there first."
+    }
+    ""
+}
+
+/// The branch the pipeline itself is read from; empty for its own.
+fn DeployForm.reads_from(d: DeployForm) -> str {
+    let .Some(all) = d.branches else { return "" }
+    if all.branches.is_empty() { return d.branch.trim() }
+    if d.branch_at > 0 && d.branch_at <= all.branches.len() { all.branches[d.branch_at - 1].clone() } else { "" }
+}
+
+/// The builds of its service were read.
+fn DeployForm.take_versions(mut d: DeployForm, status: u64, body: str) {
+    if d.is_busy { return }
+    let is_good = status >= 200 && status < 300
+    d.problem = if is_good { "" } else { corvi_core.refusal_of(status, body) }
+    if is_good && (try std.json.decode<Vec<corvi_api.Buildable>>(body)) is .Ok(it) {
+        for one in it { if d.version.is_empty() { d.version = one.version.clone() } }
+        d.versions = .Some(move it)
+    }
+}
+
+fn DeployForm.take_branches(mut d: DeployForm, status: u64, body: str) {
+    let is_good = status >= 200 && status < 300
+    d.is_listing = false
+    if is_good && (try std.json.decode<corvi_api.PipelineBranches>(body)) is .Ok(it) { d.branches = .Some(move it) }
+    // The field can still be typed in.
+    else { d.branches = .Some(corvi_api.PipelineBranches { default: "", branches: [], error: if is_good { "" } else { corvi_core.refusal_of(status, body) } }) }
+}

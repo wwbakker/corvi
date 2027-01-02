@@ -455,15 +455,15 @@ test "every dialog has its title and its buttons in a low window too, also with 
     let skills = Desk.opened([])
     let all: Vec<corvi_api.ImportableSkill> = []
     for i in 0..40u64 { all.push(corvi_api.ImportableSkill { name: "skill-$i", folder: "/skills", folder_label: "/skills" }) }
-    skills.m.config.skills = .Some(all)
+    skills.m.over.skills.all = .Some(all)
     skills.m.open_dialog(.ImportSkills)
     std.test.assert_eq("skills", skills.cut_off(500.0), "")
     let sessions = Desk.opened([.Go(.Project { at: 1, view: .Overview }), .Show(.NewTerminal)])
     for i in 0..10u64 { sessions.m.over.terminal.sessions.push(corvi_api.HarnessSession { harness: "claude", id: "s$i", cwd: "", where_: "", updated_at: "" }) }
     std.test.assert_eq("sessions", sessions.cut_off(500.0), "")
     let commit = Desk.opened([.Go(.Change { at: 2, view: .Files }), .Files(.AskCommit)])
-    commit.m.cabinet.git.problem = "Not all of it could be committed."
-    for i in 0..3u64 { commit.m.cabinet.git.results.push(corvi_api.CommitResult { repo: "/r$i", name: "r$i", ok: false, error: "A hook refused it." }) }
+    commit.m.over.commit.problem = "Not all of it could be committed."
+    for i in 0..3u64 { commit.m.over.commit.results.push(corvi_api.CommitResult { repo: "/r$i", name: "r$i", ok: false, error: "A hook refused it." }) }
     assert commit.m.dialog() == .Some(.Commit)
     std.test.assert_eq("commit", commit.cut_off(500.0), "")
     let picture = Desk.opened([.Go(.Feedback)])

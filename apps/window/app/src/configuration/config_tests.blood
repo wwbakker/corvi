@@ -337,3 +337,29 @@ test "a new name that is looked up first is refused in its own dialog, and in a 
         std.test.assert_eq("in a notice", m.notice, if is_closed { "There is one." } else { "" })
     }
 }
+
+test "skills are imported from their dialog, and when that was closed it is told and nothing else moves" {
+    let m = on_config()
+    let there = "{\"skills\":[{\"name\":\"tidy\",\"folder\":\"/s\",\"folderLabel\":\"/s\",\"description\":\"\",\"problems\":[]}]}"
+    m.update(.Config(.AskImport("Work-own/skills")))
+    let first = m.over.turn
+    m.config_heard(.Importable { turn: first }, 200, there)
+    m.update(.Config(.Tick("/s\ntidy")))
+    let _ = m.sent()
+    m.update(.Config(.Import))
+    assert m.sent().starts_with("POST /config/skills/import?workspace=w ") && m.over.skills.is_busy
+    m.config_heard(.Imported { mount: 0, turn: first }, 409, "{\"error\":\"It is there.\"}")
+    assert m.dialog() == .Some(.ImportSkills) && m.over.skills.problem == "It is there." && !m.over.skills.is_busy
+    m.update(.Config(.Import))
+    m.update(.CloseDialog)
+    m.update(.Config(.AskImport("Work-own/skills")))
+    let focus = m.cabinet.browses[0].focus.clone()
+    m.config_heard(.Importable { turn: first }, 200, there)
+    assert m.over.skills.all is .None
+    m.config_heard(.Imported { mount: 0, turn: first }, 409, "{\"error\":\"It is there.\"}")
+    assert m.notice == "No skill was imported: It is there." && m.over.skills.problem.is_empty()
+    m.config_heard(.Imported { mount: 0, turn: first }, 200, "{\"paths\":[\"skills/tidy\"]}")
+    assert m.notice == "Imported skills/tidy." && m.dialog() == .Some(.ImportSkills) && m.cabinet.browses[0].focus == focus
+    m.config_heard(.Imported { mount: 0, turn: m.over.turn }, 200, "{\"paths\":[\"skills/tidy\"]}")
+    assert m.dialog() is .None && m.cabinet.browses[0].focus != focus
+}

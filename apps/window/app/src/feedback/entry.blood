@@ -299,19 +299,18 @@ fn Model.triage_deed(mut m: Model, move deed: TriageDeed) {
         .Wait(id) => m.triage.toggle_wait(id)
         .AskMerge => {
             m.settle()
-            m.triage.merging = []
             m.triage.problem = ""
             m.open_dialog(.MergeEntries)
         }
         .SearchOthers(text) => m.over.other_search = move text
-        .PickMerge(id) => m.triage.pick_merge(id)
-        .Merge => if !m.triage.merging.is_empty() && !m.triage.is_busy { m.ask_of_entry("POST", "/merge", std.json.encode(corvi_api.FeedbackMerge { sources: m.triage.merging.clone() }), .EntryMerged) }
+        .PickMerge(id) => if m.over.merging.contains(id) { m.over.merging.retain({ one => one != id }) } else { m.over.merging.push(move id) }
+        .Merge => if !m.over.merging.is_empty() && !m.triage.is_busy { m.ask_of_entry("POST", "/merge", std.json.encode(corvi_api.FeedbackMerge { sources: m.over.merging.clone() }), .EntryMerged { turn: m.over.turn }) }
         .DropComment(id) => m.ask_of_entry("DELETE", "/comments/${corvi_core.escaped(id)}", "", .Entry)
         .PastePicture => m.triage.wants_picture = true
         .DropPicture(name) => if m.dialog() == .Some(.NewFeedback) { m.triage.enclosed.retain({ one => one.name != name }) } else { m.ask_of_entry("DELETE", "/images/${corvi_core.escaped(name)}", "", .Entry) }
         .ShowPicture(path) => {
-            m.triage.shown = move path
             m.open_dialog(.EntryPicture)
+            m.over.picture = move path
         }
         .TakeUp(on) => {
             m.triage.takes_up = on
@@ -611,7 +610,7 @@ fn Model.entry_heard(mut m: Model, then: Then, status: u64, body: str) {
     match then {
         .EntrySaved => if saved is .Some(one) { m.entry_saved(one) }
         .Commented => if m.paper(ENTRY_COMMENT) is .Some(at) { m.papers[at].pad.put("") }
-        .EntryMerged => if m.dialog() == .Some(.MergeEntries) { m.settle() }
+        .EntryMerged { turn } => if turn == m.over.turn { m.settle() }
         .EntryMade { is_picture } => {
             if is_picture { if !m.triage.enclosed.is_empty() { let _ = m.triage.enclosed.remove(0) ?? return } }
             else if saved is .Some(one) {

@@ -476,11 +476,11 @@ fn merge_entries(m: Model, p: Palette, mut v: ui.View<Msg>) {
             for i in found {
                 let one = m.shelf.entries[i].clone()
                 let state = if one.status == "open" { "" } else { " · ${one.status}" }
-                check(mut v, p, "entry-$i", "${one.description}  ·  ${one.kind}$state", m.triage.merging.contains(one.id), .Triage(.PickMerge(one.id.clone())))
+                check(mut v, p, "entry-$i", "${one.description}  ·  ${one.kind}$state", m.over.merging.contains(one.id), .Triage(.PickMerge(one.id.clone())))
             }
         }
     }
-    let count = m.triage.merging.len()
+    let count = m.over.merging.len()
     actions(m, mut v, p, if m.triage.is_busy { "Merging…" } else if count == 0 { "Merge" } else { "Merge $count" }, if count == 0 || m.triage.is_busy { .Off } else { .Primary }, .Triage(.Merge))
 }
 
@@ -512,7 +512,7 @@ fn entry_picture(m: Model, p: Palette, mut v: ui.View<Msg>) {
     let st = v.style(well_style(p))
     // A picture is drawn at a size and does not get lower by itself: 88 is the edge of the dialog and its button.
     let high = std.f32.min(540.0, std.f32.max(m.window_height() - BESIDE_DIALOG - 88.0, 100.0))
-    v.col("frame", ui.Box { h: .Fixed(high), align: .Center, justify: .Center, style: st }) { mut v => fitted_picture(m, p, m.triage.shown, 736.0, high - 4.0, mut v) }
+    v.col("frame", ui.Box { h: .Fixed(high), align: .Center, justify: .Center, style: st }) { mut v => fitted_picture(m, p, m.over.picture, 736.0, high - 4.0, mut v) }
     v.row("actions", ui.Box {}) { mut v =>
         push(mut v)
         button(mut v, p, "do", "Close", .Primary, .CloseDialog)

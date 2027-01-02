@@ -1,0 +1,46 @@
+/// The dialog that shelves the uncommitted work of a repository. It knows no window.
+namespace corvi_desktop
+
+pub struct ShelveForm {
+    repository: str = ""
+    /// The name that is typed; the server makes one of none.
+    name: str = ""
+    /// What the shelf would take that is large, when that was refused.
+    large: Option<corvi_api.ShelveResult> = Option.None
+    is_busy: bool = false
+    problem: str = ""
+}
+
+fn ShelveForm.shelve(mut f: ShelveForm, mut g: Git, b: Browse, turn: u64, mut out: Vec<WindowAsk>) {
+    if f.is_busy { return }
+    f.problem = ""
+    f.is_busy = true
+    let request = corvi_api.ShelveRequest { repository: f.repository.clone(), name: f.name.trim(), allow_large: if f.large is .Some(_) { .Some(true) } else { .None } }
+    g.ask(b, "POST", "/shelves", std.json.encode(request), .ShelvedAway { turn }, mut out)
+}
+
+/// The answer. When the dialog that asked is gone, it is told in a notice, and this one stays as it is.
+fn ShelveForm.heard(mut f: ShelveForm, is_awaited: bool, status: u64, body: str, mut out: Vec<WindowAsk>) -> Option<Gone> {
+    if is_awaited { f.is_busy = false }
+    let why = corvi_core.refusal_of(status, body)
+    if (try std.json.decode<corvi_api.ShelveResult>(body)) is .Ok(it) {
+        match it.tag {
+            "TooLarge" => {
+                if is_awaited {
+                    f.large = .Some(move it)
+                    return .None
+                }
+                why = "That is ${corvi_core.size_of(it.patch_bytes ?? 0)} of changes. Shelve it again to go on with that."
+            }
+            "Conflicted" => why = "Resolve the conflicts first: ${std.text.join(it.files, ", ")}"
+            "Changed" => why = "${it.reason} Nothing was shelved; try again."
+            _ => {
+                if is_awaited { out.push(.CloseDialog) }
+                out.push(.Say(if it.shelf is .Some(shelf) { "${shelf.repository}: ${count_of(shelf.files.len(), "file")} shelved as “${shelf.name}”." } else { "Nothing uncommitted to shelve." }))
+                return .Some(.Patch)
+            }
+        }
+    }
+    if is_awaited { f.problem = why } else { out.push(.Say("Not shelved: $why")) }
+    .None
+}

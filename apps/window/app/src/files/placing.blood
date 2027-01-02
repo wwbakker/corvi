@@ -9,6 +9,10 @@ pub enum Placing { Made { mount: u64, is_folder: bool }, Moved { mount: u64 }, C
 /// What still goes to a folder. It stops at the first that fails; what was done stays done.
 struct Queue { paths: Vec<str>, into: str, of: str, is_cut: bool, done: u64 = 0, total: u64, last: str = "" }
 
+/// Files that you said may be deleted, each as it was then, and how many of them are gone. They go one after the other, also when the dialog of
+/// this turn was closed since. What another dialog asks about is never added to it.
+pub struct Removal { files: Vec<(str, str)>, gone: u64 = 0, of: str, turn: u64 }
+
 /// A move or a copy that takes more than one request: others name the file, or its place is another one.
 @derive(Eq, Show)
 pub enum Detour { Named { mount: u64, to: str }, Carried { mount: u64, file: str, to_mount: u64, to: str } }
@@ -20,27 +24,17 @@ pub struct FileWork {
     clip_of: str = ""
     is_cut: bool = false
     queue: Option<Queue> = Option.None
-    /// What is asked to be deleted, what each would lose, and how many are gone.
-    deleting: Vec<str> = []
-    assessed: Vec<corvi_api.Deletion> = []
-    deleted: u64 = 0
+    /// What is being deleted.
+    removal: Option<Removal> = Option.None
     is_busy: bool = false
     /// The tree that what was asked last is about, by its key. Another one may be on screen when the answer comes.
     at: str = ""
-    /// Why the last try of a dialog failed.
-    problem: str = ""
 }
 
 /// Something is asked about this tree.
 fn FileWork.start(mut w: FileWork, b: Browse) {
     w.is_busy = true
     w.at = b.key.clone()
-}
-
-/// A dialog about it opens: nothing is known to be wrong yet.
-fn FileWork.begin(mut w: FileWork) {
-    w.problem = ""
-    w.is_busy = false
 }
 
 // --- Names
@@ -136,48 +130,17 @@ fn FileWork.bring_failed(mut w: FileWork, why: str) -> str {
 
 // --- Deleting
 
-fn FileWork.begin_delete(mut w: FileWork, b: Browse, move paths: Vec<str>, mut out: Vec<WindowAsk>) {
-    w.deleting = move paths
-    w.assessed = []
-    w.deleted = 0
-    w.assess_next(b, mut out)
-}
-
-/// Ask what the next of them would lose.
-priv fn FileWork.assess_next(w: FileWork, b: Browse, mut out: Vec<WindowAsk>) {
-    let at = w.assessed.len()
-    if at >= w.deleting.len() { return }
-    let Some((mount, file)) = b.spot(w.deleting[at]) else { return }
-    out.push(sent("GET", "/files/deletion?${corvi_core.root_query(b.mounts[mount].root)}&file=${corvi_core.escaped(file)}", "", .Assessed { path: w.deleting[at].clone() }))
-}
-
-fn FileWork.assess(mut w: FileWork, b: Browse, path: str, it: corvi_api.Deletion, mut out: Vec<WindowAsk>) {
-    // It can be of something that was asked about before.
-    let at = w.assessed.len()
-    if at >= w.deleting.len() || w.deleting[at] != path { return }
-    w.assessed.push(it.clone())
-    w.assess_next(b, mut out)
-}
-
-/// What deleting all of them loses together; none until all were looked at.
-fn FileWork.deletion(w: FileWork) -> Option<corvi_api.Deletion> {
-    if w.deleting.is_empty() || w.assessed.len() < w.deleting.len() { return .None }
-    let all = w.assessed[0].clone()
-    for i in 1..w.assessed.len() {
-        all.files += w.assessed[i].files
-        all.lost_count += w.assessed[i].lost_count
-        for one in w.assessed[i].lost { all.lost.push(one.clone()) }
-        if all.problem.is_empty() { all.problem = w.assessed[i].problem.clone() }
+/// Delete the next of them, in the tree they are of.
+fn FileWork.remove_next(mut w: FileWork, b: Browse, mut out: Vec<WindowAsk>) {
+    let Some(it) = w.removal.clone() else { return }
+    if it.gone >= it.files.len() { return }
+    let (path, revision) = it.files[it.gone].clone()
+    let Some((mount, file)) = b.spot(path) else {
+        // Its place left the tree meanwhile.
+        w.removal = .None
+        out.push(.Say("$path is not here any more, and was not deleted."))
+        return
     }
-    .Some(move all)
-}
-
-/// Delete the next of them.
-fn FileWork.delete_next(mut w: FileWork, b: Browse, mut out: Vec<WindowAsk>) {
-    let at = w.deleted
-    if w.deletion() is .None || w.is_busy || at >= w.deleting.len() { return }
-    let path = w.deleting[at].clone()
-    let Some((mount, file)) = b.spot(path) else { return }
     w.is_busy = true
-    out.push(sent("DELETE", "/files?${corvi_core.root_query(b.mounts[mount].root)}&file=${corvi_core.escaped(file)}&revision=${corvi_core.escaped(w.assessed[at].revision)}", "", .Removed { path }))
+    out.push(sent("DELETE", "/files?${corvi_core.root_query(b.mounts[mount].root)}&file=${corvi_core.escaped(file)}&revision=${corvi_core.escaped(revision)}", "", .Removed { path }))
 }

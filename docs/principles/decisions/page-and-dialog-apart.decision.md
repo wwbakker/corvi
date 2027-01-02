@@ -24,6 +24,12 @@ in `Triage`, and the title of a new project, which is `Field.ProjectTitle`.
 Give a new dialog its state in `OpenDialog`, as a structure that does not know `Model`, like `ScheduleForm` or `ProjectForm`. What is
 only one text is a field of `OpenDialog` itself.
 
+What goes on after its dialog is not the dialog's: files that are being deleted are a `Removal` of their own, made when you say yes. They were one
+list with what the dialog asked about, so a second question while the first were still going had a file deleted that nobody said yes to.
+
+Two dialogs keep their state elsewhere. That of the workflow editor is in `Bench`, a package of its own, which takes an answer only for what it
+draws. That of a file which others name is `Moving`, which goes on once you have answered, and whose dialog opens by itself halfway.
+
 The form of a new idea is a page, which you can leave and come back to, so its `IdeaForm` is in `Model`. It goes the same way: an idea that is
 made or discarded gets a whole new one in its place, with a `turn` of its own.
 

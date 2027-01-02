@@ -82,7 +82,7 @@ test "a file is made, renamed with what is open, copied into a checkout, and del
     m.update(.Files(.AskDelete("web/a.ts")))
     m.update(.Files(.Delete))
     assert m.sent() == "GET /files/deletion?root=checkout&change=a&repo=%2Fr%2Fweb&file=a.ts \n"
-    m.granted(.Assessed { path: "web/a.ts" }, 200, "{\"file\":\"a.ts\",\"kind\":\"file\",\"files\":1,\"lost\":[],\"lostCount\":0,\"revision\":\"d1\"}")
+    m.granted(.Assessed { turn: m.over.turn }, 200, "{\"file\":\"a.ts\",\"kind\":\"file\",\"files\":1,\"lost\":[],\"lostCount\":0,\"revision\":\"d1\"}")
     m.update(.Files(.Delete))
     assert m.sent() == "DELETE /files?root=checkout&change=a&repo=%2Fr%2Fweb&file=a.ts&revision=d1 \n"
 }
@@ -123,7 +123,7 @@ test "what git did not say of a deletion is a warning, and it can go on" {
     d.m.update(.Files(.AskDelete("web/a.ts")))
     let _ = d.m.sent()
     let said = "Git did not say what it can bring back, so all of this may be lost: git was killed"
-    d.m.granted(.Assessed { path: "web/a.ts" }, 200, "{\"file\":\"a.ts\",\"kind\":\"file\",\"files\":1,\"lost\":[{\"path\":\"a.ts\",\"reason\":\"unknown\"}],\"lostCount\":1,\"revision\":\"d1\",\"problem\":\"git was killed\"}")
+    d.m.granted(.Assessed { turn: d.m.over.turn }, 200, "{\"file\":\"a.ts\",\"kind\":\"file\",\"files\":1,\"lost\":[{\"path\":\"a.ts\",\"reason\":\"unknown\"}],\"lostCount\":1,\"revision\":\"d1\",\"problem\":\"git was killed\"}")
     d.show()
     assert d.texts().contains(said) && d.texts().contains("may be lost")
     d.m.update(.Files(.Delete))
@@ -131,7 +131,7 @@ test "what git did not say of a deletion is a warning, and it can go on" {
     // Of an empty folder there is nothing to name, and git still did not say that it can bring it back.
     d.m = on_files()
     d.m.update(.Files(.AskDelete("web/src")))
-    d.m.granted(.Assessed { path: "web/src" }, 200, "{\"file\":\"src\",\"kind\":\"folder\",\"files\":0,\"lost\":[],\"lostCount\":0,\"revision\":\"d2\",\"problem\":\"git was killed\"}")
+    d.m.granted(.Assessed { turn: d.m.over.turn }, 200, "{\"file\":\"src\",\"kind\":\"folder\",\"files\":0,\"lost\":[],\"lostCount\":0,\"revision\":\"d2\",\"problem\":\"git was killed\"}")
     d.show()
     assert d.texts().contains(said) && !d.texts().any({ it => it.contains("Git can bring it back") })
 }
@@ -232,16 +232,55 @@ test "a commit takes what is staged, and each repository is told of by itself" {
     m.granted(.Local { change: "a", repo: "/r/web" }, 200, STATUS)
     let _ = m.sent()
     m.update(.Files(.AskCommit))
-    assert m.cabinet.git.ticked == [tick_key("/r/web", "a.ts")] && m.words("commit") == "a A"
+    assert m.over.commit.ticked == [tick_key("/r/web", "a.ts")] && m.words("commit") == "a A"
     m.update(.Files(.Tick(tick_key("/r/web", "b.ts"))))
     m.update(.Files(.Commit))
     assert m.sent() == "POST /ext/review/changes/a/commit {\"message\":\"a A\",\"files\":{\"/r/web\":[\"a.ts\",\"b.ts\"]}}\n"
-    m.granted(.Committed, 200, "[{\"repo\":\"/r/web\",\"name\":\"web\",\"ok\":false,\"error\":\"no name\"}]")
-    assert m.dialog() == .Some(.Commit) && m.cabinet.git.results[0].error == "no name"
-    m.granted(.Committed, 200, "[{\"repo\":\"/r/web\",\"name\":\"web\",\"ok\":true,\"hash\":\"abc\"}]")
+    m.granted(.Committed { turn: m.over.turn }, 200, "[{\"repo\":\"/r/web\",\"name\":\"web\",\"ok\":false,\"error\":\"no name\"}]")
+    assert m.dialog() == .Some(.Commit) && m.over.commit.results[0].error == "no name"
+    m.granted(.Committed { turn: m.over.turn }, 200, "[{\"repo\":\"/r/web\",\"name\":\"web\",\"ok\":true,\"hash\":\"abc\"}]")
     assert m.dialog() is .None && m.notice == "Committed web: abc."
     m.update(.Files(.Push))
     assert m.sent() == "POST /ext/review/changes/a/push {\"repos\":[\"/r/web\"]}\n"
+}
+
+test "a commit that ends after its dialog was closed is told, and leaves the dialog that is open now" {
+    let good = "{\"repo\":\"/r/web\",\"name\":\"web\",\"ok\":true,\"hash\":\"abc\"}"
+    let bad = "{\"repo\":\"/r/api\",\"name\":\"api\",\"ok\":false,\"error\":\"no name\"}"
+    let answers: Vec<(u64, str, str)> = [(200, "[$good]", "Committed web: abc."), (200, "[$good,$bad]", "Committed web: abc. Not committed: api: no name"), (409, "{\"error\":\"A rebase is going on.\"}", "Nothing was committed: A rebase is going on.")]
+    for (status, body, said) in answers {
+        let m = on_files()
+        m.granted(.Local { change: "a", repo: "/r/web" }, 200, STATUS)
+        m.update(.Files(.AskCommit))
+        m.update(.Files(.Commit))
+        let turn = m.over.turn
+        m.update(.CloseDialog)
+        m.update(.Files(.AskCommit))
+        m.granted(.Committed { turn }, status, body)
+        std.test.assert_eq("notice", m.notice, said)
+        assert m.dialog() == .Some(.Commit) && m.over.commit.problem.is_empty() && m.over.commit.results.is_empty() && !m.cabinet.git.is_busy
+    }
+}
+
+test "a shelf that ends after its dialog was closed is told, and leaves the dialog that is open now" {
+    let shelf = "{\"id\":\"web/1\",\"repository\":\"web\",\"name\":\"later\",\"reason\":\"manual\",\"createdAt\":\"x\",\"base\":\"b\",\"files\":[],\"patchBytes\":5}"
+    let answers: Vec<(u64, str, str)> = [
+        (200, "{\"_tag\":\"Shelved\",\"shelf\":$shelf}", "web: 0 files shelved as “later”.")
+        (200, "{\"_tag\":\"Conflicted\",\"files\":[\"a.ts\"]}", "Not shelved: Resolve the conflicts first: a.ts")
+        (200, "{\"_tag\":\"TooLarge\",\"patchBytes\":60000000,\"limitBytes\":52428800,\"largest\":[]}", "Not shelved: That is ${corvi_core.size_of(60000000)} of changes. Shelve it again to go on with that.")
+        (409, "{\"error\":\"No worktree.\"}", "Not shelved: No worktree.")
+    ]
+    for (status, body, said) in answers {
+        let m = on_files()
+        m.update(.Files(.AskShelve("web")))
+        m.update(.Files(.ShelveAway))
+        let turn = m.over.turn
+        m.update(.CloseDialog)
+        m.update(.Files(.AskShelve("api")))
+        m.granted(.ShelvedAway { turn }, status, body)
+        std.test.assert_eq("notice", m.notice, said)
+        assert m.dialog() == .Some(.Shelve) && m.over.shelve.repository == "api" && m.over.shelve.problem.is_empty() && m.over.shelve.large is .None
+    }
 }
 
 test "the patches of a whole repository are one text, staged first" {
@@ -265,7 +304,7 @@ test "a shelf gets the name that is typed, and the next one begins without it" {
     std.test.assert_eq("what is sent", m.sent(), "POST /ext/review/changes/a/shelves {\"repository\":\"web\",\"name\":\"later\"}\n")
     m.update(.CloseDialog)
     m.update(.Files(.AskShelve("web")))
-    assert m.over.shelf_name.is_empty()
+    assert m.over.shelve.name.is_empty()
 }
 
 test "a shelf that is too large is asked about once more, and one is applied" {
@@ -274,11 +313,11 @@ test "a shelf that is too large is asked about once more, and one is applied" {
     m.update(.Files(.AskShelve("web")))
     m.update(.Files(.ShelveAway))
     assert m.sent() == "POST /ext/review/changes/a/shelves {\"repository\":\"web\"}\n"
-    m.granted(.ShelvedAway, 200, "{\"_tag\":\"TooLarge\",\"patchBytes\":60000000,\"limitBytes\":52428800,\"largest\":[{\"path\":\"dist\",\"change\":\"untracked\",\"bytes\":5}]}")
+    m.granted(.ShelvedAway { turn: m.over.turn }, 200, "{\"_tag\":\"TooLarge\",\"patchBytes\":60000000,\"limitBytes\":52428800,\"largest\":[{\"path\":\"dist\",\"change\":\"untracked\",\"bytes\":5}]}")
     m.update(.Files(.ShelveAway))
     assert m.sent() == "POST /ext/review/changes/a/shelves {\"repository\":\"web\",\"allowLarge\":true}\n"
     let shelf = "{\"id\":\"web/1\",\"repository\":\"web\",\"name\":\"later\",\"reason\":\"manual\",\"createdAt\":\"x\",\"base\":\"b\",\"files\":[],\"patchBytes\":5}"
-    m.granted(.ShelvedAway, 200, "{\"_tag\":\"Shelved\",\"shelf\":$shelf}")
+    m.granted(.ShelvedAway { turn: m.over.turn }, 200, "{\"_tag\":\"Shelved\",\"shelf\":$shelf}")
     assert m.dialog() is .None && m.notice == "web: 0 files shelved as “later”."
     m.granted(.Shelves { change: "a" }, 200, "[$shelf]")
     m.update(.Files(.Unshelve("web/1")))
@@ -394,7 +433,7 @@ test "what was typed goes along with a file that moves, and is kept there" {
 
 test "a file that is deleted takes its text along, and one that is gone is not saved again and again" {
     let (m, name) = with_typing("web/a.ts", "old")
-    m.cabinet.work.deleting = ["web/a.ts"]
+    m.cabinet.work.removal = .Some(Removal { files: [("web/a.ts", "r1")], of: m.cabinet.browses[0].key.clone(), turn: m.over.turn })
     m.granted(.Removed { path: "web/a.ts" }, 200, "{}")
     assert m.paper(name) is .None && !m.is_keeping()
     let (gone, other) = with_typing("web/a.ts", "old")

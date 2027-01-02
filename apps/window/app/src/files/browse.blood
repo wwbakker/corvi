@@ -176,7 +176,6 @@ priv fn read_path(root: corvi_api.FileRoot, file: str) -> str { "/files/read?${c
 
 /// What the server said about files.
 fn Model.filed(mut m: Model, then: Then, status: u64, body: str) {
-    let is_good = status >= 200 && status < 300
     match then {
         .Listing { tree, dir } => {
             for i in 0..m.cabinet.browses.len() {
@@ -222,14 +221,25 @@ fn Model.filed(mut m: Model, then: Then, status: u64, body: str) {
         }
         .AllFiles { of, turn } => if status != 0 && turn == m.over.turn { m.over.search.take(of, status, body) }
         .Placed { from, kind, turn } => m.placed(from, kind, turn, status, body)
-        .Assessed { path } => {
+        .Assessed { turn } => {
             let Some(b) = m.browse() else { return }
+            if turn != m.over.turn { return }
             let asks: Vec<WindowAsk> = []
-            if is_good && (try std.json.decode<corvi_api.Deletion>(body)) is .Ok(it) { m.cabinet.work.assess(m.cabinet.browses[b], path, it, mut asks) }
-            else { m.cabinet.work.problem = corvi_core.refusal_of(status, body) }
+            m.over.deleting.assess(m.cabinet.browses[b], status, body, turn, mut asks)
             m.do_asked(move asks)
         }
         .Removed { path } => m.removed(path, status, body)
+        .Committed { turn } | .ShelvedAway { turn } => {
+            m.cabinet.git.is_busy = false
+            m.outdate(.Local)
+            m.outdate(.Files)
+            let is_awaited = turn == m.over.turn
+            let asks: Vec<WindowAsk> = []
+            let gone = if then is .Committed { .. } { m.over.commit.heard(is_awaited, status, body, mut asks) } else { m.over.shelve.heard(is_awaited, status, body, mut asks) }
+            m.do_asked(move asks)
+            m.take_away(gone)
+            m.lay_patch()
+        }
         _ => {
             let asks: Vec<WindowAsk> = []
             let gone = m.cabinet.git.heard(then, status, body, mut asks)
@@ -320,7 +330,7 @@ fn Model.file_deed(mut m: Model, move deed: FileDeed) {
         .AskDelete(path) => {
             m.ask_delete(b, path)
         }
-        .Delete => m.delete_next(b)
+        .Delete => m.delete_asked(b)
         .GoTo => {
             m.ask_about_files(.GoToFile)
             for i in 0..m.cabinet.browses[b].mounts.len() {
@@ -342,15 +352,15 @@ fn Model.file_deed(mut m: Model, move deed: FileDeed) {
         }
         .AskCommit => {
             m.ask_about_files(.Commit)
-            m.cabinet.git.begin_commit(m.cabinet.browses[b])
+            m.over.commit = CommitForm.of(m.cabinet.git.locals_in(m.cabinet.browses[b]))
             m.lay_message()
         }
         .AskShelve(name) => {
-            m.cabinet.git.begin_shelf(name)
             m.ask_about_files(.Shelve)
+            m.over.shelve.repository = move name
         }
-        .ShelfTyped(text) => m.over.shelf_name = move text
-        .Tick(key) => m.cabinet.git.tick(key)
+        .ShelfTyped(text) => m.over.shelve.name = move text
+        .Tick(key) => m.over.commit.tick(key)
         .ArmShelf(id) => m.cabinet.git.armed = move id
         it => m.git_deed(b, it)
     }
@@ -359,10 +369,11 @@ fn Model.file_deed(mut m: Model, move deed: FileDeed) {
 /// What asks the server to do something with git.
 priv fn Model.git_deed(mut m: Model, b: u64, deed: FileDeed) {
     let asks: Vec<WindowAsk> = []
+    let message = m.words("commit").trim()
     match deed {
-        .Commit => m.cabinet.git.commit(m.cabinet.browses[b], m.words("commit").trim(), mut asks)
+        .Commit => m.over.commit.commit(mut m.cabinet.git, m.cabinet.browses[b], message, m.over.turn, mut asks)
         .Push => m.cabinet.git.push_commits(m.cabinet.browses[b], mut asks)
-        .ShelveAway => m.cabinet.git.shelve_away(m.cabinet.browses[b], m.over.shelf_name.trim(), mut asks)
+        .ShelveAway => m.over.shelve.shelve(mut m.cabinet.git, m.cabinet.browses[b], m.over.turn, mut asks)
         .Unshelve(id) => m.cabinet.git.unshelve(m.cabinet.browses[b], id, mut asks)
         .DropShelf(id) => m.cabinet.git.drop_shelf(m.cabinet.browses[b], id, mut asks)
         _ => {}
@@ -405,8 +416,7 @@ fn Model.lay_patch(mut m: Model) {
 
 fn Model.ask_about_files(mut m: Model, dialog: Dialog) {
     m.settle()
-    m.cabinet.git.begin()
-    m.cabinet.work.begin()
+    m.cabinet.work.is_busy = false
     m.open_dialog(dialog)
 }
 

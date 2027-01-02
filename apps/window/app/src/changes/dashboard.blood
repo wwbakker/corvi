@@ -48,7 +48,7 @@ priv fn Model.rhythms(m: Model) -> Vec<(corvi_core.Topic, u64)> {
 
 fn Model.page_rhythms(m: Model) -> Vec<(corvi_core.Topic, u64)> {
     let second: u64 = 1_000_000_000
-    if m.dialog() == .Some(.Deploy) { return if m.azure.deploying.has_running() { [(.AzureBuilds, 10 * second)] } else { [] } }
+    if m.dialog() == .Some(.Deploy) { return if m.over.deploy.has_running() { [(.AzureBuilds, 10 * second)] } else { [] } }
     // A countdown and an update are looked at while they go.
     if m.dialog() == .Some(.Power) { return [(.Power, if m.machine.power is .Some(it) && it.phase == "counting-down" { second } else { 5 * second })] }
     if m.machine.update is .Some(it) && (corvi_core.is_update_running(it) || corvi_core.is_update_trying(it)) { return [(.Update, second)] }

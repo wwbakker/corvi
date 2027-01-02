@@ -20,7 +20,19 @@ pub struct OpenDialog {
     name: NameForm = NameForm {}
     file: FileForm = FileForm {}
     search: FileSearch = FileSearch {}
-    shelf_name: str = ""
+    deleting: DeleteForm = DeleteForm {}
+    commit: CommitForm = CommitForm {}
+    shelve: ShelveForm = ShelveForm {}
+    skills: SkillsForm = SkillsForm {}
+    deploy: DeployForm = DeployForm {}
+    /// The entries of feedback that are picked to merge.
+    merging: Vec<str> = []
+    /// The picture of an entry that is shown large, by the path it is at.
+    picture: str = ""
+    /// What a change left behind, and is deleted when you say so.
+    leftover: str = ""
+    /// The folder of Corvi that the app is installed from, by its path.
+    worktree: str = ""
     /// What is looked for among the entries to merge, or among what an entry can wait for.
     other_search: str = ""
     /// What a workflow or a step of it is saved as.

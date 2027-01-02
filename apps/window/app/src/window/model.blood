@@ -52,9 +52,6 @@ pub enum Choice {
     EntryProject
     EntryChange
     FlowTemplate
-    PipelineBranch
-    /// The folder of Corvi the app is installed from.
-    Worktree
     /// The phone its Android app is put on.
     Phone
     /// The kind of a new configuration file.
@@ -74,7 +71,6 @@ pub enum Field {
     OrchestratorActive
     OrchestratorOpen
     OrchestratorCooldown
-    PipelineBranch
     PairingCode
     DeviceName
     ReasonFilter

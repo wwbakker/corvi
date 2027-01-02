@@ -1,0 +1,29 @@
+/// The dialog that imports skills into a folder. It knows no window.
+namespace corvi_desktop
+
+pub struct SkillsForm {
+    /// The folder they go to, as a path of the tree.
+    into: str = ""
+    /// Those there are; none before they were read.
+    all: Option<Vec<corvi_api.ImportableSkill>> = Option.None
+    /// The ones that are picked, by `skill_key`.
+    ticked: Vec<str> = []
+    is_busy: bool = false
+    problem: str = ""
+}
+
+fn skill_key(one: corvi_api.ImportableSkill) -> str { "${one.folder}\n${one.name}" }
+
+fn SkillsForm.tick(mut f: SkillsForm, key: str) { if f.ticked.contains(key) { f.ticked.retain({ one => one != key }) } else { f.ticked.push(key.clone()) } }
+
+fn SkillsForm.chosen(f: SkillsForm) -> Vec<corvi_api.SkillPick> {
+    let out: Vec<corvi_api.SkillPick> = []
+    if f.all is .Some(all) { for one in all { if f.ticked.contains(skill_key(one)) { out.push(corvi_api.SkillPick { folder: one.folder.clone(), name: one.name.clone() }) } } }
+    out
+}
+
+/// A name two of the picked skills have: they cannot go in one folder.
+fn clash_in(picked: [corvi_api.SkillPick]) -> str {
+    for i in 0..picked.len() { for j in i + 1..picked.len() { if picked[i].name == picked[j].name { return picked[i].name.clone() } } }
+    ""
+}
