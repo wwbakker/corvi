@@ -39,6 +39,10 @@ Below the tree are the pages about all of your work: **Change archive** has the 
 workspace uses it, **Leftovers** lists the directories that finished or abandoned changes left in the changes root or in the
 archive and is there only while there are any, and **Events** lists [what happened](#events).
 
+**Change archive** has 50 changes on a page, and the one that finished last comes first. **Older** and **Newer**, over and under the
+list, turn to the others. **Search** finds a change by its id, title, project, state, date or branch. It does not look in plans. A
+narrow window leaves the project out of the rows.
+
 **New change** on **Change archive** starts one in the project you used last. You can pick another project, or none, in the wizard.
 When Corvi starts, it opens the project you used last, at its [backlog](#backlog).
 
@@ -160,7 +164,7 @@ On the other pages:
 
 | Page | Its keys |
 | --- | --- |
-| **Change archive** | `A` **New change**, `S` the changes |
+| **Change archive** | `A` **New change**, `S` the search and the pages, `D` the changes |
 | A project | `A`, `S`, `D` and `F` as on a change, with **Actions** after its name and its workspace, and `G` its views. `H` onwards is what is in the view: under **Files** the list, the buttons over the file and the file. On **Backlog**, `H` the pickup, `J` **New backlog entry** and the filters, `K` the entries; of an open entry, `H` its buttons, state and kind, `J` its fields, `K` the comments and the pictures, `L` the repositories and the rest. On **Insights**, `H` the period, `J` what the work takes, `K` the rankings, `L` the graphs |
 | A workspace | `A` renames it, `G` its views, `H` onwards what is in the view. On **Settings**, `A` also has **Save**, `H` the filter and the pages, `J` the settings |
 | New idea | `A` creates it, `S` discards it, `D` the plan, `F` **Idea** or **Repositories**. On **Idea**, `G` to `L` go down the form. On **Repositories**, `G` those used lately, `H` what is over the tree, `J` the tree, `K` and `L` what you picked |

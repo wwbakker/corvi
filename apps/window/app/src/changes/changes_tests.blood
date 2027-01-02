@@ -1,0 +1,192 @@
+/// The archive: what is found in it, and its pages.
+namespace corvi_desktop
+
+priv const CONTENT: str = "body/page/behind/sheet/scroll/content"
+
+/// The archive of a made-up Corvi with this many changes, which all ended, one a minute: "T-0" is the first of them, and comes last.
+priv fn archive_of(count: u64) -> Desk {
+    let d = Desk.opened([.Go(.Archive)])
+    d.m.changes = []
+    d.has_ended(count)
+    d
+}
+
+/// The made-up server has this many changes now, and the window read them.
+priv fn Desk.has_ended(mut d: Desk, count: u64) {
+    let all: Vec<corvi_api.Change> = []
+    for i in 0..count {
+        let minute = if i % 60 < 10 { "0${i % 60}" } else { "${i % 60}" }
+        all.push(ended_one("T-$i", "Title $i", "", "", "Completed", "2026-10-20T${10 + i / 60}:$minute:00Z"))
+    }
+    d.has_only(all)
+}
+
+priv fn ended_one(id: str, title: str, branch: str, project: str, state: str, at: str) -> corvi_api.Change {
+    corvi_api.Change {
+        id: id.clone(), title: title.clone(), branch: branch.clone(), project: project.clone(), state: state.clone(), completed_at: at.clone()
+        ..sample_changes()[0].change.clone()
+    }
+}
+
+priv fn Desk.has_only(mut d: Desk, changes: Vec<corvi_api.Change>) {
+    let .Some(s) = std.mem.take(mut d.m.sample) else { assert false; return }
+    let one = sample_changes()[0].clone()
+    s.made = []
+    for change in changes { s.made.push(MadeChange { change: change.clone(), ..one.clone() }) }
+    let out: Vec<corvi_core.Command> = []
+    s.server.answered(.Changes, "", 200, "[]", mut out)
+    s.server.heard_ended("", std.json.encode(changes))
+    d.m.adopt(s.server)
+    d.m.sample = .Some(move s)
+    d.show()
+}
+
+/// The places of the changes that have a row, from the top.
+priv fn Desk.rows_shown(d: Desk) -> Vec<u64> {
+    let out: Vec<u64> = []
+    for i in d.m.archived() { if d.w.rect_of(place_of("$CONTENT/rows").index(i)) is .Some(_) { out.push(i) } }
+    out
+}
+
+priv fn Desk.ids_shown(d: Desk) -> str { std.text.join(d.rows_shown().map({ at => corvi_core.plain(d.m.changes[at].id) }), " ") }
+
+/// How far down the window the search is; it scrolls with the rows.
+priv fn Desk.filters_top(d: Desk) -> f32 { if d.w.rect_of(place_of("$CONTENT/filters")) is .Some(at) { at.y } else { -1.0 } }
+
+priv fn Desk.searches(mut d: Desk, text: str) {
+    d.m.update(.Type { field: .ArchiveSearch, text: text.clone() })
+    d.show()
+}
+
+test "the archive is searched by what a row shows and by the branch, whatever the case" {
+    let d = archive_of(0)
+    // Each search is in one thing of one change.
+    d.has_only([
+        ended_one("KEY-1", "Plain", "one", "", "Completed", "2026-10-06T12:00:00Z"), ended_one("B", "Sign the Webhook", "two", "", "Completed", "2026-10-05T12:00:00Z")
+        ended_one("C", "Plain", "three", "the-interface", "Completed", "2026-10-04T12:00:00Z"), ended_one("D", "Plain", "four", "", "Cancelled", "2026-10-03T12:00:00Z")
+        ended_one("E", "Plain", "five", "", "Completed", "2026-08-02T12:00:00Z"), ended_one("F", "Plain", "Feature/Long-List", "", "Completed", "2026-08-01T12:00:00Z")
+    ])
+    for (search, found) in [
+        ("key-1", "KEY-1"), (" WEBHOOK ", "B"), ("the INTERFACE", "C"), ("cancelled", "D"), ("2026-08-02", "E"), ("feature/long", "F")
+        ("2026-08", "E F"), ("", "KEY-1 B C D E F")
+    ] {
+        d.searches(search)
+        std.test.assert_eq(search, d.ids_shown(), found)
+    }
+}
+
+/// What has a number under the key of the search, by the names in the row.
+priv fn Desk.keys_of_search(mut d: Desk) -> str {
+    d.lead_with("")
+    let items = d.m.leader.items_of("S")
+    let out: Vec<str> = []
+    for (name, path) in [("search", "search/field"), ("newer", "newer"), ("older", "older")] {
+        let id = place_of("$CONTENT/filters/$path")
+        if items.any({ one => one.id == id }) { out.push(name.clone()) }
+    }
+    d.send(.Key { key: .Escape })
+    std.text.join(out, " ")
+}
+
+test "the pages are turned with the keys too, and not past the first and the last" {
+    let d = archive_of(120)
+    for (page, keys) in [(0u64, "search older"), (1, "search newer older"), (2, "search newer")] {
+        d.m.update(.TurnArchive(page))
+        d.show()
+        std.test.assert_eq("on $page", d.keys_of_search(), keys)
+    }
+    d.lead_with("s2")
+    assert d.texts().contains("51–100 of 120")
+}
+
+test "the search is typed in its field" {
+    let d = Desk.opened([.Go(.Archive)])
+    assert d.click("$CONTENT/filters/search/field")
+    d.send(.Commit { text: "webhook" })
+    assert d.m.text(.ArchiveSearch) == "webhook" && d.rows_shown().len() == 1
+    assert d.texts().contains("1 of 3")
+}
+
+test "every change of a long archive is on one page, the last one first" {
+    let d = archive_of(120)
+    let seen: Vec<str> = []
+    for (where, count) in [("1–50 of 120", 50u64), ("51–100 of 120", 50), ("101–120 of 120", 20)] {
+        assert d.texts().contains(where)
+        let rows = d.rows_shown()
+        std.test.assert_eq(where, rows.len(), count)
+        for at in rows { seen.push(d.m.changes[at].id.clone()) }
+        assert d.click("$CONTENT/filters/older")
+    }
+    // On the last page it does nothing.
+    assert d.m.archive_page == 2
+    std.test.assert_eq("all", seen.len(), 120u64)
+    for i in 0..120 { assert seen[i] == "T-${119 - i}" }
+    assert d.click("$CONTENT/filters/newer") && d.texts().contains("51–100 of 120")
+}
+
+test "a page is there as long as there are changes on it" {
+    let d = archive_of(120)
+    d.m.update(.TurnArchive(2))
+    d.show()
+    // What is typed is looked for from the first page on.
+    d.searches("title")
+    assert d.texts().contains("1–50 of 120")
+    d.m.update(.TurnArchive(2))
+    d.has_ended(60)
+    assert d.texts().contains("51–60 of 60") && d.rows_shown().len() == 10
+    d.has_ended(50)
+    assert d.rows_shown().len() == 50 && !d.is_there("$CONTENT/filters/older") && !d.is_there("$CONTENT/pages")
+}
+
+test "another page starts at its top, and is still open after a change that was opened from it" {
+    let d = archive_of(120)
+    let was = d.filters_top()
+    d.m.push = .Some((place_of("body/page/behind/sheet/scroll"), 400.0))
+    d.show()
+    assert d.filters_top() < was
+    // The buttons under the list are in sight at its end.
+    d.m.push = .Some((place_of("body/page/behind/sheet/scroll"), 100000.0))
+    d.show()
+    assert d.click("$CONTENT/pages/older") && d.texts().contains("51–100 of 120")
+    assert d.filters_top() == was
+    // So does a search.
+    d.m.push = .Some((place_of("body/page/behind/sheet/scroll"), 400.0))
+    d.show()
+    d.searches("title")
+    assert d.filters_top() == was
+    d.m.update(.TurnArchive(1))
+    d.show()
+    assert d.click_on(place_of("$CONTENT/rows").index(d.rows_shown()[1]).child("row"))
+    assert d.m.open_change() is .Some(at) && d.m.changes[at].id == "T-68"
+    d.m.update(.Back)
+    d.show()
+    assert d.m.screen is .Archive && d.m.text(.ArchiveSearch) == "title" && d.texts().contains("51–100 of 120")
+}
+
+test "the archive says that nothing is found only when all of it was read" {
+    let d = archive_of(0)
+    assert d.texts().contains("No change has ended yet.") && !d.is_there("$CONTENT/filters")
+    let d = archive_of(3)
+    d.searches("nothing like it")
+    assert d.texts().contains("No such change.") && d.texts().contains("0 of 3")
+    d.m.knows_ended = []
+    d.show()
+    assert !d.m.unread_ended().is_empty() && !d.texts().contains("No such change.") && d.texts().contains(d.m.unread_ended())
+    // Nothing was read yet, and a search is still there.
+    d.m.changes = []
+    d.show()
+    assert d.is_there("$CONTENT/filters") && !d.texts().contains("0 of 0")
+}
+
+test "the title of a change with a long id has room in a narrow window too" {
+    let d = archive_of(0)
+    d.has_only([ended_one("add-search-and-pages-to-the-archive", "Add search and pages to the archive", "", "the-interface", "Completed", "2026-10-06T12:00:00Z")])
+    for (w, h, has_project) in [(1280.0f32, 840.0f32, true), (760.0, 500.0, false)] {
+        d.sized(w, h)
+        let row = place_of("$CONTENT/rows").index(d.rows_shown()[0]).child("row")
+        let .Some(id) = d.w.rect_of(row.child("id")) else { assert false; return }
+        let .Some(title) = d.w.rect_of(row.child("title")) else { assert false; return }
+        assert id.h < 24.0 && title.w > 60.0
+        std.test.assert_eq("project at $w", d.w.rect_of(row.child("project")) is .Some(_), has_project)
+    }
+}

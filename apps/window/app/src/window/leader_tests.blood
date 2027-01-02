@@ -365,11 +365,11 @@ test "a key that is typed before the controls were looked up waits for them" {
     d.w.input_with(mut d.m, .Key { key: .Space, mods: ui.Mods { cmd: true } }, draw, answer)
     // The mode has the keys as soon as it is drawn, and the loop looks after that.
     d.draws()
-    for key in ["e", "s"] { d.w.input_with(mut d.m, .Commit { text: key.clone() }, draw, answer) }
+    for key in ["e", "d"] { d.w.input_with(mut d.m, .Commit { text: key.clone() }, draw, answer) }
     assert d.m.screen == (Screen.Change { at: 2, view: .Plan })
     d.show()
     // The second one is for the page that the first one went to.
-    assert d.m.screen == .Archive && d.m.leader.group == "S"
+    assert d.m.screen == .Archive && d.m.leader.group == "D"
 }
 
 test "the arrows go through a long group and bring it in sight, and the numbers go with them" {

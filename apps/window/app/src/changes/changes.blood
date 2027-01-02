@@ -1,27 +1,85 @@
 /// The archive of the changes that ended.
 namespace corvi_desktop
 
+/// How many changes are on a page.
+priv const ARCHIVE_PAGE: u64 = 50
+
 /// The changes that ended, the last one first.
-fn archive_screen(m: Model, p: Palette, mut v: ui.View<Msg>) {
+fn Model.archived(m: Model) -> Vec<u64> {
     let ended: Vec<u64> = []
-    for i in 0..m.changes.len() {
-        if !m.changes[i].state.is_finished() || !m.shows_change(i) { continue }
-        let at = ended.len()
-        while at > 0 && m.changes[ended[at - 1]].finished < m.changes[i].finished { at -= 1 }
-        ended.insert(at, i) ?? continue
-    }
+    for i in 0..m.changes.len() { if m.changes[i].state.is_finished() && m.shows_change(i) { ended.push(i) } }
+    ended.sort_by({ a, b => m.changes[b].finished.cmp(m.changes[a].finished) })
+    ended
+}
+
+/// Whether the search is in what the row of a change shows on a wide page, or in its branch.
+priv fn Model.is_found_in_archive(m: Model, at: u64) -> bool {
+    let project = if m.project_of(at) is .Some(project) { m.project_name(project) } else { "" }
+    let texts: Vec<str> = [corvi_core.plain(m.changes[at].id), m.changes[at].title.clone(), project, m.changes[at].state.name()]
+    texts.push(m.changes[at].finished.clone())
+    texts.push(m.changes[at].branch.clone())
+    corvi_core.is_in_any(texts.view_of(), m.text(.ArchiveSearch))
+}
+
+/// Which of so many changes are on the page that is open: the first, and the one after the last.
+priv fn Model.archive_span(m: Model, count: u64) -> (u64, u64) {
+    let last_page = if count == 0 { 0 } else { (count - 1) / ARCHIVE_PAGE }
+    let first = (if m.archive_page < last_page { m.archive_page } else { last_page }) * ARCHIVE_PAGE
+    (first, if first + ARCHIVE_PAGE < count { first + ARCHIVE_PAGE } else { count })
+}
+
+/// Another page starts at its top.
+fn Model.turn_archive(mut m: Model, page: u64) {
+    m.archive_page = page
+    m.push = .Some((under("${SHEET_PLACE}/scroll"), -1000000.0))
+}
+
+fn archive_screen(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    let all = m.archived()
+    let is_searching = !m.text(.ArchiveSearch).trim().is_empty()
+    let found = if is_searching { all.filter({ at => m.is_found_in_archive(at) }) } else { all.clone() }
     titled(m, mut v, p, "Change archive", { mut v => button(mut v, p, "new", "New change", .Plain, .NewIdeaHere) }) { mut v =>
+        if !all.is_empty() || is_searching { archive_filters(m, p, found.len(), all.len(), is_searching, mut v) }
         let unread = m.unread_ended()
         if !unread.is_empty() { prose(mut v, "unread", unread, 13.0, p.muted) }
-        if ended.is_empty() {
-            if unread.is_empty() { say(mut v, "none", "No change has ended yet.", 13.0, ui.FACE_REGULAR, p.muted) }
+        if found.is_empty() {
+            // One that was not read yet can still be what is searched for.
+            if !unread.is_empty() { return }
+            let told = if all.is_empty() { "No change has ended yet." } else { "No such change." }
+            card(mut v, p, "nothing") { mut v => say(mut v, "none", told, 13.0, ui.FACE_REGULAR, p.muted) }
             return
         }
-        let all = v.style(ui.Style { pad: ui.Insets.all(6.0), ..card_style(p) })
-        v.col("rows", ui.Box { gap: 2.0, style: all }) { mut v =>
-            for i in ended { v.row_ix(i, ui.Box {}) { mut v => finished_row(m, p, i, mut v) } }
+        let (first, end) = m.archive_span(found.len())
+        let around = v.style(ui.Style { pad: ui.Insets.all(6.0), ..card_style(p) })
+        v.col("rows", ui.Box { gap: 2.0, style: around }) { mut v =>
+            for i in found[first..end] { v.row_ix(i, ui.Box {}) { mut v => finished_row(m, p, i, mut v) } }
+        }
+        // Who read to the end of the page turns it there.
+        if found.len() > ARCHIVE_PAGE {
+            v.row("pages", ui.Box { gap: 9.0, align: .Center, style: v.style(card_style(p)) }) { mut v =>
+                push(mut v)
+                archive_pages(m, p, found.len(), mut v)
+            }
         }
     }
+}
+
+/// The search, and how much of the archive is on the page.
+priv fn archive_filters(m: Model, p: Palette, found: u64, all: u64, is_searching: bool, mut v: ui.View<Msg>) {
+    v.row("filters", ui.Box { gap: 9.0, align: .Center, style: v.style(card_style(p)) }) { mut v =>
+        entry(m, mut v, p, .ArchiveSearch, "search", "Search", "Search…", .Fixed(30.0))
+        if found > ARCHIVE_PAGE { archive_pages(m, p, found, mut v) }
+        else if is_searching && all > 0 { say(mut v, "where", "$found of $all", 12.5, ui.FACE_REGULAR, p.muted) }
+    }
+}
+
+/// Which changes are on the page, and what turns to another one.
+priv fn archive_pages(m: Model, p: Palette, found: u64, mut v: ui.View<Msg>) {
+    let (first, end) = m.archive_span(found)
+    let page = first / ARCHIVE_PAGE
+    say(mut v, "where", "${first + 1}–$end of $found", 12.5, ui.FACE_REGULAR, p.muted)
+    button(mut v, p, "newer", "Newer", if page > 0 { .Plain } else { .Off }, .TurnArchive(if page > 0 { page - 1 } else { 0 }))
+    button(mut v, p, "older", "Older", if end < found { .Plain } else { .Off }, .TurnArchive(page + 1))
 }
 
 /// Its state and its date have a width of their own: a date is not as wide as another of as many characters.
@@ -30,9 +88,10 @@ priv fn finished_row(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
     v.row("row", ui.Box { h: .Fixed(32.0), gap: 12.0, align: .Center, style: st }) { mut v =>
         v.on_click(.Go(.Change { at, view: m.view_kept(at) }))
         v.describe(0, m.changes[at].title)
-        say(mut v, "id", corvi_core.plain(m.changes[at].id), 13.0, ui.FACE_SEMIBOLD, p.text)
+        say(mut v, "id", shortened(corvi_core.plain(m.changes[at].id), 18), 13.0, ui.FACE_SEMIBOLD, p.text)
         clipped(mut v, "title", m.changes[at].title, 13.0, ui.FACE_REGULAR, p.text)
-        if m.project_of(at) is .Some(project) { say(mut v, "project", shortened(m.project_name(project), 28), 12.0, ui.FACE_REGULAR, p.muted) }
+        // On a narrow page the title needs the room.
+        if m.page_width() >= ROOMY_ROW && m.project_of(at) is .Some(project) { say(mut v, "project", shortened(m.project_name(project), 28), 12.0, ui.FACE_REGULAR, p.muted) }
         cell(mut v, "ended", 76.0) { mut v => pill(mut v, "state", m.changes[at].state.name(), m.changes[at].state.color(p)) }
         v.row("when", ui.Box { w: .Fixed(104.0), justify: .End }) { mut v => say(mut v, "text", m.changes[at].finished, 11.5, ui.FACE_REGULAR, p.muted) }
     }
