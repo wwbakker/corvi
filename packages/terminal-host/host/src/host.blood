@@ -57,6 +57,8 @@ priv linear struct Host {
     owner: str
     poller: std.sys.Poller
     listener: std.os.Fd
+    /// On Windows, where only one host has it.
+    locks: Vec<std.sys.Fs.Lock>
     signals: std.sys.SignalWatcher
     waker: std.sys.Waker
     news: Shared<Mutex<Vec<News>>>
@@ -93,8 +95,11 @@ pub fn serve(options: Options) needs { Outside } fails { std.sys.IoError } {
     // Before there is any other thread, so that none of them is told instead.
     let signals = std.sys.Signals.open([.Int, .Term])?
     errdefer { let _ = try std.sys.Signals.close(move signals) }
-    // Fails when there is a host already, whose records are then left as they are. Windows has no unix socket:
-    // it listens on loopback and writes the port beside the records that the server reads.
+    // Fails when there is a host already, whose records are then left as they are. Blood has no unix socket on Windows: there it
+    // listens on loopback, and writes the port beside the records that the server reads. Any port is free, so what keeps a
+    // second host away is a lock, which the system takes back when this process ends.
+    let locks = lock_of(options.socket)?
+    errdefer locks.drain_with({ move it => std.sys.Fs.Lock.release(move it) })
     let listener: Result<std.os.Fd, std.sys.IoError> = try {
         if std.os.windows() { std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})? }
         else { std.sys.Unix.listen_with_mode(options.socket, 128, 0o600)? }
@@ -122,6 +127,7 @@ pub fn serve(options: Options) needs { Outside } fails { std.sys.IoError } {
         owner,
         poller: move poller,
         listener: move listener,
+        locks: move locks,
         signals: move signals,
         waker: move waker,
         news: Shared.new_mutex<Vec<News>>([]),
@@ -135,6 +141,18 @@ pub fn serve(options: Options) needs { Outside } fails { std.sys.IoError } {
     // `finish` ends the process from within a turn.
     while true { host.turn(mut events) }
     assert false
+}
+
+priv fn lock_of(socket: str) -> Vec<std.sys.Fs.Lock> needs { std.sys.Fs } fails { std.sys.IoError } {
+    if !std.os.windows() { return Vec.new_linear<std.sys.Fs.Lock>() }
+    match move std.sys.Fs.try_lock_path("$socket.lock")? {
+        .Some(lock) => {
+            let locks = Vec.new_linear<std.sys.Fs.Lock>()
+            locks.push_linear(move lock)
+            move locks
+        }
+        .None => fail std.sys.io_of(std.os.EADDRINUSE, socket)
+    }
 }
 
 priv fn new_token() -> str needs { std.sys.Random } fails { std.sys.IoError } {
@@ -187,7 +205,9 @@ priv fn Host.turn(mut host: Host, mut events: Vec<std.sys.PollEvent>) needs { Ou
     if std.os.windows() {
         let i: u64 = 0
         while i < host.live.len_linear() {
-            if host.live[i].ends_at is .None { let _ = host.read_session(i) }
+            // What `watch_sessions` does elsewhere: one whose clients are behind is not read, and its program waits.
+            if host.live[i].ends_at is .None && !host.is_held_up(host.live[i].record) { let _ = host.read_session(i) }
+            host.live[i].give_typed()
             i += 1
         }
     }

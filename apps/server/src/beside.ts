@@ -1,8 +1,7 @@
 /** The server as this checkout builds it, for tests and for a sandbox. */
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
 import { randomUUID } from "node:crypto";
-import { cp, mkdir, rename, symlink, writeFile } from "node:fs/promises";
+import { cp, mkdir, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -29,17 +28,24 @@ export const buildCorvi = async (): Promise<void> => {
 const replace = async (path: string, make: (path: string) => Promise<void>): Promise<void> => {
   const made = `${path}.${process.pid}-${randomUUID()}`;
   await make(made);
+  // Windows keeps a program that runs from being replaced, but not from being renamed.
+  const old = `${made}.old`;
+  const isMoved =
+    process.platform === "win32" &&
+    (await rename(path, old).then(
+      () => true,
+      () => false,
+    ));
   await rename(made, path);
+  if (isMoved) await rm(old, { recursive: true, force: true }).catch(() => undefined);
 };
 
 /** Put a `corvi` in `folder` that is this program. */
 export const placeCorvi = async (folder: string, corvi = CORVI): Promise<void> => {
   await mkdir(folder, { recursive: true });
   if (process.platform === "win32") {
-    if (existsSync(corvi)) await replace(join(folder, programName("corvi")), (path) => cp(corvi, path));
-    await replace(join(folder, "corvi.cmd"), (path) =>
-      writeFile(path, `@echo off\r\n"${corvi.replaceAll('"', '""').replaceAll("%", "%%")}" %*\r\n`),
-    );
+    // A copy of the program itself: nothing else has to read its path, which `cmd` does in the code page of the console.
+    await replace(join(folder, programName("corvi")), (path) => cp(corvi, path));
     return;
   }
   await replace(join(folder, "corvi"), (path) =>
@@ -56,9 +62,8 @@ export const besideIn = async (folder: string, corvi = CORVI): Promise<Record<st
     symlink(hostProgram(), path).catch(() => cp(hostProgram(), path)),
   );
   await replace(join(folder, "integrations"), (path) =>
-    symlink(join(CHECKOUT, "integrations"), path).catch(() =>
-      cp(join(CHECKOUT, "integrations"), path, { recursive: true }),
-    ),
+    // On Windows a junction, which needs no rights. Elsewhere this is not looked at.
+    symlink(join(CHECKOUT, "integrations"), path, "junction"),
   );
   return { CORVI_PROGRAMS: folder };
 };

@@ -90,12 +90,12 @@ one program.
   them in place (`front_put`, `yaml_set`, `json_put`), so that the rest of a file stays as it was written, and knows nothing of Corvi. `flow` has
   a workflow (`Flow`) with its rules and its files, and how one configuration file names another (`Pointing`). Neither does I/O.
 - `../places` (`corvi_places`): where the folders are (`Places`), and which servers run by the records that `server/src/record.blood` writes.
-  The window uses it too, to find a server or to start one. It only reads.
+  The window uses it too, to find a server, to start one or to ask it to end.
 - `trials/`: small programs that prove what the server stands on, for a new version of Blood or another system: `fields`
   (a value deep in YAML changed, all else as written), `remote` (TLS by libcurl) and `serving` (requests, events and
   WebSockets of many at once).
-- `tls/`: TLS to other computers. The system's libcurl makes the connection and checks the certificate
-  (`Connection`); over it goes Blood's own HTTP (`Live`, with `http.HttpStream.open_tls`) or `http.WsClient`.
+- `tls/`: TLS to other computers. The system's libcurl, on Windows the one that `src/libcurl.ts` builds, makes the connection and
+  checks the certificate (`Connection`); over it goes Blood's own HTTP (`Live`, with `http.HttpStream.open_tls`) or `http.WsClient`.
 - `web/` (`corvi_web`): HTTP and WebSockets, knowing nothing of Corvi. A `Door` gives each connection a thread
   (`receive`), so what answers may wait; a `Postbox` is how another thread sends to a connection or ends it.
 - `speech/`: `whisper-stream`, which `scripts/voice-setup.ts` builds (`src/speech.ts`), for a user or for `updates/`, and `voice/` starts.

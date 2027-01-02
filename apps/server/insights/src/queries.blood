@@ -90,7 +90,7 @@ fn key_of(asked: Asked, query: corvi_configuration.Query, lens: Lens) -> str nee
 /// The programs that a query needs and this computer does not have, as it looks from the workspace.
 fn missing_of(query: corvi_configuration.Query, workspace: str) -> Vec<str> needs { corvi_settings.Settings, std.sys.Fs } {
     let path = corvi_settings.Settings.places().variable("PATH") ?? ""
-    for (name, value) in corvi_settings.Settings.now().workspace(workspace).scope.env { if name == "PATH" { path = value.clone() } }
+    for (name, value) in corvi_settings.Settings.now().workspace(workspace).scope.env { if corvi_places.is_same_variable(name, "PATH") { path = value.clone() } }
     let all: Vec<str> = []
     for name in query.needs { if corvi_base.program_in(path, name) is .None { all.push(name.clone()) } }
     all

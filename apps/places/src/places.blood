@@ -20,10 +20,19 @@ pub struct Places {
     environment: Vec<(str, str)>
 }
 
-pub fn Places.variable(places: Places, name: str) -> Option<str> {
-    for (one, value) in places.environment { if one == name { return .Some(value.clone()) } }
+/// Whether two names are of one variable. Windows does not tell capitals apart, and has `Path` where others have `PATH`.
+pub fn is_same_variable(one: str, other: str) -> bool { one == other || (is_windows() && one.lower() == other.lower()) }
+
+/// The value of a variable in an environment.
+pub fn variable_in(environment: [(str, str)], name: str) -> Option<str> {
+    for (one, value) in environment { if is_same_variable(one, name) { return .Some(value.clone()) } }
     .None
 }
+
+pub fn Places.variable(places: Places, name: str) -> Option<str> { variable_in(places.environment, name) }
+
+/// What is between the folders of a `PATH`.
+pub fn path_separator() -> str { if is_windows() { ";" } else { ":" } }
 
 /// One that is not empty.
 pub fn Places.set_variable(places: Places, name: str) -> Option<str> {
@@ -35,8 +44,25 @@ pub fn Places.set_variable(places: Places, name: str) -> Option<str> {
 /// Whether this is Windows.
 pub fn is_windows() -> bool { std.os.windows() }
 
-/// A path with slashes, whichever way the system writes them.
-pub fn plain(path: str) -> str { std.text.replace(path, "\\", "/") }
+/// A path with slashes, whichever way the system writes them. Elsewhere than on Windows a backslash is a letter of a name.
+pub fn plain(path: str) -> str { if is_windows() { std.text.replace(path, "\\", "/") } else { path.clone() } }
+
+/// A path as the programs of this system take it, for one that reads a slash as an option.
+pub fn native(path: str) -> str { if is_windows() { std.text.replace(path, "/", "\\") } else { path.clone() } }
+
+/// A program as it is called: the end of its path, and on Windows without its extension and in lower case.
+pub fn program_name(path: str) -> str {
+    let name = std.path.file_name(plain(path)) ?? path.clone()
+    if !is_windows() { return name }
+    let lower = name.lower()
+    lower.strip_suffix(".exe") ?? lower
+}
+
+/// Whether a path is that of a whole disk: `/`, or a drive of Windows.
+pub fn is_top(path: str) -> bool {
+    let one = plain(path)
+    one == "/" || (is_windows() && (one.len() == 2 || (one.len() == 3 && one.ends_with("/"))) && one.byte(1) == ':')
+}
 
 /// A path with slashes, and in lower case on a system that does not tell capitals apart.
 pub fn folded(path: str) -> str { let one = plain(path); if is_windows() { one.lower() } else { one } }
@@ -56,19 +82,17 @@ pub fn is_within(folder: str, path: str) -> bool {
 /// What is not a file anywhere.
 pub fn null_device() -> str { if is_windows() { "NUL" } else { "/dev/null" } }
 
-/// The shell that this user runs, where one is named, else the system's.
+/// The shell of this user's terminals: the one that is named, else the system's. Git's own terminal names one by a path that only its
+/// programs understand, such as `/usr/bin/bash`.
 pub fn shell(places: Places) -> str {
-    places.set_variable("SHELL") ?? (if is_windows() { places.set_variable("COMSPEC") ?? "cmd.exe" } else { "/bin/sh" })
+    let named = places.set_variable("SHELL") ?? ""
+    if !is_windows() { return if named.is_empty() { "/bin/sh" } else { named } }
+    if named.is_empty() || named.starts_with("/") { places.set_variable("COMSPEC") ?? "cmd.exe" } else { named }
 }
 
-/// What runs a line in that shell.
-pub fn shell_words(shell_path: str, line: str) -> Vec<str> {
-    let name = std.path.file_name(shell_path) ?? shell_path
-    let lower = name.lower()
-    if is_windows() && (lower == "cmd" || lower == "cmd.exe") { ["/d", "/s", "/c", line.clone()] }
-    else if is_windows() && (lower == "powershell" || lower == "powershell.exe" || lower == "pwsh" || lower == "pwsh.exe") { ["-NoProfile", "-Command", line.clone()] }
-    else { ["-c", line.clone()] }
-}
+/// The shell that takes a line of Corvi or a script after `-c`. On Windows that is the `sh` of Git, whatever the terminals have: neither
+/// `cmd` nor PowerShell reads such a line.
+pub fn line_shell(places: Places) -> str { if is_windows() { "sh" } else { shell(places) } }
 
 /// Where everything is with this environment.
 pub fn places_of(environment: [(str, str)]) -> Places {

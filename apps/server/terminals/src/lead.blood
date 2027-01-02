@@ -348,14 +348,9 @@ fn Lead.is_there(lead: Lead) -> bool needs { Wire } {
 fn Lead.end_by_force(lead: Lead) needs { corvi_base.Commands, std.sys.Clock, std.sys.Fs, std.sys.Process } fails { corvi_base.Refusal } {
     let owner = std.json.Value.parse((corvi_base.read_if_there("${lead.socket}.owner.json") ?? .None) ?? "") ?? .Null
     let pid = count_in(owner, "pid") ?? 0
-    let line = if std.os.windows() {
-        // A host that does not listen still names itself in the owner record; only its own pid may be ended.
-        let kept = corvi_places.is_running(pid)
-        if kept { "corvi-terminal-host ${lead.socket}" } else { "" }
-    } else {
-        corvi_base.Commands.run(corvi_base.Order { words: ["ps", "-ww", "-o", "command=", "-p", "$pid"] }).text()
-    }
-    if pid < 2 || !line.contains("corvi-terminal-host") || !line.contains(lead.socket) { fail corvi_base.broken("the terminal host does not stop, and its process is not known") }
+    let words: Vec<str> = if std.os.windows() { ["powershell.exe", "-NoProfile", "-Command", "(Get-CimInstance Win32_Process -Filter 'ProcessId=$pid').CommandLine"] } else { ["ps", "-ww", "-o", "command=", "-p", "$pid"] }
+    let line = corvi_base.Commands.run(corvi_base.Order { words }).text()
+    if pid < 2 || !line.contains(PROGRAM) || !line.contains(lead.socket) { fail corvi_base.broken("the terminal host does not stop, and its process is not known") }
     let _ = try std.sys.Process.kill(pid, 9)
     std.sys.Clock.sleep(std.time.millis(50))
 }

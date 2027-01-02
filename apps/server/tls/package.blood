@@ -11,6 +11,10 @@ Package {
         common: Link { c_sources: ["src/tls.c"], c_flags: ["-std=c11", "-Wall", "-Wextra"] }
         linux: Link { libs: ["curl"], ld_flags: ["-pthread"] }
         macos: Link { libs: ["curl"], ld_flags: ["-pthread"] }
-        windows: Link { libs: ["ws2_32", "crypt32", "secur32", "advapi32"] }
+        // Windows has none to build with: `src/libcurl.ts` of the server makes this one, which has the TLS of Windows.
+        windows: Link {
+            include_dirs: ["curl/include"], lib_dirs: ["curl/lib"]
+            libs: ["curl", "ws2_32", "crypt32", "bcrypt", "secur32", "advapi32", "iphlpapi"]
+        }
     }
 }

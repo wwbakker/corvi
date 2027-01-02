@@ -7,7 +7,7 @@ x64.
 ## Requirements
 
 - Windows 10 or 11 on x64, with a processor of the Haswell (Intel, 2013) or Zen (AMD, 2017) generation or newer.
-- [Git for Windows](https://git-scm.com/download/win) on `PATH`.
+- [Git for Windows](https://git-scm.com/download/win) on `PATH`. Its `sh` also runs the scripts of your workspaces.
 - [Bun](https://bun.sh) 1.5 or newer on `PATH`.
 - Clang 19 or newer with `lld-link`. The LLVM installer is the easiest way to get both. `bun run app:install` also
   looks for LLVM in its usual Windows install folders (`%ProgramFiles%\LLVM\bin`, `%LOCALAPPDATA%\Programs\LLVM\bin`
@@ -17,7 +17,8 @@ x64.
   and the Windows headers and libraries that Blood's native programs link against. The Windows SDK alone is not enough on
   a machine without the MSVC build tools.
 
-No libcurl development files are needed on Windows: Corvi's TLS client uses Windows' own SChannel there. The Blood
+No libcurl development files are needed on Windows: the first build downloads the source of the libcurl that Corvi pins, and
+builds it with Clang into `%USERPROFILE%\.cache\corvi\curl`. It uses the TLS and the certificates of Windows. The Blood
 compiler pinned by this checkout is downloaded automatically into `%USERPROFILE%\.cache\corvi\blood\<version>` the first
 time it is needed.
 

@@ -52,7 +52,8 @@ fn is_gone(path: str) -> bool needs { std.sys.Fs } {
 fn trust_in(file: str, root: str, folder: str) needs { std.sys.Fs } fails { corvi_base.Refusal } {
     let root = std.sys.Fs.resolve(root) ?? std.path.normalize(root)
     let folder = std.sys.Fs.resolve(folder) ?? std.path.normalize(folder)
-    if !is_within(root, folder) { return }
+    // Nobody means to trust a whole disk.
+    if corvi_places.is_top(root) || !is_within(root, folder) { return }
     let config = object_at(file)?
     let projects = corvi_base.field(config, "projects") ?? corvi_base.object_of([])
     if !projects.is_object() { fail corvi_base.wrong("$file has no object of projects, and is left as it is") }

@@ -5,7 +5,7 @@ namespace corvi_hooks
 struct Process { pid: u64, parent: u64, name: str }
 
 /// An agent runs a hook through a shell, which can stay around it.
-const WRAPPERS: [str; 12] = ["sh", "bash", "dash", "zsh", "ksh", "fish", "env", "timeout", "cmd", "cmd.exe", "powershell", "powershell.exe"]
+const WRAPPERS: [str; 11] = ["sh", "bash", "dash", "zsh", "ksh", "fish", "env", "timeout", "cmd", "powershell", "pwsh"]
 
 /// More than any chain of them that is known.
 const MOST_STEPS: u64 = 8
@@ -43,9 +43,19 @@ fn rows_of(text: str) -> Vec<Process> {
         if rest == "<defunct>" { continue }
         // This is how macOS prints one whose arguments it cannot read.
         if rest.starts_with("(") && rest.ends_with(")") && rest.len() > 2 { rest = rest[1..rest.len() - 1].clone() }
-        all.push(Process { pid, parent, name: std.path.file_name(rest) ?? rest.clone() })
+        all.push(Process { pid, parent, name: corvi_places.program_name(rest) })
     }
     all
+}
+
+/// All processes of Windows, which has no `ps`. Asking takes a good part of a second, so it is done once for all.
+fn all_on_windows() -> Option<Vec<Process>> needs { std.sys.Process } {
+    let command = std.sys.command("powershell.exe")
+    let script = r#"Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId) $($_.Name)" }"#
+    for word in ["-NoProfile", "-Command", script] { std.sys.arg(mut command, word) }
+    command.timeout_ns = 10_000_000_000
+    let output: Option<std.sys.Output> = try std.sys.Process.run(command)
+    if output is .Some(output) { .Some(rows_of(output.stdout)) } else { .None }
 }
 
 /// A process out of `/proc/<pid>/stat`. Its name is between brackets and can have brackets itself.
@@ -64,30 +74,26 @@ fn from_proc(pid: u64) -> Option<Process> needs { std.sys.Fs } { row_in(pid, (co
 
 fn process(pid: u64) -> Option<Process> needs { std.sys.Fs, std.sys.Process } {
     if has_proc() { return from_proc(pid) }
-    if std.os.windows() {
-        let command = std.sys.command("powershell.exe")
-        let filter = "\"ProcessId=$pid\""
-        let script = r#"(Get-CimInstance Win32_Process -Filter "#
-        script.push(filter)
-        script.push(r#") | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId) $($_.Name)" }"#)
-        for word in ["-NoProfile", "-Command", script] { std.sys.arg(mut command, word) }
-        command.timeout_ns = 5_000_000_000
-        let output: Option<std.sys.Output> = try std.sys.Process.run(command)
-        let rows = if output is .Some(output) { rows_of(output.stdout) } else { [] }
-        return if rows.is_empty() { .None } else { .Some(rows[0].clone()) }
-    }
     let rows = rows_of(ps(["-o", "pid=,ppid=,comm=", "-p", "$pid"]) ?? return .None)
     if rows.is_empty() { .None } else { .Some(rows[0].clone()) }
+}
+
+/// A process, out of those of Windows when they were asked for already.
+fn process_among(listed: [Process], pid: u64) -> Option<Process> needs { std.sys.Fs, std.sys.Process } {
+    if !corvi_places.is_windows() { return process(pid) }
+    for it in listed { if it.pid == pid { return .Some(it.clone()) } }
+    .None
 }
 
 /// The agent that a hook runs for: the nearest process above it that is no shell. There is none when it cannot be looked
 /// up or when the agent is gone. A guess would be worse: a reporter for a shell clears the status when that shell ends,
 /// and one for what adopts orphans never ends.
 fn owner_of(hook: u64) -> Option<u64> needs { std.sys.Fs, std.sys.Process } {
-    let pid = (process(hook) ?? return .None).parent
+    let listed: Vec<Process> = if corvi_places.is_windows() { all_on_windows() ?? return .None } else { [] }
+    let pid = (process_among(listed, hook) ?? return .None).parent
     for _ in 0..MOST_STEPS {
         if pid <= 1 { return .None }
-        let it = process(pid) ?? return .None
+        let it = process_among(listed, pid) ?? return .None
         // On a Linux desktop this one adopts them.
         if it.name == "systemd" { return .None }
         if !WRAPPERS.any({ name => name == it.name }) { return .Some(pid) }
@@ -106,17 +112,9 @@ fn children_of(pid: u64) -> Option<Vec<u64>> needs { std.sys.Fs, std.sys.Process
         }
         return .Some(all)
     }
-    if std.os.windows() {
-        let command = std.sys.command("powershell.exe")
-        let script = r#"Get-CimInstance Win32_Process | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId) $($_.Name)" }"#
-        for word in ["-NoProfile", "-Command", script] { std.sys.arg(mut command, word) }
-        command.timeout_ns = 5_000_000_000
-        let output: Option<std.sys.Output> = try std.sys.Process.run(command)
-        if output is .Some(output) {
-            for it in rows_of(output.stdout) { if it.parent == pid { all.push(it.pid) } }
-            return .Some(all)
-        }
-        return .None
+    if corvi_places.is_windows() {
+        for it in all_on_windows() ?? return .None { if it.parent == pid { all.push(it.pid) } }
+        return .Some(all)
     }
     for it in rows_of(ps(["-A", "-o", "pid=,ppid=,comm="]) ?? return .None) { if it.parent == pid { all.push(it.pid) } }
     .Some(all)

@@ -138,10 +138,8 @@ fn Office.environment(office: Office, place: Place, more: [(str, str)]) -> Vec<(
     if !place.project_folder.is_empty() { corvi_base.set_variables(mut env, [("CORVI_CHANGE_PROJECT_DIR", place.project_folder.clone())]) }
     corvi_base.set_variables(mut env, [("CORVI_LOG", office.places.extensions_log())])
     corvi_base.set_variables(mut env, more)
-    let path = ""
-    for (name, value) in env { if name == "PATH" { path = value.clone() } }
-    let separator = if std.os.windows() { ";" } else { ":" }
-    corvi_base.set_variables(mut env, [("PATH", if path.is_empty() { office.lead.programs.clone() } else { "${office.lead.programs}$separator$path" })])
+    let path = corvi_places.variable_in(env, "PATH") ?? ""
+    corvi_base.set_variables(mut env, [("PATH", if path.is_empty() { office.lead.programs.clone() } else { "${office.lead.programs}${corvi_places.path_separator()}$path" })])
     Outfitter.dress(env)
 }
 
@@ -160,8 +158,10 @@ fn Office.start(office: Office, place: Place, window: str, pane: str, opening: O
     env.append_cloned(opening.env)
     facts.append_cloned(opening.facts)
     let folder = if opening.folder.is_empty() { place.folder.clone() } else { opening.folder.clone() }
-    let words: Vec<str> = if !opening.script.is_empty() { let all: Vec<str> = [office.shell()]; all.append_cloned(corvi_places.shell_words(office.shell(), opening.script)); all } else if opening.words.is_empty() { [office.shell()] } else { opening.words.clone() }
-    let start = Start { id: pane.clone(), folder, words, cols: opening.cols, rows: opening.rows, env: office.environment(place, env), facts: facts.clone() }
+    let words: Vec<str> = if !opening.script.is_empty() { [corvi_places.line_shell(office.places), "-c", opening.script.clone()] } else if opening.words.is_empty() { [office.shell()] } else { opening.words.clone() }
+    let environment = office.environment(place, env)
+    words[0] = corvi_base.started_from(words[0], corvi_places.variable_in(environment, "PATH") ?? "")
+    let start = Start { id: pane.clone(), folder, words, cols: opening.cols, rows: opening.rows, env: environment, facts: facts.clone() }
     let incarnation = office.lead.open(start)?
     let session = Session { id: pane.clone(), incarnation, facts }
     corvi_event_log.EventLog.record(session.event("terminal.opened", "${session_name(session)} opened"))

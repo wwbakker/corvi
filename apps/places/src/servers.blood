@@ -35,6 +35,14 @@ pub struct Record {
 /// Where the server of a port is written down.
 pub fn record_path(places: Places, port: u16) -> str { "${places.state}/corvi-app-$port.json" }
 
+/// The file that asks a server to end. Windows has no signal for that: what is sent there ends a process in the middle of its work.
+pub fn stop_path(places: Places, pid: u64) -> str { "${places.state}/corvi-stop-$pid" }
+
+/// Asks a server to finish what it does, and to end.
+pub fn ask_to_end(places: Places, pid: u64) needs { std.sys.Fs, std.sys.Process } {
+    if is_windows() { let _ = try std.sys.Fs.write(stop_path(places, pid), []) } else { let _ = try std.sys.Process.kill(pid, 15) }
+}
+
 fn record_at(path: str) -> Option<Record> needs { std.sys.Fs } {
     let said = std.json.Value.parse(text_at(path)) ?? return .None
     let port = number_in(said, "port")

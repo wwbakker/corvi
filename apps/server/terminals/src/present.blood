@@ -1,7 +1,7 @@
 /// What a window is called, and what of it is shown.
 namespace corvi_terminals
 
-const SHELLS: [str; 10] = ["zsh", "bash", "sh", "fish", "-zsh", "-bash", "cmd", "cmd.exe", "powershell", "powershell.exe"]
+const SHELLS: [str; 9] = ["zsh", "bash", "sh", "fish", "-zsh", "-bash", "cmd", "powershell", "pwsh"]
 /// What the host keeps with a terminal, for a server that starts later: the subagent in it, the agent it was started
 /// with, and the script it runs.
 pub const SUBAGENT: str = "subagentId"
@@ -22,6 +22,7 @@ fn seen_from(root: str, folder: str, outside: str) -> str {
 }
 
 fn is_shell(program: str) -> bool {
+    let program = corvi_places.program_name(program)
     for one in SHELLS { if one == program { return true } }
     false
 }

@@ -17,4 +17,10 @@ reviewed: 2027-01-02
 | A folder and a `corvi.cmd` launcher, not an installer service | Installation stays a copy of the programs from the checkout, like Linux, and works without administrator rights. |
 | The terminal host listens on loopback with its port in a sidecar file on Windows | Blood 0.0.30's `std.sys.Unix` is not implemented on Windows yet; the wire protocol is unchanged and POSIX keeps its unix socket. |
 | Desktop integration uses Blood's Windows backend | `ui.desktop` already provides links, notifications and the clipboard without helper programs. |
-| TLS on Windows uses SChannel, while macOS and Linux keep libcurl | Windows does not ship libcurl development files; SChannel verifies against the system trust store or a named CA file and gives `bun run app:install` one less prerequisite. |
+| TLS is libcurl on Windows too, in a version that Corvi pins and builds, with the TLS and certificates of Windows (SChannel) | One way to connect and to check a certificate has one set of mistakes to find. macOS and Linux keep the libcurl of the system, which is updated with it; Windows has none to build with, so there a new version of curl is Corvi's to take (`apps/server/src/libcurl.ts`). |
+| `corvi launch` starts an agent, not a shell | `cmd` and PowerShell do not read the lines of `sh`, and the `sh` of Git makes a path of Windows of a message such as `/compact`. Scripts of users do run in Git's `sh`. |
+| `cmd` runs a batch file, with its words quoted by Corvi | npm installs agents as `.cmd`, which Windows does not start itself. Such a file takes no text of more than one line, so there a first message loses its line ends. |
+| A file asks the server to end | Windows has no signal for it: what is sent there ends a process in the middle of its work. |
+| A lock keeps a second terminal host away | Any port is free, so the address does not, as the unix socket does elsewhere. |
+| An install moves what runs aside | A program that runs can be renamed on Windows, but not replaced or deleted. |
+| CI tests only what is specific to Windows, and only for a change to that | As [on macOS](macos-once-a-night.decision.md): the rules of Corvi are the same everywhere, and nothing should wait for testing them twice. |

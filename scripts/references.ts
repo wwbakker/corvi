@@ -100,9 +100,7 @@ export const problemsIn = (root: string, files: readonly string[]): readonly str
     // One with a scheme is of the web, and `/path` is an address of the server.
     if (/^(?:[a-z][a-z0-9+.-]*:|\/)/i.test(target)) return undefined;
     const [path = "", anchor] = target.split("#", 2);
-    const named = slashed(
-      path === "" ? file : relative(root, resolve(dirname(join(root, file)), decodeURIComponent(path))),
-    );
+    const named = path === "" ? file : resolve(dirname(file), decodeURIComponent(path));
     if (!isThere(named)) return `the link \`${target}\` names no file`;
     if (anchor === undefined || !named.endsWith(".md")) return undefined;
     return anchorsOf(readFileSync(named, "utf8")).has(anchor)

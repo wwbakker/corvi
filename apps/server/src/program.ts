@@ -5,6 +5,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { Refusal, runBlood } from "@corvi/blood/node/blood";
+import { prepareLibcurl } from "./libcurl.ts";
 
 /** `apps/`, whose workspace has the window too. */
 export const WORKSPACE = fileURLToPath(new URL("../..", import.meta.url));
@@ -48,6 +49,7 @@ export const prepare = async (): Promise<void> => {
         : "Clang 19 or newer is missing",
     );
   await ship();
+  await prepareLibcurl();
   await runBlood(["pkg", "fetch"], { cwd: WORKSPACE, quiet: true });
 };
 

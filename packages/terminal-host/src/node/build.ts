@@ -33,7 +33,8 @@ const prepare = async (): Promise<void> => {
   await blood(["pkg", "fetch"], true);
 };
 
-/** Build the host of these sources, and remove those of others. A host that runs keeps its program. */
+/** Build the host of these sources, and remove those of others. A host that runs keeps its program: Windows does not delete
+ * that, and a later build does. */
 const build = async (): Promise<void> => {
   const id = hostBuildId();
   const program = hostProgram(id);
@@ -49,7 +50,10 @@ const build = async (): Promise<void> => {
     await rm(fresh, { force: true });
   }
   for (const other of await readdir(all))
-    if (other !== id) await rm(join(all, other), { recursive: true, force: true });
+    if (other !== id)
+      await rm(join(all, other), { recursive: true, force: true }).catch((failure: unknown) => {
+        if (process.platform !== "win32") throw failure;
+      });
   console.error(`built the terminal host ${id}`);
 };
 

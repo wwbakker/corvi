@@ -145,7 +145,7 @@ fn Runner.run_in_turn(runner: Runner, order: Order) -> Ran needs { std.sys.Clock
     ran
 }
 
-fn Runner.run_at_gate(runner: Runner, order: Order, left: u64) -> Ran needs { std.sys.Process } { runner.gate.with { gate => gate.with_permit(1, { => runner.run_now(order, left) }) } }
+fn Runner.run_at_gate(runner: Runner, order: Order, left: u64) -> Ran needs { std.sys.Fs, std.sys.Process } { runner.gate.with { gate => gate.with_permit(1, { => runner.run_now(order, left) }) } }
 
 /// The server's own environment without what was meant for the server: a Corvi that a program starts is another one.
 pub fn environment_for_programs(environment: [(str, str)]) -> Vec<(str, str)> {
@@ -159,7 +159,7 @@ pub fn environment_for_programs(environment: [(str, str)]) -> Vec<(str, str)> {
 /// Sets variables, over those with the same name.
 pub fn set_variables(mut into: Vec<(str, str)>, more: [(str, str)]) {
     for (name, value) in more {
-        into.retain({ it => it.0 != name })
+        into.retain({ it => !corvi_places.is_same_variable(it.0, name) })
         into.push((name.clone(), value.clone()))
     }
 }
@@ -221,12 +221,14 @@ pub layer Patiently(patience: Patience): Commands needs { Commands, std.sys.Cloc
 }
 
 /// `left` is how long it may run, in nanoseconds, and 0 for as long as it wants.
-fn Runner.run_now(runner: Runner, order: Order, left: u64) -> Ran needs { std.sys.Process } {
+fn Runner.run_now(runner: Runner, order: Order, left: u64) -> Ran needs { std.sys.Fs, std.sys.Process } {
     if order.words.is_empty() { return Ran { code: 127, out: "", err: "no program was named" } }
     let env = runner.environment.clone()
     set_variables(mut env, order.env)
-    let command = std.sys.command(order.words[0])
-    for i in 1..order.words.len() { command.args.push(order.words[i].clone()) }
+    let command = match (try command_of(order.words, corvi_places.variable_in(env, "PATH") ?? "")) {
+        .Ok(it) => it
+        .Err(refusal) => return Ran { code: 127, out: "", err: refusal.message() }
+    }
     command.cwd = order.folder.clone()
     command.env = .Some(env.map { it => "${it.0}=${it.1}" })
     let seconds = order.seconds ?? runner.seconds
@@ -332,14 +334,18 @@ pub fn program_path(places: corvi_places.Places, name: str) -> Option<str> needs
     program_in(places.variable("PATH") ?? "", name)
 }
 
-/// The names that a program can go by in a folder: on Windows also with the extensions that are run.
+/// The names that a program can go by in a folder. Windows runs a file for its extension, and one without is for another system: what
+/// npm installs has both.
 fn program_names(name: str) -> Vec<str> {
-    let all: Vec<str> = [name.clone()]
-    if std.os.windows() && !name.contains(".") {
-        for extension in [".exe", ".cmd", ".bat", ".com"] { all.push("$name$extension") }
-    }
+    if !corvi_places.is_windows() { return [name.clone()] }
+    let lower = name.lower()
+    for extension in EXTENSIONS { if lower.ends_with(extension) { return [name.clone()] } }
+    let all: Vec<str> = []
+    for extension in EXTENSIONS { all.push("$name$extension") }
     all
 }
+
+const EXTENSIONS: [str; 4] = [".exe", ".com", ".cmd", ".bat"]
 
 /// The same in the folders of this `PATH`.
 pub fn program_in(path: str, name: str) -> Option<str> needs { std.sys.Fs } {
@@ -348,9 +354,77 @@ pub fn program_in(path: str, name: str) -> Option<str> needs { std.sys.Fs } {
         for candidate in program_names(name) {
             let full = std.path.join(folder, candidate)
             if (try stat_of(full)) is .Ok(it) {
-                if it.kind == .File && (std.os.windows() || it.mode & 0o111 != 0) { return .Some(full) }
+                if it.kind == .File && (corvi_places.is_windows() || it.mode & 0o111 != 0) { return .Some(full) }
             }
         }
     }
     .None
+}
+
+/// The program and its arguments, for a program that is looked for in `path`. Windows starts only what is a program itself, so there
+/// `cmd` runs a `.cmd`, such as those of npm, and `sh` is the one that comes with Git.
+pub fn command_of(words: [str], path: str) -> std.sys.Command needs { std.sys.Fs } fails { Refusal } {
+    let program = started_from(words[0], path)
+    if is_batch(program) {
+        let command = std.sys.command("cmd.exe")
+        command.raw_win_args = .Some(batch_line(program, words[1..words.len()])?)
+        return command
+    }
+    let command = std.sys.command(program)
+    for i in 1..words.len() { command.args.push(words[i].clone()) }
+    command
+}
+
+/// The file that a name starts; the name itself where the system looks for that.
+pub fn started_from(name: str, path: str) -> str needs { std.sys.Fs } {
+    if !corvi_places.is_windows() || name.contains("/") || name.contains("\\") { return name.clone() }
+    if name == "sh" && shell_of_git(path) is .Some(found) { return found }
+    program_in(path, name) ?? name.clone()
+}
+
+/// Whether `command_of` has `cmd` run this program.
+pub fn runs_as_batch(name: str, path: str) -> bool needs { std.sys.Fs } { is_batch(started_from(name, path)) }
+
+fn is_batch(program: str) -> bool {
+    if !corvi_places.is_windows() { return false }
+    let lower = program.lower()
+    lower.ends_with(".cmd") || lower.ends_with(".bat")
+}
+
+/// The `sh` of the Git that is on this `PATH`. That has only git itself there: `cmd/git.exe`, or `mingw64/bin/git.exe` from a terminal of it.
+fn shell_of_git(path: str) -> Option<str> needs { std.sys.Fs } {
+    let folder = std.path.parent(corvi_places.plain(program_in(path, "git") ?? return .None)) ?? return .None
+    for _ in 0..3 {
+        if (try stat_of("$folder/bin/sh.exe")).is_ok() { return .Some("$folder/bin/sh.exe") }
+        folder = std.path.parent(folder) ?? return .None
+    }
+    .None
+}
+
+/// What `cmd` is given to run a batch file with these arguments, and nothing else whatever is in them. It reads a line in its own way: a
+/// quote is written twice, and a variable is replaced also between quotes, which an empty one behind the `%` prevents. Nothing can be
+/// written for the end of a line.
+fn batch_line(script: str, args: [str]) -> str fails { Refusal } {
+    if script.contains("\"") || script.contains("%") { fail wrong("Windows cannot run a file with this name: $script") }
+    let line = "/e:ON /v:OFF /d /c \"\"$script\""
+    for arg in args {
+        if arg.contains("\n") || arg.contains("\r") || arg.contains("\0") { fail wrong("$script is a batch file, which takes no text of more than one line") }
+        line.push(" \"")
+        let slashes: u64 = 0
+        for c: u32 in arg.chars() {
+            if c == 92 { slashes += 1 } else {
+                if c == 34 {
+                    for _ in 0..slashes { line.push("\\") }
+                    line.push("\"")
+                }
+                if c == 37 { line.push("%%cd:~,") }
+                slashes = 0
+            }
+            line.push_scalar(c)
+        }
+        for _ in 0..slashes { line.push("\\") }
+        line.push("\"")
+    }
+    line.push("\"")
+    line
 }

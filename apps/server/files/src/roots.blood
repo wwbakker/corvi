@@ -62,11 +62,11 @@ pub fn sent_root(sent: corvi_api.FileRoot) -> Root fails { corvi_base.Refusal } 
 }
 
 /// A path without links, or as it is when it leads nowhere.
-fn real(path: str) -> str needs { std.sys.Fs } { plain_path(std.sys.Fs.resolve(path) ?? path.clone()) }
+fn real(path: str) -> str needs { std.sys.Fs } { corvi_places.plain(std.sys.Fs.resolve(path) ?? path.clone()) }
 
 /// The path under a folder, `""` for the folder itself; none when it is outside.
 fn under(folder: str, path: str) -> Option<str> {
-    let (one, other) = (plain_path(folder), plain_path(path))
+    let (one, other) = (corvi_places.plain(folder), corvi_places.plain(path))
     if other == one { return .Some("") }
     let prefix = if one.ends_with("/") { one } else { "$one/" }
     if other.starts_with(prefix) { .Some(other[prefix.len()..other.len()].clone()) } else { .None }

@@ -315,3 +315,32 @@ test "a phone is not told what a page showed to somebody who left right after it
         }
     }
 }
+
+test "a batch file gets the words it is given, and runs nothing that is in them" {
+    std.test.assert_eq("plain", batch_line("C:\\a b\\x.cmd", ["one", "two words", ""])?, "/e:ON /v:OFF /d /c \"\"C:\\a b\\x.cmd\" \"one\" \"two words\" \"\"\"")
+    std.test.assert_eq("a quote", batch_line("x.cmd", ["a\" & calc", "b\\\"", "c\\"])?, "/e:ON /v:OFF /d /c \"\"x.cmd\" \"a\"\" & calc\" \"b\\\\\"\"\" \"c\\\\\"\"")
+    std.test.assert_eq("a variable", batch_line("x.cmd", ["%PATH%"])?, "/e:ON /v:OFF /d /c \"\"x.cmd\" \"%%cd:~,%PATH%%cd:~,%\"\"")
+    assert (try batch_line("x.cmd", ["a\nb"])).is_err() && (try batch_line("%x%.cmd", [])).is_err()
+}
+
+@tag("windows") @target(os: "windows")
+test "a batch file and the sh of Git run on Windows" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("corvi base")?
+        defer temp.close_quiet()
+        // npm puts one without an extension beside it, for other systems.
+        std.sys.Fs.write("${temp.path()}/say", std.bytes.of_str("#!/bin/sh\necho wrong\n"))?
+        std.sys.Fs.write("${temp.path()}/say.cmd", std.bytes.of_str("@echo off\r\nsh -c \"printf '%%s|' \\\"$$@\\\"\" sh %*\r\nexit /b 3\r\n"))?
+        let environment = std.sys.Env.vars()
+        let path = "${temp.path()};${corvi_places.variable_in(environment, "PATH") ?? ""}"
+        set_variables(mut environment, [("PATH", path)])
+        let runner = Runner.new(corvi_places.places_of(environment))
+        defer Runner.release(move runner)
+        provide { Running(runner) } {
+            std.test.assert_eq("sh", Commands.run(order(["sh", "-c", "echo $$0; exit 2", "a b"])), Ran { code: 2, out: "a b\n", err: "" })
+            let ran = Commands.run(order(["say", "/compact", "two words", "%PATH%", "a&b", "é"]))
+            std.test.assert_eq("its code", (ran.code, ran.err), (3, ""))
+            assert !ran.out.contains("wrong") && ran.out.contains("two words|%PATH%|a&b|")
+        }
+    }
+}

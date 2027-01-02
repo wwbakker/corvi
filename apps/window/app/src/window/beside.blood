@@ -174,15 +174,12 @@ priv fn Served.begin(mut served: Served) needs { std.sys.Clock, std.sys.Fs, std.
     let log = served.places.log()
     if (try std.path.parent(log)) is .Ok(folder) { let _ = try std.sys.Fs.make_dir_all(folder) }
     let command = if std.os.windows() {
-        let name = if std.os.windows() { "corvi.exe" } else { "corvi" }
-        let cmd = std.sys.command("${served.beside.programs}/$name")
+        let cmd = std.sys.command("${served.beside.programs}/corvi.exe")
         std.sys.arg(mut cmd, "serve")
-        let environment: Vec<(str, str)> = []
-        for (name, value) in served.places.environment { if !name.starts_with("CORVI_") && name != "NODE_ENV" && name != "ELECTRON_RUN_AS_NODE" { environment.push((name.clone(), value.clone())) } }
-        for (name, value) in [("CORVI_PORT", "${served.port}"), ("CORVI_APP_KIND", "app"), ("CORVI_WINDOW", "${std.sys.Process.pid()}")] {
-            environment.retain({ it => it.0 != name })
-            environment.push((name.clone(), value.clone()))
-        }
+        // There is no login shell to ask, so it has what the window has.
+        let own: [(str, str); 3] = [("CORVI_PORT", "${served.port}"), ("CORVI_APP_KIND", "app"), ("CORVI_WINDOW", "${std.sys.Process.pid()}")]
+        let environment = served.places.environment.filter { it => !own.any({ mine => corvi_places.is_same_variable(mine.0, it.0) }) }
+        for (name, value) in own { environment.push((name.clone(), value.clone())) }
         cmd.env = .Some(environment.map { it => "${it.0}=${it.1}" })
         cmd
     } else {
@@ -236,7 +233,7 @@ fn Served.restart(mut served: Served) -> bool needs { std.sys.Clock, std.sys.Fs,
         let .Some(turn) = move turn_to_start(served.places) else { return false }
         served.take_turn(move turn)
     }
-    let _ = try std.sys.Process.kill(served.child[0].pid().to_u64(), 15)
+    corvi_places.ask_to_end(served.places, served.child[0].pid().to_u64())
     served.ending_ns = .Some(std.sys.Clock.now())
     true
 }
@@ -313,10 +310,10 @@ priv fn Served.is_there(mut served: Served) -> bool needs { std.sys.Process } {
 /// Asks it to end, and waits for that: what it does is finished first. The window is gone by then.
 fn Served.end(move served: Served) needs { std.sys.Fs, std.sys.Process } {
     served.end_turn()
-    let Served { child, turn, .. } = move served
+    let Served { child, turn, places, .. } = move served
     give_up(move turn)
     child.drain_with({ move child =>
-        let _ = try std.sys.Process.kill(child.pid().to_u64(), 15)
+        corvi_places.ask_to_end(places, child.pid().to_u64())
         if (try child.wait_within(STOP_NS)) is .Ok(.Some(_)) { let _ = try child.close_exit() } else { child.abort() }
     })
 }

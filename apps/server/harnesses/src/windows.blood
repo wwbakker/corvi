@@ -66,9 +66,13 @@ pub fn Scene.open(scene: Scene, wish: Wish) -> str
     let command = window_command(start)
     if !launch.warning.is_empty() { command = "printf '%s\\n' ${shell_word(launch.warning)}; $command" }
     Trust.give(fit.harness, scene.trusted, folder)
-    let shell = corvi_places.shell(corvi_settings.Settings.places())
-    let words: Vec<str> = [shell.clone()]
-    words.append_cloned(corvi_places.shell_words(shell, command.clone()))
+    let places = corvi_settings.Settings.places()
+    let words: Vec<str> = [corvi_places.line_shell(places), "-c", command.clone()]
+    if corvi_places.is_windows() {
+        let steps = window_steps(start)
+        steps.says = launch.warning.clone()
+        words = steps.words(corvi_terminals.programs_folder(places))
+    }
     corvi_terminals.Terminals.open(scene.place, corvi_terminals.Opening {
         words, folder, is_behind: wish.is_work, label: fit.label.clone()
         command, harness: fit.key.clone(), conversation: wish.session.clone(), env: launch.env, facts: [(corvi_terminals.AGENT, fit.harness.clone())]
