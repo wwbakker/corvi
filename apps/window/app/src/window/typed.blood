@@ -9,8 +9,20 @@ struct Typed {
     is_covered: bool = false
     /// The dialog is gone, and nothing else has the keyboard.
     is_due: bool = false
+    /// What gets the keyboard once it is drawn, also in a dialog: `at` stays what you typed in before that.
+    next: ui.Id = ui.Id.none()
     /// The pointer pressed something else, which has the keyboard since and does nothing with it.
     is_taken: bool = false
+}
+
+/// Whether something is to get the keyboard.
+fn Typed.is_waiting(t: Typed) -> bool { t.is_due || !t.next.is_none() }
+
+/// What is to get the keyboard now; none when nothing waits for that.
+fn Typed.take(mut t: Typed) -> Option<ui.Id> {
+    let next = std.mem.replace(mut t.next, ui.Id.none())
+    if !next.is_none() { return .Some(next) }
+    if std.mem.take(mut t.is_due) && !t.at.is_none() { .Some(t.at) } else { .None }
 }
 
 /// Whether the control does something with every key.
@@ -29,6 +41,7 @@ fn Model.typed_here(m: Model, scene: ui.Scene<Msg>) -> ui.Id {
 /// Remember what is typed in, and see whether a dialog over it went away.
 fn Model.find_typed(mut m: Model, scene: ui.Scene<Msg>) {
     if scene.rect_of(m.typed.at) is .None { m.typed.at = ui.Id.none() }
+    if scene.rect_of(m.typed.next) is .None { m.typed.next = ui.Id.none() }
     if scene.rect_of(under("dialog")) is .Some(_) {
         m.typed.is_covered = true
         return

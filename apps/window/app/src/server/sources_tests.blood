@@ -453,7 +453,9 @@ test "a folder on two computers has the branches of each, on the page and in the
     let answered = 0u64
     for wish in m.wishes.clone() {
         if !(wish.then is .Branches { .. }) { continue }
-        let (_, source) = wish.request.routed()
+        let (request, source) = wish.request.routed()
+        // Each server by its own id of the workspace.
+        if !source.is_empty() { std.test.assert_eq("asked there", request.path, "/repos/branches?path=%2Fr%2Fweb&workspace=main") }
         answered += 1
         m.granted(wish.then, 200, "{\"branches\":[],\"default\":\"origin/${if source.is_empty() { "here" } else { source.clone() }}\"}")
     }

@@ -79,13 +79,16 @@ fn files_of(workspace: str) -> (Vec<Kept>, str) needs { corvi_changes.Changes, c
     (all, problem)
 }
 
+/// What a look copied, where it is in the history, and how the files and their copies looked after that.
+struct Copied { paths: Vec<str>, looks: str, problem: str }
+
 /// Copies what differs, and answers how the files and their copies looked, so that a copy that somebody edits is put right too.
 /// Nothing is taken out of the history's folder: a file that is not there can be on a disk that is not, and its last version is what
 /// somebody will look for. One that cannot be copied stops no other, and is tried again with the next look.
-fn copy_new(folder: str, files: [Kept], before: str) -> (str, str) needs { std.sys.Fs } {
+fn copy_new(folder: str, files: [Kept], before: str) -> Copied needs { std.sys.Fs } {
     let known: std.Set<str> = std.Set.new()
     for one in before.split("\n") { known.insert(one.clone()) }
-    let (looks, problem): (Vec<str>, str) = ([], "")
+    let (paths, looks, problem): (Vec<str>, Vec<str>, str) = ([], [], "")
     for file in files {
         // Before it is read: what is written meanwhile looks different the next time.
         let signature = corvi_base.signature_of(file.from)
@@ -96,6 +99,7 @@ fn copy_new(folder: str, files: [Kept], before: str) -> (str, str) needs { std.s
                 let bytes = std.sys.Fs.read(file.from)?
                 if !((try std.sys.Fs.read(to)) is .Ok(there) && there == bytes) {
                     std.sys.Fs.make_dir_all(std.path.parent(to) ?? folder)?
+                    paths.push(file.to.clone())
                     corvi_base.write_with(to, bytes, 0o600)?
                 }
             }
@@ -107,7 +111,7 @@ fn copy_new(folder: str, files: [Kept], before: str) -> (str, str) needs { std.s
         }
         looks.push("$signature ${corvi_base.signature_of(to)} ${file.to}")
     }
-    (std.text.join(looks, "\n"), problem)
+    Copied { paths, looks: std.text.join(looks, "\n"), problem }
 }
 
 /// Brings the history up to date with the files.
@@ -125,13 +129,22 @@ fn keep(workspace: str, folder: str) needs { Keeping } fails { corvi_base.Refusa
     }
     corvi_git.ignore_nothing(folder)?
     // Before anything is copied: it would be in the way of who reads an older version there, and goes back.
-    if corvi_git.branch(folder).is_none() { fail corvi_base.conflict("an older version is checked out in $folder: go back to its branch with git switch") }
+    must_be_on_a_branch(folder)?
     if corvi_git.in_progress(corvi_git.must_be_repository(folder)?) is .Some(what) { fail corvi_base.conflict("git is in the middle of $what in $folder") }
-    let (looks, problem) = copy_new(folder, files, before)
-    corvi_changes.Changes.remember(name, looks)
+    let copied = copy_new(folder, files, before)
     let changed = corvi_git.uncommitted(folder)?
+    // Somebody may have checked out an older version since. What is left is the time until git commits: it cannot be asked for both at once.
+    if !changed.is_empty() && (try must_be_on_a_branch(folder)) is .Err(refusal) {
+        corvi_git.put_back(folder, copied.paths)?
+        fail refusal
+    }
+    corvi_changes.Changes.remember(name, copied.looks)
     if !changed.is_empty() { let _ = corvi_git.commit_all(folder, corvi_git.message_for(changed), "Corvi", "corvi@localhost")? }
-    for one in [problem, unknown] { if !one.is_empty() { fail corvi_base.broken(one) } }
+    for one in [copied.problem, unknown] { if !one.is_empty() { fail corvi_base.broken(one) } }
+}
+
+fn must_be_on_a_branch(folder: str) needs { corvi_base.Commands } fails { corvi_base.Refusal } {
+    if !corvi_git.is_on_a_branch(folder)? { fail corvi_base.conflict("an older version is checked out in $folder: go back to its branch with git switch") }
 }
 
 fn is_there(folder: str) -> bool needs { std.sys.Fs } { (try corvi_base.stat_of(folder)) is .Ok(_) }

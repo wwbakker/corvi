@@ -11,7 +11,6 @@ priv fn Desk.typing(keys: str) -> Desk {
 
 priv fn Desk.with_power(mut d: Desk) {
     assert d.click("$FOOT/power")
-    d.settle_caps()
     assert d.m.dialog() == .Some(.Power) && d.w.focused().is_none()
 }
 
@@ -32,7 +31,6 @@ test "what you typed in has the keyboard again after a dialog, however that is c
                     d.show()
                 }
             }
-            d.settle_caps()
             assert d.m.dialog() is .None && d.w.focused() == typed
         }
     }
@@ -40,7 +38,6 @@ test "what you typed in has the keyboard again after a dialog, however that is c
 
 test "a dialog over a page where you typed in nothing leaves it so, and one that leads on gives the keyboard to that" {
     let d = Desk.opened([.Go(.Archive)])
-    d.settle_caps()
     d.with_power()
     d.stroke(.Escape)
     assert d.w.focused().is_none()
@@ -48,7 +45,6 @@ test "a dialog over a page where you typed in nothing leaves it so, and one that
     away.with_power()
     away.w.input_with(mut away.m, .Key { key: .Escape }, draw) { mut m, move _msg, move cmds => answer(mut m, .Go(.Workspace { at: 0, view: .Files }), move cmds) }
     away.show()
-    away.settle_caps()
     assert away.m.dialog() is .None && away.w.focused() == away.m.tree_keys()
 }
 
@@ -77,12 +73,10 @@ test "a new terminal has the keyboard, however it is started, and not what you t
         d.lead_with("s")
         assert d.m.dialog() == .Some(.NewTerminal) && d.w.focused() == new_choices()
         d.send(key)
-        d.settle_caps()
         assert d.m.dialog() is .None && d.w.focused() == d.m.pane_area()
         // Also after the next dialog, when nothing was typed in between.
         d.with_power()
         d.stroke(.Escape)
-        d.settle_caps()
         assert d.w.focused() == d.m.pane_area()
     }
 }
@@ -91,12 +85,10 @@ test "what is typed while the first terminal is on its way does not go into the 
     let d = Desk.typing_beside_shells()
     d.m.terminals = []
     d.show()
-    d.settle_caps()
     let plan = d.w.focused()
     assert !plan.is_none()
     d.lead_with("s")
     d.send(.Commit { text: "1" })
-    d.settle_caps()
     assert d.m.dialog() is .None && d.w.focused() != plan
 }
 
@@ -105,7 +97,6 @@ test "the terminal has the keyboard when its view is put away and when that is b
         let d = Desk.typing_beside_shells()
         for _ in 0..2 {
             assert d.click("body/page/work/$control")
-            d.settle_caps()
         }
         assert d.m.split_now() is .Both && d.w.focused() == d.m.pane_area()
     }
@@ -113,7 +104,6 @@ test "the terminal has the keyboard when its view is put away and when that is b
 
 test "the agent that the tray leads to has the keyboard, also when its page was there already" {
     let d = Desk.typing_beside_shells()
-    d.settle_caps()
     let plan = d.w.focused()
     let own = d.m.terminal
     for i in 0..d.m.terminals.len() { d.m.terminals[i].agent_state = if i == own { .Waiting } else { .Working } }
@@ -132,14 +122,12 @@ priv fn Desk.click_slowly(mut d: Desk, id: ui.Id) -> bool {
     let (x, y) = (at.x + at.w / 2.0, at.y + at.h / 2.0)
     for ev in [ui.Input.Move { x, y }, .Down { x, y }, .Up { x, y }] {
         d.send(ev)
-        d.settle_caps()
     }
     true
 }
 
 test "you go on typing where you were after a menu that was opened with the pointer" {
     let d = Desk.typing("j")
-    d.settle_caps()
     let plan = d.w.focused()
     assert !plan.is_none()
     // Closed without a choice, whichever menu it is.
@@ -151,7 +139,6 @@ test "you go on typing where you were after a menu that was opened with the poin
     // Who came to the button with the keys goes on there. In the plan Tab is a letter.
     let button = d.m.menu_button(.Actions)
     d.click_at(3.0, 3.0)
-    d.settle_caps()
     for _ in 0..200 { if d.w.focused() != button { d.stroke(.Tab) } }
     assert d.w.focused() == button
     d.stroke(.Enter)
@@ -175,7 +162,6 @@ test "a new change from a project's menu begins in its text, also when the page 
         d.m.update(.Go(.Project { at: 1, view: .Overview }))
         d.show()
         assert d.click_slowly(d.m.menu_button(.Actions)) && d.take("New change…")
-        d.settle_caps()
         std.test.assert_eq("with its repositories open: $has_tab", d.m.screen is .NewIdea && d.w.focused() == idea_field(), true)
     }
 }
@@ -184,12 +170,9 @@ test "a dialog over a page with a browser of the disk gives the keyboard back to
     let d = Desk.opened([.Go(.NewIdea), .Flip(.IdeaRepositories)])
     let plan = idea_field()
     assert d.click_slowly(plan) && d.w.focused() == plan
-    d.settle_caps()
     assert d.click("$FOOT/feedback")
-    d.settle_caps()
     assert d.m.dialog() == .Some(.NewFeedback) && d.w.focused() == scrolled_field("description")
     d.stroke(.Escape)
-    d.settle_caps()
     assert d.m.dialog() is .None && d.m.is_looking(.Page) && d.w.focused() == plan
 }
 
@@ -198,7 +181,6 @@ test "what Corvi tells in the corner is put away, and you go on where you typed,
         let d = if of == "terminal" { Desk.with_shell() } else { Desk.opened([.Go(.Change { at: 2, view: .Plan })]) }
         if of == "terminal" { assert d.click_on(d.m.pane_area()) }
         if of == "text" { assert d.click_on(d.m.pads_on_screen()[0].1.child("pad")) }
-        d.settle_caps()
         let was = d.w.focused()
         assert was.is_none() == of.is_empty()
         for put_away in ["notice", "called", "update"] {
@@ -211,7 +193,6 @@ test "what Corvi tells in the corner is put away, and you go on where you typed,
             let Some(r) = d.w.rect_of(under(put_away).child("toast").child("close")) else { assert false; return }
             let (x, y) = (r.x + r.w / 2.0, r.y + r.h / 2.0)
             d.send(.Down { x, y })
-            d.settle_caps()
             d.send(.Up { x, y })
             assert d.w.rect_of(under(put_away)) is .None && d.w.focused() == was
         }

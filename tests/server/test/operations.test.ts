@@ -308,6 +308,39 @@ test.concurrent("a project has its schedules and its queue", async () => {
   await api.post("/api/projects/shop/schedule-approvals", { target, revision });
   await said(schedule);
 
+  // Its agent can choose what a change is made with.
+  await corvi.write(
+    "projects/main/shop/quick.harness.md",
+    "---\nlabel: Quick\nharness: claude\nmodel: small\neffort: low\n---\n",
+  );
+  const pane = { env: { CORVI_PROJECT_ID: "shop", CORVI_PROJECT_WORKSPACE: "main" } };
+  const listed = await run(["harness", "profile", "list"], pane);
+  expect([listed.code, listed.out]).toEqual([
+    0,
+    expect.stringContaining("project:quick\tclaude\tQuick\t(model: small, effort: low)"),
+  ]);
+  const one = await run(["harness", "profile", "show", "quick"], pane);
+  expect([one.code, one.out]).toEqual([
+    0,
+    expect.stringContaining("Quick\tclaude\t(model: small, effort: low)"),
+  ]);
+  // Pi's has a resolved view, and says the same of itself.
+  await corvi.write(
+    "projects/main/shop/deep.harness.md",
+    "---\nlabel: Deep\nharness: pi\nmodel: some/large\neffort: high\n---\n",
+  );
+  const deep = await run(["harness", "profile", "show", "deep"], pane);
+  expect([deep.code, deep.out]).toEqual([
+    0,
+    expect.stringContaining("Deep\tpi\t(model: some/large, effort: high)"),
+  ]);
+  expect(deep.out).toContain("chain: deep");
+  expect((await run(["harness", "profile", "show", "slow"], pane)).code).toBe(4);
+  // A change that is named goes before the pane's project, and OP-1 is of none.
+  const ofChange = await run(["--change", "OP-1", "harness", "profile", "list"], pane);
+  expect([ofChange.code, ofChange.out]).toEqual([0, expect.stringContaining("harness:pi")]);
+  expect(ofChange.out).not.toContain("project:");
+
   const repositories = [{ path: shop, location: "new", branch: { kind: "change" } }];
   const { id } = (await api.post("/api/feedback", { description: "Pick me", repositories })).body;
   await api.patch(`/api/feedback/${id}`, { pickup: { workflow: "feature" } });
@@ -324,6 +357,13 @@ test.concurrent("a project has its schedules and its queue", async () => {
   expect(await said(["orchestrator", "status", ...about])).toContain("Pick me");
   noted(["orchestrator", "await"]);
   expect((await run(["orchestrator", "await", ...about])).code).toBeOneOf([0, 6]);
+});
+
+test("a trial is scored", async () => {
+  const names = ["--benchmark", "efforts", "--task", "login", "--approach", "high"];
+  await said(["change", "create", "OP-TRIAL", "--title", "Login", ...names]);
+  noted(["change", "score"]);
+  expect((await run(["--change", "OP-TRIAL", "change", "score", "7"])).code).toBe(0);
 });
 
 test("what happened is all in the events, and then the change ends", async () => {

@@ -192,6 +192,7 @@
     "POST /api/remotes/:source/availability/retry": "RemoteAvailabilities",
     "GET /api/remotes/availability": "RemoteAvailabilities",
     "GET /api/repos": "Directories",
+    "POST /api/repos": "Directory",
     "GET /api/repos/branches": "BranchList",
     "GET /api/repos/recent": "RecentRepositories",
     "GET /api/schedules/next": "ScheduleTimes",
@@ -272,6 +273,7 @@
     "POST /api/power/arm": "PowerTargets",
     "POST /api/power/disarm": "PowerTargets",
     "POST /api/projects": "ProjectCreate",
+    "POST /api/repos": "NewRepository",
     "PATCH /api/projects/:id": "ProjectUpdate",
     "POST /api/projects/:id/clone": "ProjectClone",
     "PUT /api/projects/:id/remote": "ProjectClone",
@@ -379,7 +381,14 @@
       "title?": "string",
       "subagentHarnessProfile?": { "|": ["string", "null"] },
       "userHarnessProfile?": { "|": ["string", "null"] },
-      "project?": { "|": ["string", "null"] }
+      "project?": { "|": ["string", "null"] },
+      "score?": "number"
+    },
+    "ChangeTrial": {
+      "benchmark": "string",
+      "task": "string",
+      "approach": "string",
+      "score?": "number"
     },
     "ChangeQuestions": { "questions": ["Question"], "unread": "number" },
     "ChangeState": {
@@ -409,6 +418,7 @@
       "inactiveSince?": "string",
       "startedAt?": "string",
       "feedback?": ["ChangeFeedback"],
+      "trial?": "ChangeTrial",
       "revision?": "number",
       "userHarnessProfile?": "string",
       "subagentHarnessProfile?": "string",
@@ -539,7 +549,8 @@
       "plan?": "string",
       "workflow?": "string",
       "startAgent?": "boolean",
-      "session?": "string"
+      "session?": "string",
+      "trial?": "ChangeTrial"
     },
     "Deletion": {
       "file": "string",
@@ -955,9 +966,16 @@
       "title": "string",
       "counted?": "boolean",
       "completedAt?": "string",
+      "trial?": "InsightTrial",
       "model?": "string",
       "harness?": "string",
       "workflow?": "string"
+    },
+    "InsightTrial": {
+      "benchmark": "string",
+      "task": "string",
+      "approach": "string",
+      "counted?": "boolean"
     },
     "InsightCosts": {
       "days": "number",
@@ -968,7 +986,7 @@
     "InsightDay": { "day": "string", "runs": "number", "median": "number", "slowest": "number" },
     "InsightFact": {
       "measure": {
-        "=": ["time", "waiting", "ci-time", "tokens", "review-rounds", "commits", "lines"]
+        "=": ["time", "waiting", "ci-time", "tokens", "review-rounds", "commits", "lines", "score"]
       },
       "at?": "string",
       "value": "number",
@@ -1475,6 +1493,7 @@
       "name": "string",
       "unsafe?": { "kind": "string", "text": "string" }
     },
+    "NewRepository": { "folder": "string", "name": "string", "workspace?": "string" },
     "ReposRequest": { "checkouts": ["CheckoutSpec"], "force?": "boolean" },
     "CheckTold": { "name": "string", "url?": "string", "reason?": "string", "job?": "string" },
     "ChecksAwaited": {

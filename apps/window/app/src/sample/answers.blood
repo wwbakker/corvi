@@ -18,6 +18,8 @@ pub struct Sample {
     reviews_sent: Vec<str> = []
     /// How many things were made.
     count: u64 = 0
+    /// The paths of the repositories that were made.
+    repositories: Vec<str> = []
     /// What was read and is not in here.
     missed: Vec<str> = []
 }
@@ -170,7 +172,7 @@ priv fn Sample.read(s: Sample, q: Query) -> Option<str> {
         "repos" => match q.part(1) {
             "branches" => .Some(std.json.encode(corvi_api.BranchList { branches: ["main", "develop"], default: "main" }))
             "recent" => .Some(std.json.encode(sample_recent()))
-            _ => .Some(std.json.encode(directories_of(q.get("path"), !q.get("hidden").is_empty()) ?? return .None))
+            _ => .Some(std.json.encode(directories_of(s.repositories, q.get("path"), !q.get("hidden").is_empty()) ?? return .None))
         }
         "schedules" => .Some(std.json.encode(corvi_api.ScheduleTimes { next: ["2026-11-23T09:00:00Z", "2026-11-30T09:00:00Z", "2026-12-07T09:00:00Z"] }))
         _ => .None
@@ -329,6 +331,7 @@ priv fn Sample.read_projects(s: Sample, q: Query) -> Option<str> {
 /// Do it, and say what the server would; none when it is refused.
 priv fn Sample.change(mut s: Sample, method: str, q: Query, body: str) -> Option<str> {
     match q.part(0) {
+        "repos" => s.make_repository((try std.json.decode<corvi_api.NewRepository>(body)).ok() ?? return .None)
         "changes" => {
             if q.part(1).is_empty() { return s.make_change(body) }
             let at = s.place(q.part(1)) ?? return .None

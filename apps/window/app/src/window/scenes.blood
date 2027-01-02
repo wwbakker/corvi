@@ -48,6 +48,7 @@ pub fn scenes() -> Vec<Scene> {
         ] }
         Scene { name: "new-idea-repositories", msgs: [.Go(.NewIdea), .Flip(.IdeaRepositories), .ToggleRepository("/repositories/example-web"), drawn_menu("body/page/behind/sheet/form/side/fields/inside/repositories/picked-0/asks/0 base/button", ["main", "develop", "release/2.4"])] }
         Scene { name: "new-idea-browser", msgs: [.Go(.NewIdea), .Flip(.IdeaRepositories), .Disk(.Press("/repositories/example-web")), .Disk(.Press("/repositories/example-web/packages")), .Disk(.Take("/repositories/example-web/packages/icons"))] }
+        Scene { name: "new-idea-new-repository", msgs: [.Go(.NewIdea), .Flip(.IdeaRepositories), .Disk(.AskNew(.None)), .Disk(.NewName("example-mail"))] }
         Scene { name: "new-idea-browser-behind", msgs: [.Go(.NewIdea), .Flip(.IdeaRepositories), .Disk(.Press("/repositories/example-web")), .Show(.NewFeedback), .Disk(.Open { destination: .Repository, from: "/repositories/tools", workspace: "default" }), .Disk(.Take("/repositories/tools/release"))] }
         Scene { name: "new-idea-project", msgs: [.Go(.NewIdea), .Show(.IdeaProject)] }
         Scene { name: "new-idea-issue", msgs: [.Go(.NewIdea), .Issue(.Ask { tracker: "jira", is_idea: true })] }
@@ -120,6 +121,8 @@ pub fn scenes() -> Vec<Scene> {
         Scene { name: "project-insights-models", msgs: [.Go(.Project { at: 1, view: .Insights }), .Insight(.Cost(.Measure("tokens"))), .Insight(.Cost(.Per("change"))), .Insight(.Cost(.By("model")))] }
         Scene { name: "project-insights-changes", msgs: [.Go(.Project { at: 1, view: .Insights }), .Insight(.Cost(.Per("lines"))), .Insight(.Cost(.By("model"))), .Insight(.Cost(.Into("claude-opus-5-6")))] }
         Scene { name: "project-insights-lines", msgs: [.Go(.Project { at: 1, view: .Insights }), .Insight(.Cost(.Measure("tokens"))), .Insight(.Cost(.Split("model"))), .Insight(.Point { chart: "costs", at: .Some(12) })] }
+        Scene { name: "project-insights-benchmarks", msgs: [.Go(.Project { at: 1, view: .Insights }), .Insight(.Cost(.By("benchmark")))] }
+        Scene { name: "project-insights-approaches", msgs: [.Go(.Project { at: 1, view: .Insights }), .Insight(.Cost(.By("benchmark"))), .Insight(.Cost(.Into("High or medium effort"))), .Insight(.Cost(.Measure("score")))] }
         Scene { name: "project-insights-runs", msgs: [.Go(.Project { at: 1, view: .Insights }), .Insight(.Rank { kind: "command", name: "bun run test" }), .Insight(.Point { chart: "runs", at: .Some(14) })] }
         Scene { name: "project-insights-graph", msgs: [.Go(.Project { at: 2, view: .Insights }), .Insight(.Point { chart: "workspace:time-per-command.query.md", at: .Some(20) })] }
         Scene { name: "feedback", msgs: [.Go(.Feedback)] }

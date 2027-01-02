@@ -18,14 +18,11 @@ pub fn harness_told(h: corvi_api.Harness) -> str {
     where
 }
 
-/// What a request for a directory's directories is: where it is, else where a workspace starts.
+/// What a request for a directory's directories is: where it is, else where a workspace starts. The workspace says whose computer it is on too.
 pub fn directories_path(path: str, workspace: str, is_hidden: bool) -> str {
-    let out = "/repos"
-    let sign = "?"
-    if !path.is_empty() || !workspace.is_empty() {
-        out.push("$sign${if path.is_empty() { "workspace=${escaped(workspace)}" } else { "path=${escaped(path)}" }}")
-        sign = "&"
-    }
-    if is_hidden { out.push("${sign}hidden=1") }
-    out
+    let asked: Vec<str> = []
+    if !path.is_empty() { asked.push("path=${escaped(path)}") }
+    if !workspace.is_empty() { asked.push("workspace=${escaped(workspace)}") }
+    if is_hidden { asked.push("hidden=1") }
+    if asked.is_empty() { "/repos" } else { "/repos?${std.text.join(asked, "&")}" }
 }

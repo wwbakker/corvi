@@ -80,6 +80,11 @@ fn record_of_visit(visit: corvi_change_workflow.Visit, owner: Owner, waits: Vec<
     })
 }
 
+/// When the work on a change was over; empty while it is not. A cancelled change can be opened again, and then goes on where it was. A
+/// trial of a benchmark is never completed: it is over once it is cancelled. One that is opened again after all keeps the record of the
+/// step that was cut off, and not what that step took later, which is accepted since a trial is made to be thrown away.
+fn ended_at(change: corvi_changes.Change) -> str { if change.state == .Completed || (change.trial.is_some() && change.state == .Cancelled) { change.completed_at.clone() } else { "" } }
+
 /// Makes records of the workflows that are not as they were at the last look, also those in the archive. Answers how all are now.
 fn look_at_workflows(before: Vec<SeenWorkflow>, mut done: Vec<Record>) -> Vec<SeenWorkflow> needs { Looking } {
     let known: std.Map<str, str> = std.Map.new()
@@ -88,8 +93,7 @@ fn look_at_workflows(before: Vec<SeenWorkflow>, mut done: Vec<Record>) -> Vec<Se
     let all: Vec<SeenWorkflow> = []
     for change in corvi_changes.Changes.all() {
         let stat = (try corvi_base.stat_of("${change.folder}/${corvi_change_workflow.FILE}")).ok() ?? continue
-        // A cancelled change can be opened again, and then goes on where it was.
-        let completed_at = if change.state == .Completed { change.completed_at.clone() } else { "" }
+        let completed_at = ended_at(change)
         let seen = "${stat.modified.ns} ${stat.len} $completed_at"
         // One that could not be read is not seen, so the next look tries again.
         if (known.get(change.id) ?? "") == seen || take_workflow(change, completed_at, now, mut done) { all.push(SeenWorkflow { change: change.id.clone(), seen }) }

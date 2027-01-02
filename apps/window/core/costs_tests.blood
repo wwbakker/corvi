@@ -146,3 +146,69 @@ test "per line by repository has what names none, as the time of a change in sev
     // The second has no lines in the repository that its CI ran for, and the first has no CI at all.
     assert cost_rows(costs, CostChoice { measure: "ci-time", ..choice.clone() }).is_empty() && cost_unknown(costs, CostChoice { measure: "ci-time", ..choice.clone() }) == 2
 }
+
+priv fn a_trial(id: str, task: str, approach: str, ended_at: str) -> corvi_api.InsightChange {
+    corvi_api.InsightChange { is_counted: .None, trial: .Some(corvi_api.InsightTrial { benchmark: "efforts", task: task.clone(), approach: approach.clone(), is_counted: if ended_at.is_empty() { .None } else { .Some(true) } }), ..a_change(id, "large", ended_at) }
+}
+
+/// The same, with five trials of a benchmark: one goes on, and one that ended has no score.
+priv fn with_trials() -> corvi_api.InsightCosts {
+    let costs = some_costs()
+    let done = "2026-12-04T12:00:00.000Z"
+    for one in [a_trial("t1", "login", "high", done), a_trial("t2", "search", "high", done), a_trial("t3", "login", "low", done), a_trial("t4", "search", "low", done), a_trial("t5", "export", "low", "")] { costs.changes.push(one.clone()) }
+    for (at, seconds) in [(4u64, 50.0f64), (5, 70.0), (6, 20.0), (7, 30.0), (8, 5000.0)] { costs.facts.push(a_fact("time", "04", .Some(at), seconds, "Build")) }
+    for (at, score) in [(4u64, 9.0f64), (5, 8.0), (6, 0.0)] { costs.facts.push(a_fact("score", "04", .Some(at), score, "")) }
+    costs
+}
+
+priv fn rows_with_trials(choice: CostChoice) -> Vec<str> { cost_rows(with_trials(), choice).map { it => "${it.name} ${number_told(it.value)} ${it.changes}" } }
+
+test "trials are in all that was spent, and in no number for each ordinary change" {
+    let costs = with_trials()
+    for per in [PER_CHANGE, PER_LINES] { for by in ["model", "step", BY_CHANGE] {
+        let choice = CostChoice { per: per.clone(), by: by.clone() }
+        std.test.assert_eq("rows", cost_rows(costs, choice), cost_rows(some_costs(), choice))
+        assert cost_unknown(costs, choice) == cost_unknown(some_costs(), choice)
+    } }
+    std.test.assert_eq("in all", rows_with_trials(CostChoice { by: "benchmark" }), ["efforts 5,170 5", " 1,370 4"])
+    assert cost_name(costs, "benchmark", "") == "No benchmark"
+}
+
+test "a click on a benchmark compares its approaches, each by its trials that ended" {
+    let choice = CostChoice { by: "benchmark" }.into("efforts")
+    std.test.assert_eq("choice", choice, CostChoice { per: PER_CHANGE, by: "approach", filters: [("benchmark", "efforts")] })
+    std.test.assert_eq("settled", choice.settled(with_trials()), choice)
+    std.test.assert_eq("approaches", rows_with_trials(choice), ["high 60 2", "low 25 2"])
+    std.test.assert_eq("tasks", rows_with_trials(CostChoice { by: "task", ..choice.clone() }), ["search 50 2", "login 35 2"])
+    std.test.assert_eq("pers", pers_of(choice), [(IN_ALL, "In all"), (PER_CHANGE, "Per trial")])
+    // What is of no benchmark is ordinary work.
+    std.test.assert_eq("none", CostChoice { by: "benchmark" }.into(""), CostChoice { by: BY_CHANGE, filters: [("benchmark", "")] })
+}
+
+test "a score is for each trial, and one without is left out and not 0" {
+    let costs = with_trials()
+    let choice = CostChoice { measure: "score", by: "approach" }.settled(costs)
+    assert choice.per == PER_CHANGE
+    std.test.assert_eq("approaches", rows_with_trials(choice), ["high 8.5 2", "low 0 1"])
+    assert cost_unknown(costs, choice) == 1
+    assert cost_unknown(costs, CostChoice { filters: [("approach", "high")], ..choice.clone() }) == 0
+}
+
+test "a score is of the whole trial, so a repository that was picked for another measure takes none away" {
+    let costs = with_trials()
+    for i in 0..costs.facts.len() { if costs.facts[i].measure == "time" { costs.facts[i].repository = if costs.facts[i].change == .Some(4) { "one" } else { "two" } } }
+    let time = CostChoice { by: "approach", per: PER_CHANGE, filters: [("benchmark", "efforts"), ("repository", "two")] }
+    std.test.assert_eq("time", cost_rows(costs, time).map({ it => "${it.name} ${number_told(it.value)} ${it.changes}" }), ["high 70 1", "low 25 2"])
+    let score = CostChoice { measure: "score", ..time.clone() }
+    assert !score.counts("repository")
+    std.test.assert_eq("score", cost_rows(costs, score).map({ it => "${it.name} ${number_told(it.value)} ${it.changes}" }), ["high 8.5 2", "low 0 1"])
+    assert cost_unknown(costs, score) == 1
+}
+
+test "a score, an approach and a task are only offered where there are trials" {
+    assert !measures_in(some_costs()).any({ it => it.0 == "score" }) && measures_in(with_trials()).any({ it => it.0 == "score" })
+    std.test.assert_eq("no score here", CostChoice { measure: "score", by: "approach" }.settled(some_costs()), CostChoice {})
+    std.test.assert_eq("ordinary", groupings(with_trials(), CostChoice {}), ["at", "change", "model", "benchmark", "step"])
+    std.test.assert_eq("per change", groupings(with_trials(), CostChoice { per: PER_CHANGE }), ["at", "change", "model", "step"])
+    std.test.assert_eq("trials", groupings(with_trials(), CostChoice { per: PER_CHANGE, filters: [("benchmark", "efforts")] }), ["at", "change", "approach", "task"])
+}

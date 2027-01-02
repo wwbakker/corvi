@@ -415,13 +415,18 @@ fn Model.toggle_repository(mut m: Model, path: str) {
     m.edit_repositories(m.top_layer()) { mut all => if all.any({ one => one.path == path }) { all.retain({ one => one.path != path }) } else { all.push(corvi_api.CheckoutSpec { path: path.clone() }) } }
 }
 
+/// Take a repository with the picks of this layer, whatever lies over it now.
+fn Model.pick_repository(mut m: Model, of: Layer, path: str) {
+    m.edit_repositories(of) { mut all => if !all.any({ one => one.path == path }) { all.push(corvi_api.CheckoutSpec { path: path.clone() }) } }
+}
+
 /// The path that was typed counts as picked.
 fn Model.take_typed_repository(mut m: Model) {
     let of = m.top_layer()
     let path = m.finder(of).typed.trim().clone()
     if path.is_empty() { return }
     m.edit_finder(of) { mut it => it.typed = "" }
-    m.edit_repositories(of) { mut all => if !all.any({ one => one.path == path }) { all.push(corvi_api.CheckoutSpec { path: path.clone() }) } }
+    m.pick_repository(of, path)
 }
 
 // --- A new idea

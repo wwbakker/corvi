@@ -151,6 +151,40 @@ test("the work on a change begins once, and not when it is over", async () => {
   expect((await api.post("/api/changes/NO-CHANGE/start")).status).toBe(404);
 });
 
+test("a trial of a benchmark keeps what it is of, and gets a score while it is open", async () => {
+  const trial = { benchmark: "efforts", task: "login", approach: "high" };
+  const made = await idea("CH-TRIAL", { trial: { ...trial, approach: " high " } });
+  expect([made.status, made.body.change.trial]).toEqual([201, trial]);
+  const score = (id: string, value: unknown): Promise<Answer> =>
+    api.patch(`/api/changes/${id}`, { score: value });
+  for (const value of [11, -1, 7.5, "7"]) expect((await score("CH-TRIAL", value)).status).toBe(400);
+  expect((await score("CH-1", 7)).status).toBe(400);
+  expect((await score("CH-TRIAL", 7)).body.trial).toEqual({ ...trial, score: 7 });
+  expect((await score("CH-TRIAL", 0)).body.trial).toEqual({ ...trial, score: 0 });
+  // Another edit leaves it as it is.
+  expect((await api.patch("/api/changes/CH-TRIAL", { title: "Again" })).body.trial.score).toBe(0);
+  expect((await api.post("/api/changes/CH-TRIAL/cancel", {})).status).toBe(200);
+  expect((await score("CH-TRIAL", 9)).status).toBe(409);
+
+  // Characters, and not bytes.
+  const long = { ...trial, approach: "ü".repeat(80) };
+  expect((await idea("CH-LONG", { trial: long })).body.change.trial).toEqual(long);
+  // A trial that somebody broke by hand does not become an ordinary change, which could be merged.
+  const record = await corvi.json("changes", "CH-LONG", "change.json");
+  await corvi.write("changes/CH-LONG/change.json", JSON.stringify({ ...record, trial: true }));
+  expect((await api.post("/api/changes/CH-LONG/complete", { force: true })).status).not.toBe(200);
+  await corvi.write("changes/CH-LONG/change.json", JSON.stringify(record));
+  expect((await api.get("/api/changes/CH-LONG")).body.trial).toEqual(long);
+
+  for (const wrong of [
+    { ...trial, task: " " },
+    { ...trial, score: 3 },
+    { ...trial, approach: "x".repeat(81) },
+  ])
+    expect((await idea("CH-NO-TRIAL", { trial: wrong })).status).toBe(400);
+  expect((await api.get("/api/changes/CH-NO-TRIAL")).status).toBe(404);
+});
+
 test("a plan is saved against the version that was read", async () => {
   const read = async (): Promise<{ text: string; revision: string }> =>
     (await api.get("/api/changes/CH-1/plan")).body;

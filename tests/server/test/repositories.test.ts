@@ -45,7 +45,22 @@ test("the branches a change can start from are the remote's as they are now, its
   const asked = await api.get(`/api/repos/branches?path=${encodeURIComponent(one)}`);
   expect(asked.body.branches).toContain("origin/of-a-colleague");
   expect(asked.body.default).toBe(asked.body.branches[0]);
-  expect((await api.get(`/api/repos/branches?path=${encodeURIComponent(two)}`)).body.branches).toEqual([]);
+});
+
+test("a repository without a remote has its own branches to start from, and its usual one first", async () => {
+  const branches = async (path: string): Promise<unknown> =>
+    (await api.get(`/api/repos/branches?path=${encodeURIComponent(path)}`)).body;
+  expect(await branches(two)).toEqual({ branches: ["main"], default: "main" });
+  const alone = await repository(corvi.root(), "alone");
+  await git(alone, "branch", "--move", "main", "trunk");
+  await git(alone, "branch", "other");
+  // Nothing says which is the usual one: work starts from what is checked out.
+  expect(await branches(alone)).toEqual({ branches: ["trunk", "other"], default: "trunk" });
+  await git(alone, "branch", "master");
+  expect(await branches(alone)).toMatchObject({ default: "master" });
+  const empty = join(corvi.root(), "empty");
+  await git(corvi.root(), "init", "--quiet", empty);
+  expect(await branches(empty)).toEqual({ branches: [] });
 });
 
 test("a repository can join a change, which makes its worktree", async () => {

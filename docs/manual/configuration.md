@@ -273,7 +273,7 @@ To run a prompt, a script or a workflow at set times, make a [schedule](interfac
 A script for the window you are on runs only in a plain shell, and a prompt for it only into an
 agent: elsewhere it is faint in the menu, where it says why when you pick it, and the CLI's run is refused.
 
-Corvi ships four prompts. `brief` (**Send PLAN.md instructions**) asks an agent to work the plan out with you before it builds anything. `workflow`
+Corvi ships five prompts. `brief` (**Send PLAN.md instructions**) asks an agent to work the plan out with you before it builds anything. `workflow`
 (**Follow the workflow**) is the prompt the workflow step button's first entry pastes, and the
 first prompt of an agent a change starts on its workflow: it tells the agent to read the workflow
 and its current step through Corvi's tools and go on. Sent from the menu (or `corvi prompt run`) on
@@ -287,6 +287,11 @@ workflows and the transcripts of the project's changes for what makes the work s
 makes a change with an agent of its own for each, no more at once than there are free slots. Where one has a real trade-off, the agent of that
 change asks you before it builds anything. What it found and did goes in `improvements.md` in the project's folder, and the next run
 looks there whether it helped.
+
+`benchmark` (**Compare approaches with a benchmark**) is offered in projects as well. Its agent finds out which of two ways of working is the better one, such as two
+models, two efforts or two workflows. It has both do the same few tasks again, which are finished changes of the project, from the commit that each started
+at. Those [trials](changes.md#trials) cost what such work costs: it says how much that is, and waits for your answer before it starts any. It then scores
+what came out, and writes the result in `benchmarks/` in the project's folder. It changes no workflow or profile by itself.
 
 The body is filled with the change's facts when it runs: `{id}`, `{title}`, `{branch}`, `{plan}`
 (the plan file's path), `{state}`, `{dir}` (the change's directory), `{repos}` (the names of its

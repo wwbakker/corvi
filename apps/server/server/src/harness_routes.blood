@@ -69,8 +69,10 @@ fn profiles_to_choose(ask: corvi_web.Ask) -> corvi_web.Answer
     corvi_base.answer_json(200, corvi_harnesses.scene_of_folders(workspace, folders).list("", false))
 }
 
-fn profiles_answer(scene: corvi_harnesses.Scene, key: str, has_views: bool) -> corvi_web.Answer needs { corvi_settings.Settings, std.sys.Fs, std.sys.Process } {
-    let list = scene.list(key, has_views)
+/// The profiles that there are for a change or a project, or the one that is asked for.
+fn profiles_answer(scene: corvi_harnesses.Scene, ask: corvi_web.Ask) -> corvi_web.Answer needs { corvi_settings.Settings, std.sys.Fs, std.sys.Process } fails { corvi_base.Refusal } {
+    let key = if ask.query_value("reference") is .Some(reference) { scene.key_for(reference)? } else { "" }
+    let list = scene.list(key, ask.query_value("views") != .Some("0"))
     corvi_base.answer_json(200, corvi_api.Profiles { all: list.all, skipped: list.skipped, selection: scene.selection() })
 }
 
@@ -90,7 +92,7 @@ fn answer_harness(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answe
     match found.id {
         HARNESSES => return corvi_base.answer_json(200, corvi_harnesses.catalogue_view(workspace_named(ask)?))
         PROFILES => return profiles_to_choose(ask)?
-        PROJECT_PROFILES => return profiles_answer(corvi_harnesses.scene_of_project(place_of_project(workspace_asked(ask)?, id)), "", false)
+        PROJECT_PROFILES => return profiles_answer(corvi_harnesses.scene_of_project(place_of_project(workspace_asked(ask)?, id)), ask)?
         PROJECT_SESSIONS => {
             let workspace = workspace_asked(ask)?
             let _ = corvi_projects.must_find(workspace, id)?
@@ -105,11 +107,7 @@ fn answer_harness(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answe
     }
     let change = corvi_changes.must_find(id)?
     match found.id {
-        CHANGE_PROFILES => {
-            let scene = scene_for(change)
-            let key = if ask.query_value("reference") is .Some(reference) { scene.key_for(reference)? } else { "" }
-            profiles_answer(scene, key, ask.query_value("views") != .Some("0"))
-        }
+        CHANGE_PROFILES => profiles_answer(scene_for(change), ask)?
         // The subagents go on with theirs themselves.
         CHANGE_SESSIONS => corvi_base.answer_json(200, corvi_harnesses.sessions_in(change.folder, ["subagents", corvi_harnesses.COPIES]))
         TRANSCRIPTS => corvi_base.answer_json(200, corvi_harnesses.copies_of(change.folder))

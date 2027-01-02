@@ -3,13 +3,25 @@
 namespace corvi_core
 
 /// The measures, as the server calls them and as they are called here.
-pub const MEASURES: [(str, str); 7] = [
+pub const MEASURES: [(str, str); 8] = [
     ("time", "Time"), ("waiting", "Waiting for you"), ("ci-time", "CI time"), ("tokens", "Tokens"), ("review-rounds", "Review rounds"), ("commits", "Commits"), ("lines", "Lines changed")
+    ("score", "Score")
 ]
 
 pub fn measure_told(measure: str) -> str {
     for (id, name) in MEASURES { if id == measure { return name.clone() } }
     measure.clone()
+}
+
+/// What somebody gave a trial of a benchmark. Ordinary changes have none.
+priv const SCORE: str = "score"
+
+/// The measures that there is something to say about: a score only where there are trials.
+pub fn measures_in(costs: corvi_api.InsightCosts) -> Vec<(str, str)> {
+    let has_trials = costs.changes.any { it => it.trial.is_some() }
+    let all: Vec<(str, str)> = []
+    for (id, name) in MEASURES { if id != SCORE || has_trials { all.push((id.clone(), name.clone())) } }
+    all
 }
 
 pub const IN_ALL: str = "all"
@@ -19,6 +31,9 @@ pub const PER_LINES: str = "lines"
 priv const LINES: f64 = 100.0
 pub const BY_TIME: str = "at"
 pub const BY_CHANGE: str = "change"
+priv const BY_BENCHMARK: str = "benchmark"
+priv const BY_APPROACH: str = "approach"
+priv const BY_TASK: str = "task"
 /// What a graph can have, since nobody can tell more apart.
 priv const MOST_SERIES: u64 = 8
 
@@ -33,6 +48,10 @@ pub struct CostChoice {
     filters: Vec<(str, str)> = []
 }
 
+/// Whether the trials of benchmarks are looked at. They do work that was done before and is thrown away, so for each change either
+/// they count or the ordinary changes do, and never both.
+pub fn CostChoice.is_of_trials(choice: CostChoice) -> bool { choice.measure == SCORE || choice.filters.any({ it => !it.1.is_empty() && is_of_trial(it.0) }) }
+
 /// A row: what it is of, its value, and how many changes that is from.
 @derive(Eq, Show)
 pub struct CostRow { name: str, value: f64, changes: u64 }
@@ -42,18 +61,26 @@ pub struct CostRow { name: str, value: f64, changes: u64 }
 pub struct CostGraph { points: Vec<corvi_api.InsightPoint>, left_out: u64 = 0 }
 
 /// What a change itself can say, also without a fact.
-priv fn is_of_change(dimension: str) -> bool { match dimension { "change" | "model" | "harness" | "workflow" => true, _ => false } }
+priv fn is_of_change(dimension: str) -> bool { match dimension { "change" | "model" | "harness" | "workflow" => true, _ => is_of_trial(dimension) } }
+
+priv fn is_of_trial(dimension: str) -> bool { dimension == BY_BENCHMARK || dimension == BY_APPROACH || dimension == BY_TASK }
 
 /// What the parts of a measure are, by which it can be grouped; empty when it has none.
 priv fn parts_of(measure: str) -> str {
     match measure { "time" | "waiting" | "review-rounds" => "step", "ci-time" => "ci-workflow", "tokens" => "token-kind", "lines" => "line-kind", _ => "" }
 }
 
-/// All that a measure can be grouped by, in the order that they are shown.
-priv fn dimensions_of(measure: str) -> Vec<str> {
-    let all: Vec<str> = [BY_TIME, BY_CHANGE, "model", "harness", "repository", "workflow"]
-    if measure == "tokens" { all.push("agent") }
-    let parts = parts_of(measure)
+/// All that can be grouped by, in the order that they are shown. Approaches and tasks say nothing among ordinary changes.
+priv fn dimensions_of(choice: CostChoice) -> Vec<str> {
+    let all: Vec<str> = [BY_TIME, BY_CHANGE]
+    if choice.is_of_trials() {
+        all.push(BY_APPROACH.clone())
+        all.push(BY_TASK.clone())
+    }
+    // A trial has one score for all its repositories, so that says nothing of one of them.
+    for one in ["model", "harness", "repository", "workflow", BY_BENCHMARK] { if one != "repository" || choice.measure != SCORE { all.push(one.clone()) } }
+    if choice.measure == "tokens" { all.push("agent") }
+    let parts = parts_of(choice.measure)
     if !parts.is_empty() { all.push(parts) }
     all
 }
@@ -62,6 +89,7 @@ priv fn dimensions_of(measure: str) -> Vec<str> {
 pub fn dimension_told(costs: corvi_api.InsightCosts, dimension: str) -> str {
     match dimension {
         "at" => if costs.is_hourly == .Some(true) { "Hour" } else { "Day" }, "change" => "Change", "model" => "Model", "harness" => "Harness", "repository" => "Repository", "workflow" => "Workflow", "agent" => "Agent"
+        "benchmark" => "Benchmark", "approach" => "Approach", "task" => "Task"
         "step" => "Step", "ci-workflow" => "CI workflow", "token-kind" => "Kind of token", "line-kind" => "Added or removed", _ => dimension.clone()
     }
 }
@@ -74,37 +102,47 @@ priv fn value_of(costs: corvi_api.InsightCosts, fact: corvi_api.InsightFact, dim
 }
 
 priv fn change_value(change: corvi_api.InsightChange, dimension: str) -> str {
-    match dimension { "change" => change.id.clone(), "model" => change.model.clone(), "harness" => change.harness.clone(), "workflow" => change.workflow.clone(), _ => "" }
+    match dimension { "change" => change.id.clone(), "model" => change.model.clone(), "harness" => change.harness.clone(), "workflow" => change.workflow.clone(), _ => if change.trial is .Some(it) { trial_value(it, dimension) } else { "" } }
 }
+
+priv fn trial_value(trial: corvi_api.InsightTrial, dimension: str) -> str { match dimension { "benchmark" => trial.benchmark.clone(), "approach" => trial.approach.clone(), "task" => trial.task.clone(), _ => "" } }
 
 /// How a value of a dimension is called on the page.
 pub fn cost_name(costs: corvi_api.InsightCosts, dimension: str, value: str) -> str {
-    if value.is_empty() { return match dimension { "change" => "No change", "agent" => "Not a subagent", _ => "Not known" } }
+    if value.is_empty() { return match dimension { "change" => "No change", "agent" => "Not a subagent", "benchmark" => "No benchmark", _ => "Not known" } }
     if dimension == BY_CHANGE { for one in costs.changes { if one.id == value { return one.title.clone() } } }
     value.clone()
 }
 
 /// Whether a filter says something about a measure.
-pub fn CostChoice.counts(choice: CostChoice, dimension: str) -> bool { dimensions_of(choice.measure).contains(dimension) }
+pub fn CostChoice.counts(choice: CostChoice, dimension: str) -> bool { dimensions_of(choice).contains(dimension) }
 
 priv fn CostChoice.takes(choice: CostChoice, costs: corvi_api.InsightCosts, fact: corvi_api.InsightFact) -> bool {
     if fact.measure != choice.measure { return false }
-    if choice.per == IN_ALL { if fact.at.is_empty() { return false } } else if !is_of_counted(costs, fact) { return false }
+    if choice.per == IN_ALL { if fact.at.is_empty() { return false } } else if !choice.is_of_counted(costs, fact) { return false }
     choice.filters.all({ it => !choice.counts(it.0) || value_of(costs, fact, it.0) == it.1 })
 }
 
-priv fn is_of_counted(costs: corvi_api.InsightCosts, fact: corvi_api.InsightFact) -> bool { if fact.change is .Some(at) { at < costs.changes.len() && costs.changes[at].is_counted == .Some(true) } else { false } }
+priv fn CostChoice.is_of_counted(choice: CostChoice, costs: corvi_api.InsightCosts, fact: corvi_api.InsightFact) -> bool { if fact.change is .Some(at) { at < costs.changes.len() && choice.has_counted(costs.changes[at]) } else { false } }
 
-/// What a measure can be for each of: lines and commits say nothing about each other.
-pub fn pers_of(measure: str) -> Vec<(str, str)> {
+/// Whether a change is one of those that a number for each change is from.
+priv fn CostChoice.has_counted(choice: CostChoice, change: corvi_api.InsightChange) -> bool {
+    if choice.is_of_trials() { if change.trial is .Some(it) { it.is_counted == .Some(true) } else { false } } else { change.is_counted == .Some(true) }
+}
+
+/// What a measure can be for each of: lines and commits say nothing about each other, a trial merges no lines, and a sum of scores is
+/// of nothing.
+pub fn pers_of(choice: CostChoice) -> Vec<(str, str)> {
+    if choice.measure == SCORE { return [(PER_CHANGE, "Per trial")] }
+    if choice.is_of_trials() { return [(IN_ALL, "In all"), (PER_CHANGE, "Per trial")] }
     let all: Vec<(str, str)> = [(IN_ALL, "In all"), (PER_CHANGE, "Per change")]
-    if measure != "lines" && measure != "commits" { all.push((PER_LINES, "Per 100 lines")) }
+    if choice.measure != "lines" && choice.measure != "commits" { all.push((PER_LINES, "Per 100 lines")) }
     all
 }
 
 /// What there is to group by: time, and what differs among what is shown now.
 pub fn groupings(costs: corvi_api.InsightCosts, choice: CostChoice) -> Vec<str> {
-    let all = dimensions_of(choice.measure)
+    let all = dimensions_of(choice)
     let first: Vec<Option<str>> = []
     let differs: Vec<bool> = []
     for dimension in all {
@@ -127,20 +165,25 @@ pub fn groupings(costs: corvi_api.InsightCosts, choice: CostChoice) -> Vec<str> 
 /// The choice as far as it can be shown: what was picked for another measure or without a filter may not be there now.
 pub fn CostChoice.settled(choice: CostChoice, costs: corvi_api.InsightCosts) -> CostChoice {
     let out = choice.clone()
-    if !pers_of(out.measure).any({ it => it.0 == out.per }) { out.per = PER_CHANGE }
+    if !measures_in(costs).any({ it => it.0 == out.measure }) { out.measure = "time" }
+    if !pers_of(out).any({ it => it.0 == out.per }) { out.per = PER_CHANGE }
     let there = groupings(costs, out)
     if !there.contains(out.by) { out.by = BY_TIME }
     if out.by != BY_TIME || out.split == BY_TIME || !there.contains(out.split) { out.split = "" }
     out
 }
 
-/// What a click on a row leads to: only that, by change, and of one change over time.
+/// What a click on a row leads to: only that, by change, and of one change over time. Of a benchmark it is its approaches, beside each other.
 pub fn CostChoice.into(choice: CostChoice, value: str) -> CostChoice {
     let out = choice.clone()
     let by = choice.by.clone()
     out.filters.retain({ it => it.0 != by })
     out.filters.push((by.clone(), value.clone()))
     out.by = if by == BY_CHANGE { BY_TIME } else { BY_CHANGE }
+    if by == BY_BENCHMARK && !value.is_empty() {
+        out.by = BY_APPROACH
+        out.per = PER_CHANGE
+    }
     out.split = ""
     out
 }
@@ -249,7 +292,7 @@ pub fn cost_rows(costs: corvi_api.InsightCosts, choice: CostChoice) -> Vec<CostR
     known
 }
 
-/// The changes that were completed in the period and of which this measure, or how many lines they are, is not known.
+/// The changes that were completed in the period, or the trials that ended in it, of which this measure, or how many lines they are, is not known.
 pub fn cost_unknown(costs: corvi_api.InsightCosts, choice: CostChoice) -> u64 {
     if choice.per == IN_ALL { return 0 }
     let sizes = sizes_of(costs, choice, choice.by, choice.split)
@@ -268,7 +311,7 @@ pub fn cost_unknown(costs: corvi_api.InsightCosts, choice: CostChoice) -> u64 {
     let count: u64 = 0
     for i in 0..costs.changes.len() {
         let one = costs.changes[i].clone()
-        if one.is_counted != .Some(true) || (has[i] && !lacks_lines[i]) { continue }
+        if !choice.has_counted(one) || (has[i] && !lacks_lines[i]) { continue }
         // Another filter is about the facts, and there are none to ask.
         if choice.filters.all({ it => !is_of_change(it.0) || change_value(one, it.0) == it.1 }) { count += 1 }
     }
@@ -355,6 +398,7 @@ pub fn cost_note(measure: str) -> str {
         "review-rounds" => "How often a review of a workflow ended in changes requested."
         "commits" => "The commits of pull requests, when they were merged on GitHub."
         "lines" => "Lines added and removed by pull requests, when they were merged on GitHub. Generated files are in it."
+        "score" => "How good the result of a trial is, from 0 to 10, as whoever led the benchmark judged it."
         _ => ""
     }
 }
