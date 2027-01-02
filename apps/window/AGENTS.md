@@ -2,7 +2,7 @@
 
 ## Owns
 
-The desktop app's window, in Blood, for macOS and Linux: a client of the server like the phone, which also starts and stops
+The desktop app's window, in Blood, for macOS, Linux and Windows: a client of the server like the phone, which also starts and stops
 the server that it uses. A package uses only the ones that its row names, and of what is shared with the server (`../api`, `../text`, `../flow`, `../places`) or with the phone app (`../glass`) what its
 manifest names:
 
@@ -66,7 +66,8 @@ The rules of what may be done, which are the server's, and putting an installed 
   which the phone app uses too. Its tests run with the window's.
 - The window finds `corvi` beside itself, starts it and ends it. One that dies is started again.
 - On Linux, helpers of the desktop do what Blood's toolkit does not: `notify-send`, `wl-paste`, `xdg-open`, and `hyprctl` or
-  `swaymsg` to bring the window to the foreground.
+  `swaymsg` to bring the window to the foreground. Windows uses Blood's desktop library for links, notifications and the
+  clipboard, and listens for the terminal host on loopback because its named pipes are not in `std.sys.Unix` yet.
 - What comes over D-Bus is from other programs: `tray` checks every length before it uses it, and a test changes every byte.
 
 ## Verification

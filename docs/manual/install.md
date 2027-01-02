@@ -2,16 +2,19 @@
 
 ## Requirements
 
-Corvi is built on your computer, from this repository. It runs on Apple silicon Macs with macOS 15 or newer, and on Linux
-x64 and arm64 with glibc 2.27 or newer. An x64 processor has to be an Intel Haswell (2013), an AMD Zen (2017) or newer. Intel
-Macs are not supported.
+Corvi is built on your computer, from this repository. It runs on Apple silicon Macs with macOS 15 or newer, on Linux
+x64 and arm64 with glibc 2.27 or newer, and on Windows 10/11 x64. An x64 processor has to be an Intel Haswell (2013), an
+AMD Zen (2017) or newer. Intel Macs are not supported.
 
 To build it:
 
 - Git, and [Bun](https://bun.sh) 1.5 or newer.
-- Clang 19 or newer: on macOS `xcode-select --install`, on Linux the package `clang`.
+- Clang 19 or newer: on macOS `xcode-select --install`, on Linux the package `clang`, and on Windows Clang with `lld-link`,
+  the MSVC Build Tools and the Windows SDK.
 - On Linux also `pkg-config`, the development files of Wayland, XCB, xkbcommon, FreeType, HarfBuzz, Fontconfig and
   libcurl, and `bwrap` and `unzip` when wgpu-native is not installed. The installer names what is missing.
+- On Windows, the Visual Studio Build Tools with the **Desktop development with C++** workload (MSVC and the Windows
+  SDK), and Clang with `lld-link` on `PATH`. See [the Windows guide](../../windows-guide.md) for the steps.
 
 Its compiler, [Blood](https://github.com/anomalyco/blood), is downloaded when the version that Corvi needs is not installed.
 
@@ -32,7 +35,8 @@ bun run app:uninstall
 ```
 
 The first build takes some minutes, a later one less. When something of it fails, what was installed stays as it was. On macOS
-the installer makes `~/Applications/Corvi.app`. On Linux it makes:
+the installer makes `~/Applications/Corvi.app`. On Windows it makes `%LOCALAPPDATA%\corvi\app` with the programs and
+`%LOCALAPPDATA%\corvi\bin\corvi.cmd`, which is the launcher and the command line. On Linux it makes:
 
 | Where | What |
 | --- | --- |
@@ -54,8 +58,9 @@ start after that is the new one. The terminal host is left running, so your shel
 The app takes its environment from your login shell, so it finds the tools and variables that you have there. If an integration
 works in a terminal but not in the app, look at what that shell sets.
 
-What Corvi writes about itself is in `~/Library/Logs/corvi.log` on macOS and `~/.local/state/corvi/log` on Linux: errors, and a
-line for each request that may have changed something. Above 20 MB its oldest lines are removed. `CORVI_SERVER_LOG` puts it in another file. Uninstalling leaves the log, your changes and your settings.
+What Corvi writes about itself is in `~/Library/Logs/corvi.log` on macOS and `~/.local/state/corvi/log` on Linux and
+`%LOCALAPPDATA%\corvi\state\log` on Windows: errors, and a line for each request that may have changed something. Above 20 MB
+its oldest lines are removed. `CORVI_SERVER_LOG` puts it in another file. Uninstalling leaves the log, your changes and your settings.
 
 ### Without installing it
 
@@ -254,7 +259,7 @@ another port; it moves only to the one server that owns the change (for `orchest
 names no change, the only one that answers besides the 4000 default, and none while a recorded one is slow), and never away from an explicit
 address that answered.
 
-Inside Corvi's own terminals the command is always there, unless your shell's startup replaces `PATH` outright. Elsewhere it is `~/.local/bin/corvi` on Linux, and on macOS
+Inside Corvi's own terminals the command is always there, unless your shell's startup replaces `PATH` outright. Elsewhere it is `~/.local/bin/corvi` on Linux, `%LOCALAPPDATA%\corvi\bin\corvi.cmd` on Windows, and on macOS
 `~/Applications/Corvi.app/Contents/Resources/programs/corvi`, which is not put on your `PATH`.
 
 ## Agent tools
@@ -379,5 +384,5 @@ ends its server and removes the folder. It cannot power the computer off. A work
 
 ## Troubleshooting
 
-When the window says that Corvi does not answer, look at the end of the log. A window that does not open on Linux says why when
-it is started from a terminal: `corvi start`. Without a Vulkan driver it cannot draw.
+When the window says that Corvi does not answer, look at the end of the log. A window that does not open on Linux or Windows
+says why when it is started from a terminal: `corvi start`. On Linux it needs a Vulkan driver to draw.

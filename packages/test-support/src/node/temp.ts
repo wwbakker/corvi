@@ -85,7 +85,8 @@ export const claimRunPidFile = (base: string, token: string, pid: number): void 
     // closes the symlink window that opens before the read; O_NONBLOCK keeps a fifo swapped in
     // between from blocking this O_RDONLY open — it returns at once and fstat rejects it.
     if (!lstatSync(path).isFile()) return;
-    fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    const flags = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0);
+    fd = openSync(path, flags);
     if (!fstatSync(fd).isFile()) return;
     const existing = Number(readFileSync(fd, "utf8").trim());
     if (pidAlive(existing)) return;

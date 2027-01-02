@@ -40,7 +40,7 @@ fn FileWork.start(mut w: FileWork, b: Browse) {
 // --- Names
 
 /// Why this cannot be a name in a folder; empty when it can.
-fn name_problem(typed: str) -> str { if typed.starts_with("/") || is_within(typed, "..") || typed.contains("/../") || typed.ends_with("/..") { "$typed is not a path in this folder." } else { "" } }
+fn name_problem(typed: str) -> str { if corvi_places.is_absolute(typed) || is_within(typed, "..") || typed.contains("/../") || typed.ends_with("/..") { "$typed is not a path in this folder." } else { "" } }
 
 fn FileWork.make(mut w: FileWork, b: Browse, dir: str, name: str, kind: str, content: str, turn: u64, mut out: Vec<WindowAsk>) {
     let Some((mount, at)) = b.spot(dir) else { return }

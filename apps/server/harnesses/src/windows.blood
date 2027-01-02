@@ -31,7 +31,7 @@ fn Scene.check_session(scene: Scene, fit: Fit, wish: Wish) needs { std.sys.Fs } 
     if !can_resume(fit.harness) { fail corvi_base.wrong("${fit.harness} cannot resume a session by its id") }
     let root = scene.place.folder
     let folder = std.path.normalize(wish.folder)
-    if !wish.folder.starts_with("/") || !(is_within(root, folder) || is_within(std.sys.Fs.resolve(root) ?? root.clone(), folder)) {
+    if !corvi_places.is_absolute(wish.folder) || !(is_within(root, folder) || is_within(std.sys.Fs.resolve(root) ?? root.clone(), folder)) {
         fail corvi_base.wrong("a resumed session opens in the directory it ran in, inside the ${if scene.place.owner is .Project { .. } { "project" } else { "change" }}")
     }
 }
@@ -58,7 +58,7 @@ pub fn Scene.open(scene: Scene, wish: Wish) -> str
         "current" => corvi_terminals.Terminals.folder_of_active(scene.place)?
         _ => std.path.normalize(wish.folder)
     }
-    if !folder.starts_with("/") { fail corvi_base.wrong("directory has to be a full path") }
+    if !corvi_places.is_absolute(folder) { fail corvi_base.wrong("directory has to be a full path") }
     let start = WindowStart {
         harness: fit.harness.clone(), folder: folder.clone(), model: fit.fields.model.clone(), effort: fit.fields.effort.clone(), prompt: wish.prompt.clone(), manners: scene.manners.clone(), resumed: wish.session.clone()
         new_session: if fit.harness == "opencode" { new_opencode_session() } else { "" }, has_plugin: has_extension(fit.harness)
@@ -66,8 +66,11 @@ pub fn Scene.open(scene: Scene, wish: Wish) -> str
     let command = window_command(start)
     if !launch.warning.is_empty() { command = "printf '%s\\n' ${shell_word(launch.warning)}; $command" }
     Trust.give(fit.harness, scene.trusted, folder)
+    let shell = corvi_places.shell(corvi_settings.Settings.places())
+    let words: Vec<str> = [shell.clone()]
+    words.append_cloned(corvi_places.shell_words(shell, command.clone()))
     corvi_terminals.Terminals.open(scene.place, corvi_terminals.Opening {
-        words: [corvi_settings.Settings.places().set_variable("SHELL") ?? "/bin/sh", "-c", command.clone()], folder, is_behind: wish.is_work, label: fit.label.clone()
+        words, folder, is_behind: wish.is_work, label: fit.label.clone()
         command, harness: fit.key.clone(), conversation: wish.session.clone(), env: launch.env, facts: [(corvi_terminals.AGENT, fit.harness.clone())]
     })?
 }

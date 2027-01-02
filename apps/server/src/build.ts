@@ -94,7 +94,9 @@ const test = async (): Promise<void> => {
   await prepare();
   await blood(["check", ...OWN], false);
   // As the programs run, with every use of memory watched. What a seed drives runs only in Blood's own way.
-  await blood(["test", ...SHARED, ...TESTED, "--asan", "--skip-tag", "seeded"], false);
+  // Windows has no AddressSanitizer runtime in Blood's Clang setup.
+  if (process.platform !== "win32")
+    await blood(["test", ...SHARED, ...TESTED, "--asan", "--skip-tag", "seeded"], false);
   await blood(["test", ...SHARED, ...TESTED, "--tag", "seeded"], false);
   // Without whisper.cpp, which only `bun run voice:setup` builds: these tests are about what surrounds it.
   await blood(["test", "server/speech", "--engine", "vm"], false);

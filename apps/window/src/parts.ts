@@ -16,7 +16,7 @@ import { buildWindow } from "./window-program.ts";
 const CHECKOUT = fileURLToPath(new URL("../../..", import.meta.url));
 const OUT = fileURLToPath(new URL("../out", import.meta.url));
 /** The window as it is built, and as it is called in the folder. */
-export const WINDOW = join(OUT, "corvi-window");
+export const WINDOW = join(OUT, process.platform === "win32" ? "corvi-window.exe" : "corvi-window");
 
 /** What each harness loads from Corvi. */
 const FOR_HARNESSES = ["antigravity", "claude", "opencode", "pi"];
@@ -25,7 +25,7 @@ const LEFT_OUT = new Set(["AGENTS.md", "node_modules", "test"]);
 
 /** Build every program, and answer the files that belong in the folder. */
 export const buildParts = async (): Promise<readonly string[]> => {
-  const server = join(OUT, "corvi");
+  const server = join(OUT, process.platform === "win32" ? "corvi.exe" : "corvi");
   const window = await buildWindow(WINDOW);
   await buildProgram("corvi_server.main", server);
   const host = spawnSync("bun", ["run", "build:host"], {
@@ -55,8 +55,9 @@ export const placeParts = async (parts: readonly string[], folder: string): Prom
     for (const name of names) {
       const place = join(folder, name);
       const there = await lstat(place).catch(() => undefined);
-      // A folder cannot be renamed over another one.
+      // A folder cannot be renamed over another one, and Windows refuses a rename over a file.
       if (there?.isDirectory() === true) await rename(place, join(fresh, `${name}.old`));
+      else if (there !== undefined) await rm(place, { recursive: true, force: true });
       await rename(join(fresh, name), place);
     }
     for (const name of await readdir(folder))

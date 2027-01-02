@@ -125,7 +125,7 @@ bundle Trade = {
 
 fn new_window_id() -> str needs { std.sys.Random } { "w-${std.enc.hex_str(std.crypto.sha256(std.bytes.of_str(corvi_base.new_id())))[0..10]}" }
 
-fn Office.shell(office: Office) -> str { office.places.set_variable("SHELL") ?? "/bin/sh" }
+fn Office.shell(office: Office) -> str { corvi_places.shell(office.places) }
 
 fn Office.environment(office: Office, place: Place, more: [(str, str)]) -> Vec<(str, str)> needs { Outfitter } {
     let env = corvi_base.environment_for_programs(office.places.environment)
@@ -140,7 +140,8 @@ fn Office.environment(office: Office, place: Place, more: [(str, str)]) -> Vec<(
     corvi_base.set_variables(mut env, more)
     let path = ""
     for (name, value) in env { if name == "PATH" { path = value.clone() } }
-    corvi_base.set_variables(mut env, [("PATH", if path.is_empty() { office.lead.programs.clone() } else { "${office.lead.programs}:$path" })])
+    let separator = if std.os.windows() { ";" } else { ":" }
+    corvi_base.set_variables(mut env, [("PATH", if path.is_empty() { office.lead.programs.clone() } else { "${office.lead.programs}$separator$path" })])
     Outfitter.dress(env)
 }
 
@@ -159,7 +160,7 @@ fn Office.start(office: Office, place: Place, window: str, pane: str, opening: O
     env.append_cloned(opening.env)
     facts.append_cloned(opening.facts)
     let folder = if opening.folder.is_empty() { place.folder.clone() } else { opening.folder.clone() }
-    let words: Vec<str> = if !opening.script.is_empty() { [office.shell(), "-c", opening.script.clone()] } else if opening.words.is_empty() { [office.shell()] } else { opening.words.clone() }
+    let words: Vec<str> = if !opening.script.is_empty() { let all: Vec<str> = [office.shell()]; all.append_cloned(corvi_places.shell_words(office.shell(), opening.script)); all } else if opening.words.is_empty() { [office.shell()] } else { opening.words.clone() }
     let start = Start { id: pane.clone(), folder, words, cols: opening.cols, rows: opening.rows, env: office.environment(place, env), facts: facts.clone() }
     let incarnation = office.lead.open(start)?
     let session = Session { id: pane.clone(), incarnation, facts }

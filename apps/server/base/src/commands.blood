@@ -332,12 +332,25 @@ pub fn program_path(places: corvi_places.Places, name: str) -> Option<str> needs
     program_in(places.variable("PATH") ?? "", name)
 }
 
+/// The names that a program can go by in a folder: on Windows also with the extensions that are run.
+fn program_names(name: str) -> Vec<str> {
+    let all: Vec<str> = [name.clone()]
+    if std.os.windows() && !name.contains(".") {
+        for extension in [".exe", ".cmd", ".bat", ".com"] { all.push("$name$extension") }
+    }
+    all
+}
+
 /// The same in the folders of this `PATH`.
 pub fn program_in(path: str, name: str) -> Option<str> needs { std.sys.Fs } {
-    for folder in path.split(":") {
+    for folder in std.path.split_paths(path) {
         if folder.is_empty() { continue }
-        let path = "$folder/$name"
-        if (try stat_of(path)) is .Ok(it) { if it.kind == .File && it.mode & 0o111 != 0 { return .Some(path) } }
+        for candidate in program_names(name) {
+            let full = std.path.join(folder, candidate)
+            if (try stat_of(full)) is .Ok(it) {
+                if it.kind == .File && (std.os.windows() || it.mode & 0o111 != 0) { return .Some(full) }
+            }
+        }
     }
     .None
 }

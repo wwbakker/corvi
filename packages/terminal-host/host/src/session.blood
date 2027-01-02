@@ -77,9 +77,8 @@ pub fn Live.give_typed(mut live: Live) needs { pty.PtySys, std.os.Libc } {
 }
 
 /// Tell the program that its terminal closes. Only the program: what it started is its own to end.
-pub fn Live.hang_up(live: Live) needs { std.sys.Process } {
-    // Its pid is its own until it is reaped, which is after `ends_at` is set.
-    if live.ends_at is .None { let _ = try std.sys.Process.kill(live.record.pid, std.os.SIGHUP) }
+pub fn Live.hang_up(mut live: Live) needs { pty.PtySys } {
+    if live.ends_at is .None { let _ = try pty.Pty.signal(mut live.pty, .Hangup) }
 }
 
 /// What `session.list` says of it.

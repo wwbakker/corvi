@@ -13,7 +13,7 @@ fn Place.placed(place: Place, file: str, inside: str) -> Placed needs { corvi_ba
     Placed { file: file.clone(), is_ignored: (place.has_git() ?? false) && (corvi_git.is_ignored(place.folder, inside) ?? false) }
 }
 
-fn above(path: str) -> str { std.path.parent(path) ?? "/" }
+fn above(path: str) -> str { std.path.parent(path) ?? (if std.os.windows() { "C:/" } else { "/" }) }
 
 /// Makes the folders on the way to a path, and answers the one that was there already.
 fn make_way(asked: str, path: str) -> str needs { std.sys.Fs } fails { corvi_base.Refusal } {

@@ -91,6 +91,23 @@ priv fn begin_again(beside: Beside, places: corvi_places.Places) -> u8 needs { s
         for word in ["-n", beside.bundle.clone()] { std.sys.arg(mut open, word) }
         return if (try std.sys.Process.run_status(open)) is .Ok(_) { 0 } else { 1 }
     }
+    if std.os.windows() {
+        // Windows has no exec in place: start the new program and let this one end.
+        let command = std.sys.command(beside.window)
+        for word in std.os.args() { std.sys.arg(mut command, word) }
+        let options = std.sys.SpawnOptions { stdin: .Null, stdout: .Null, stderr: .Null, own_group: false, reset_sigpipe: false, detached: true }
+        if (try std.sys.spawn_io(command, options)) is .Ok(child) {
+            match move child.detach() {
+                .Ok(_) => {}
+                .Err(kept) => {
+                    let std.sys.IoDetachError { child, .. } = move kept
+                    child.abort()
+                }
+            }
+            return 0
+        }
+        return 1
+    }
     begin_as(beside.window, without_fonts(places))
     std.sys.Stdio.eprintln("Corvi cannot be started again: ${beside.window}")
     1

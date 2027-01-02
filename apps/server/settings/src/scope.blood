@@ -56,7 +56,7 @@ fn defaults(places: corvi_places.Places) -> Scope {
 /// An absolute path as it is compared: `~` written out, and no `.`, `..` or slash at its end. `.None` for any other.
 pub fn absolute(places: corvi_places.Places, path: str) -> Option<str> {
     let full = places.expand(path)
-    if full.starts_with("/") { .Some(std.path.normalize(full)) } else { .None }
+    if corvi_places.is_absolute(full) { .Some(std.path.normalize(full)) } else { .None }
 }
 
 fn words(value: std.json.Value, key: str) -> Option<Vec<str>> {

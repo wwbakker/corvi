@@ -3,7 +3,7 @@
 namespace corvi_terminals
 
 const PROTOCOL: u64 = 2
-const PROGRAM: str = "corvi-terminal-host"
+const PROGRAM: str = if std.os.windows() { "corvi-terminal-host.exe" } else { "corvi-terminal-host" }
 const STARTING_MS: u64 = 10_000
 
 /// The connection that all threads ask their questions over.
@@ -100,15 +100,15 @@ fn session_in(value: std.json.Value) -> Option<Session> {
 
 /// Where Corvi's programs are: beside the server, unless its environment says otherwise.
 pub fn programs_folder(places: corvi_places.Places) -> str needs { std.sys.Process } {
-    if places.set_variable("CORVI_PROGRAMS") is .Some(folder) { return folder }
-    if (try std.sys.Process.self_path()) is .Ok(path) { return std.path.parent(path) ?? "/" }
+    if places.set_variable("CORVI_PROGRAMS") is .Some(folder) { return corvi_places.plain(folder) }
+    if (try std.sys.Process.self_path()) is .Ok(path) { return std.path.parent(corvi_places.plain(path)) ?? "/" }
     "."
 }
 
 fn Lead.new(places: corvi_places.Places) -> Lead needs { std.sys.Fs, std.sys.Process } {
     let programs = programs_folder(places)
     Lead {
-        socket: "${places.state}/host.sock", checkout: std.sys.Fs.resolve(programs) ?? programs.clone(), programs
+        socket: "${places.state}/host.sock", checkout: corvi_places.plain(std.sys.Fs.resolve(programs) ?? programs.clone()), programs
         held: std.sync.Shared.new_mutex(.None), build: std.sync.Shared.new_mutex(""), typing: std.sync.Shared.new_mutex(())
     }
 }
@@ -189,7 +189,7 @@ fn Lead.reach(lead: Lead) -> Link needs { Wire, corvi_base.Commands } fails { co
 
 fn Lead.start(lead: Lead) -> Link needs { Wire, corvi_base.Commands } fails { corvi_base.Refusal } {
     if lead.trouble() is .Some(why) { fail corvi_base.broken(why) }
-    for end in ["", ".token", ".pid", ".owner.json"] { if (try std.sys.Fs.remove("${lead.socket}$end")) is .Err(_) { continue } }
+    for end in ["", ".token", ".pid", ".owner.json", ".port"] { if (try std.sys.Fs.remove("${lead.socket}$end")) is .Err(_) { continue } }
     let log = "${lead.socket}.log"
     let folder = std.path.parent(lead.socket) ?? "/"
     let ready = try {
@@ -198,13 +198,20 @@ fn Lead.start(lead: Lead) -> Link needs { Wire, corvi_base.Commands } fails { co
     }
     if ready is .Err(error) { fail corvi_base.broken("the terminal host cannot be started: ${corvi_base.io_failure(error)}") }
     // The shell leaves it behind, so that it is no child of the server, which may end before it.
-    let ran = corvi_base.Commands.run(corvi_base.Order {
-        words: [
-            "/bin/sh", "-c", "\"$$@\" </dev/null >/dev/null 2>\"$$0\" &", log.clone(), "${lead.programs}/$PROGRAM", "--socket", lead.socket.clone(), "--checkout", lead.checkout.clone()
-            "--build-id", lead.build_id()
-        ]
-        folder
-    })
+    let ran = if std.os.windows() {
+        corvi_base.Commands.run(corvi_base.Order {
+            words: ["${lead.programs}/$PROGRAM", "--socket", lead.socket.clone(), "--checkout", lead.checkout.clone(), "--build-id", lead.build_id()]
+            folder, may_stay: true
+        })
+    } else {
+        corvi_base.Commands.run(corvi_base.Order {
+            words: [
+                "/bin/sh", "-c", "\"$$@\" </dev/null >/dev/null 2>\"$$0\" &", log.clone(), "${lead.programs}/$PROGRAM", "--socket", lead.socket.clone(), "--checkout", lead.checkout.clone()
+                "--build-id", lead.build_id()
+            ]
+            folder
+        })
+    }
     if !ran.is_ok() { fail corvi_base.broken("the terminal host cannot be started: ${ran.complaint()}") }
     let begun = corvi_web.now_ms()
     loop {
@@ -341,8 +348,14 @@ fn Lead.is_there(lead: Lead) -> bool needs { Wire } {
 fn Lead.end_by_force(lead: Lead) needs { corvi_base.Commands, std.sys.Clock, std.sys.Fs, std.sys.Process } fails { corvi_base.Refusal } {
     let owner = std.json.Value.parse((corvi_base.read_if_there("${lead.socket}.owner.json") ?? .None) ?? "") ?? .Null
     let pid = count_in(owner, "pid") ?? 0
-    let line = corvi_base.Commands.run(corvi_base.Order { words: ["ps", "-ww", "-o", "command=", "-p", "$pid"] }).text()
-    if pid < 2 || !line.contains(PROGRAM) || !line.contains(lead.socket) { fail corvi_base.broken("the terminal host does not stop, and its process is not known") }
+    let line = if std.os.windows() {
+        // A host that does not listen still names itself in the owner record; only its own pid may be ended.
+        let kept = corvi_places.is_running(pid)
+        if kept { "corvi-terminal-host ${lead.socket}" } else { "" }
+    } else {
+        corvi_base.Commands.run(corvi_base.Order { words: ["ps", "-ww", "-o", "command=", "-p", "$pid"] }).text()
+    }
+    if pid < 2 || !line.contains("corvi-terminal-host") || !line.contains(lead.socket) { fail corvi_base.broken("the terminal host does not stop, and its process is not known") }
     let _ = try std.sys.Process.kill(pid, 9)
     std.sys.Clock.sleep(std.time.millis(50))
 }

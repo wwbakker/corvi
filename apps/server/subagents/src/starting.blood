@@ -59,7 +59,7 @@ fn Party.launch(party: Party, subagent: Subagent) -> str needs { Work, corvi_cha
     let env: Vec<(str, str)> = [("CORVI_SUBAGENT_ID", subagent.id.clone())]
     env.append_cloned(launch.env)
     let opened = try corvi_terminals.Terminals.open(party.place, corvi_terminals.Opening {
-        words: corvi_harnesses.with_warning(places.set_variable("SHELL") ?? "/bin/sh", words, launch.warning), folder, is_behind: true, label: subagent.label.clone(), command: std.text.join(words, " ")
+        words: corvi_harnesses.with_warning(corvi_places.shell(places), words, launch.warning), folder, is_behind: true, label: subagent.label.clone(), command: std.text.join(words, " ")
         harness: launch.fit.key.clone(), env, facts: [(corvi_terminals.SUBAGENT, subagent.id.clone())]
     })
     match opened {

@@ -1,7 +1,7 @@
 # Configuration
 
-Corvi reads `~/.config/corvi/config.json`; `CORVI_CONFIG` overrides its location. The settings pages
-edit the same file.
+Corvi reads `~/.config/corvi/config.json` on macOS and Linux and `%APPDATA%\corvi\config.json` on Windows;
+`CORVI_CONFIG` overrides its location. The settings pages edit the same file.
 
 ```json
 {

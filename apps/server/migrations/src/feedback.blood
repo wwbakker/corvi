@@ -9,8 +9,8 @@ struct Identities { known: Map<str, str> = Map.new() }
 
 fn Identities.of(mut identities: Identities, written: str) -> str needs { corvi_base.Commands } {
     if identities.known.get_view(written) is .Some(it) { return it.to_owned() }
-    let address = if written.starts_with("/") { corvi_git.origin_of(written) } else { corvi_git.read_address(written) }
-    let id = if address is .Some(it) { it.id.clone() } else if written.starts_with("/") { std.path.normalize(written) } else { written.clone() }
+    let address = if corvi_places.is_absolute(written) { corvi_git.origin_of(written) } else { corvi_git.read_address(written) }
+    let id = if address is .Some(it) { it.id.clone() } else if corvi_places.is_absolute(written) { std.path.normalize(written) } else { written.clone() }
     identities.known.insert(written.clone(), id.clone())
     id
 }

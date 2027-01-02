@@ -30,11 +30,17 @@ fn entries_in(what: str, path: str) -> Vec<std.sys.DirEntry> needs { std.sys.Fs 
     all.entries.clone()
 }
 
+/// A path with slashes, whichever way the system writes them.
+fn plain_path(path: str) -> str { std.text.replace(path, "\\", "/") }
+
+/// Whether a path is the whole path of a file or folder.
+fn is_absolute_path(path: str) -> bool { std.path.OsPath.from_str(path).is_absolute() }
+
 /// A path that a client sent, with `.` and `..` worked out; `""` for the place itself.
 pub fn relative(path: str) -> str fails { corvi_base.Refusal } {
-    if path.starts_with("/") || path.contains("\0") { fail corvi_base.wrong("not a path inside the folder: $path") }
+    if is_absolute_path(path) || path.contains("\0") { fail corvi_base.wrong("not a path inside the folder: $path") }
     let parts: Vec<str> = []
-    for part in path.split("/") {
+    for part in plain_path(path).split("/") {
         if part.is_empty() || part == "." { continue }
         if part != ".." {
             parts.push(part.clone())
@@ -65,7 +71,7 @@ fn Place.name_for(place: Place, asked: str, path: str) -> str fails { corvi_base
 /// Where a path leads in the end; none when nothing is there.
 fn leads_to(path: str) -> Option<str> needs { std.sys.Fs } {
     let to = (try std.sys.Fs.resolve(path))
-    if to is .Ok(real) { if std.sys.Fs.exists(real) ?? false { return .Some(real) } }
+    if to is .Ok(real) { if std.sys.Fs.exists(real) ?? false { return .Some(plain_path(real)) } }
     .None
 }
 
@@ -73,7 +79,7 @@ fn leads_to(path: str) -> Option<str> needs { std.sys.Fs } {
 pub fn Place.find(place: Place, asked: str) -> Spot needs { std.sys.Fs } fails { corvi_base.Refusal } {
     let what: str = if asked.is_empty() { "the folder" } else { asked.clone() }
     let _ = on_disk(what, try corvi_base.stat_of("${place.folder}/$asked"))?
-    let path = on_disk(what, try std.sys.Fs.resolve("${place.folder}/$asked"))?
+    let path = plain_path(on_disk(what, try std.sys.Fs.resolve("${place.folder}/$asked"))?)
     Spot { inside: place.name_for(asked, path)?, path }
 }
 

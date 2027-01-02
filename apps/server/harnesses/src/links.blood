@@ -45,7 +45,7 @@ fn Extension.look(extension: Extension) -> Found needs { std.sys.Fs } {
     let there = (try std.sys.Fs.lstat(extension.link)).ok() ?? return .Missing
     if there.kind != .Symlink { return .Foreign }
     let link = (try std.sys.Fs.read_link(extension.link)).ok() ?? return .Missing
-    let to = if link.starts_with("/") { link } else { std.path.normalize("${std.path.parent(extension.link) ?? ""}/$link") }
+    let to = if corvi_places.is_absolute(link) { link } else { std.path.normalize("${std.path.parent(extension.link) ?? ""}/$link") }
     let target = (try corvi_base.stat_of(extension.link)).ok() ?? return .Dangling { to }
     if extension.needed.is_empty() { return if target.kind == .File { .Installed { to } } else { .Incomplete { to, lacks: "an entry file" } } }
     if target.kind != .Dir { return .Incomplete { to, lacks: "a plugin directory" } }
@@ -74,9 +74,10 @@ fn has_extension(harness: str) -> bool needs { corvi_settings.Settings, std.sys.
 
 /// The path without links, also when its end is not there any more.
 fn real(path: str) -> str needs { std.sys.Fs } {
-    if (try std.sys.Fs.resolve(path)) is .Ok(it) { return it }
+    let path = corvi_places.plain(path)
+    if (try std.sys.Fs.resolve(path)) is .Ok(it) { return corvi_places.plain(it) }
     let above = (try std.path.parent(path)).ok() ?? return path.clone()
-    if above == path { path.clone() } else { std.path.normalize("${real(above)}/${last_part(path)}") }
+    if above == path { path.clone() } else { corvi_places.plain(std.path.normalize("${real(above)}/${last_part(path)}")) }
 }
 
 /// Makes the links that lead into a folder that goes lead to this Corvi instead, and says so. Refuses when this Corvi is

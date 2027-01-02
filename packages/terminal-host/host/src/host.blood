@@ -93,10 +93,16 @@ pub fn serve(options: Options) needs { Outside } fails { std.sys.IoError } {
     // Before there is any other thread, so that none of them is told instead.
     let signals = std.sys.Signals.open([.Int, .Term])?
     errdefer { let _ = try std.sys.Signals.close(move signals) }
-    // Fails when there is a host already, whose records are then left as they are.
-    let listener = std.sys.Unix.listen_with_mode(options.socket, 128, 0o600)?
+    // Fails when there is a host already, whose records are then left as they are. Windows has no unix socket:
+    // it listens on loopback and writes the port beside the records that the server reads.
+    let listener: Result<std.os.Fd, std.sys.IoError> = try {
+        if std.os.windows() { std.sys.Net.listen(std.sys.SocketAddr.localhost(0), std.sys.ListenOptions {})? }
+        else { std.sys.Unix.listen_with_mode(options.socket, 128, 0o600)? }
+    }
+    let listener = match move listener { .Ok(fd) => move fd, .Err(error) => fail error }
     errdefer std.sys.Net.close_quiet(move listener)
     std.sys.Net.set_nonblocking(listener, true)?
+    let port: Option<u16> = if std.os.windows() { Option.Some(std.sys.Net.local_port(listener)?) } else { Option.None }
     let poller = std.sys.Poll.open()?
     errdefer { let _ = try std.sys.Poll.close(mut poller) }
     std.sys.Poll.register_fd(mut poller, listener.borrow(), std.sys.Token { raw: LISTENER }, std.sys.Interest.of(.Readable))?
@@ -108,6 +114,7 @@ pub fn serve(options: Options) needs { Outside } fails { std.sys.IoError } {
     let token = new_token()?
     let owner = owner_of(options)
     write_records(options.socket, token, owner)?
+    if port is Some(port) { write_private("${options.socket}.port", "${port}")? }
     std.sys.Stdio.eprintln("${now_text()} host ${std.sys.Process.pid()} listening on ${options.socket}")
     let host = Host {
         options: options.clone(),
@@ -176,6 +183,14 @@ fn time_text(time: std.time.Timestamp) -> str {
 
 /// Sleep until there is something to do, and do it.
 priv fn Host.turn(mut host: Host, mut events: Vec<std.sys.PollEvent>) needs { Outside } {
+    // Windows has no pollable descriptor for a ConPTY: look at each session while the poller waits a moment.
+    if std.os.windows() {
+        let i: u64 = 0
+        while i < host.live.len_linear() {
+            if host.live[i].ends_at is .None { let _ = host.read_session(i) }
+            i += 1
+        }
+    }
     let waited = try std.sys.Poll.wait(mut host.poller, mut events, host.sleep_ns())
     if waited is .Err(error) {
         std.sys.Stdio.eprintln("${now_text()} waiting failed: ${error.kind}")
@@ -202,6 +217,7 @@ priv fn Host.sleep_ns(host: Host) -> Option<u64> needs { std.sys.Clock } {
         i += 1
     }
     if host.can_idle() { next = .Some(earliest(next, std.u64.saturating_add(host.last_active, host.options.idle_ns))) }
+    if std.os.windows() && !host.live.is_empty_linear() { next = .Some(earliest(next, std.sys.Clock.now() + 10_000_000)) }
     let now = std.sys.Clock.now()
     if next is .Some(at) { .Some(if at > now { at - now } else { 0 }) } else { .None }
 }
@@ -228,14 +244,14 @@ priv fn Host.is_sending(host: Host) -> bool {
 }
 
 /// End the host: hang up every session, and take away what tells clients of it.
-priv fn Host.finish(host: Host) needs { std.sys.Fs, std.sys.Process } {
+priv fn Host.finish(mut host: Host) needs { std.sys.Fs, std.sys.Process, pty.PtySys } {
     let i: u64 = 0
     while i < host.live.len_linear() {
         host.live[i].hang_up()
         i += 1
     }
     let socket = host.options.socket
-    for path in ["$socket.token", "$socket.pid", "$socket.owner.json", socket.clone()] { let _ = try std.sys.Fs.remove(path) }
+    for path in ["$socket.token", "$socket.pid", "$socket.owner.json", "$socket.port", socket.clone()] { let _ = try std.sys.Fs.remove(path) }
     std.sys.Process.exit(0)
 }
 
@@ -421,7 +437,7 @@ priv fn Host.end_session(mut host: Host, i: u64, exit: Exit) needs { Outside } {
     host.clean = host.live[i].statuses.rest()
     host.pass_on(i)
     let .Some(live) = host.live.try_remove(i) else { return }
-    if !live.watched.is_empty() { let _ = try std.sys.Poll.deregister(mut host.poller, live.terminal()) }
+    if !std.os.windows() && !live.watched.is_empty() { let _ = try std.sys.Poll.deregister(mut host.poller, live.terminal()) }
     let Live { record, pty: terminal, waiter, .. } = move live
     std.sys.Thread.join(move waiter)
     // Its status is known, so this only lets go of the terminal.
@@ -482,6 +498,7 @@ priv fn Host.leave(mut host: Host, i: u64) needs { Outside } {
 /// Watch each terminal for what matters now. One that is not to be read is not watched at all: the poller tells of its
 /// end whatever it was asked, over and over.
 priv fn Host.watch_sessions(mut host: Host) needs { Outside } {
+    if std.os.windows() { return }
     let i: u64 = 0
     while i < host.live.len_linear() {
         let wanted = std.sys.Interest.empty()
@@ -732,7 +749,7 @@ priv fn Host.open(mut host: Host, opening: Opening) -> (bool, u64) needs { Outsi
 priv fn reason_of(error: std.sys.IoError) -> str { std.sys.IoKind.message(error.kind) }
 
 priv fn program_of(opening: Opening) -> str {
-    if opening.command is .Some(command) && command.len() > 0 { command[0].clone() } else { "/bin/sh" }
+    if opening.command is .Some(command) && command.len() > 0 { command[0].clone() } else if std.os.windows() { "cmd.exe" } else { "/bin/sh" }
 }
 
 priv fn start(opening: Opening, record: Record) -> pty.Pty needs { pty.PtySys, std.os.Libc } fails { std.sys.IoError } {
@@ -752,10 +769,12 @@ priv fn start(opening: Opening, record: Record) -> pty.Pty needs { pty.PtySys, s
         .None => .Overlay { set: own }
     }
     let terminal = pty.Pty.spawn(program_of(opening), args, pty.SpawnOptions { cwd: record.cwd.clone(), env, size: opening.size })?
-    let set = try std.os.fcntl_nonblocking(pty.Pty.wait_handle(terminal).as_raw_fd() ?? -1, true)
-    if set is .Err(error) {
-        let _ = pty.Pty.kill_and_close(move terminal)
-        fail std.sys.io_of(error.code, record.cwd)
+    if !std.os.windows() {
+        let set = try std.os.fcntl_nonblocking(pty.Pty.wait_handle(terminal).as_raw_fd() ?? -1, true)
+        if set is .Err(error) {
+            let _ = pty.Pty.kill_and_close(move terminal)
+            fail std.sys.io_of(error.code, record.cwd)
+        }
     }
     terminal
 }
@@ -796,6 +815,7 @@ priv fn Host.keep_unstarted(mut host: Host, move record: Record, why: str) needs
 
 /// Have the jobs read, unless they are being read. Answers whether news of it will come.
 priv fn Host.read_jobs(mut host: Host) -> bool needs { Outside } {
+    if std.os.windows() { return false }
     if !host.job_readers.is_empty_linear() { return true }
     match move std.sys.Thread.spawn(host.errand(0), std.sys.Thread.Options { name: .Some("jobs") }, { move errand =>
         let ps = std.sys.command("ps")

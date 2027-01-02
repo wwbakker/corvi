@@ -30,7 +30,8 @@ Package {
     // It starts itself again in the same process: with other fonts, and after an update.
     ffi: Ffi {
         symbols: ["execve", "corvi_window_*"]
-        common: Link { c_sources: ["src/window/buttons.m"], c_flags: ["-Wall", "-Wextra"] }
-        macos: Link { frameworks: ["AppKit"] }
+        macos: Link { c_sources: ["src/window/buttons.m"], c_flags: ["-Wall", "-Wextra"], frameworks: ["AppKit"] }
+        linux: Link { c_sources: ["src/window/buttons.c"], c_flags: ["-Wall", "-Wextra"] }
+        windows: Link { c_sources: ["src/window/buttons.c"], c_flags: ["-Wall", "-Wextra"] }
     }
 }

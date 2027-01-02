@@ -8,6 +8,9 @@ Package {
     deps: [Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }]
     ffi: Ffi {
         symbols: ["corvi_tls_*"]
-        common: Link { c_sources: ["src/tls.c"], c_flags: ["-std=c11", "-Wall", "-Wextra"], libs: ["curl"], ld_flags: ["-pthread"] }
+        common: Link { c_sources: ["src/tls.c"], c_flags: ["-std=c11", "-Wall", "-Wextra"] }
+        linux: Link { libs: ["curl"], ld_flags: ["-pthread"] }
+        macos: Link { libs: ["curl"], ld_flags: ["-pthread"] }
+        windows: Link { libs: ["ws2_32", "crypt32", "secur32", "advapi32"] }
     }
 }

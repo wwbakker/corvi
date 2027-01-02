@@ -68,9 +68,9 @@ fn Checkout.is_same(one: Checkout, other: Checkout) -> bool {
 
 pub fn last_part(path: str) -> str {
     let end = path.len()
-    while end > 0 && path.byte(end - 1) == '/' { end -= 1 }
+    while end > 0 && (path.byte(end - 1) == '/' || path.byte(end - 1) == '\\') { end -= 1 }
     let start = end
-    while start > 0 && path.byte(start - 1) != '/' { start -= 1 }
+    while start > 0 && path.byte(start - 1) != '/' && path.byte(start - 1) != '\\' { start -= 1 }
     path[start..end].clone()
 }
 

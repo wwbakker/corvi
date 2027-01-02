@@ -56,7 +56,13 @@ const { values } = parseArgs({
 });
 if (values.only !== undefined && !["program", "model"].includes(values.only))
   fail("--only takes program or model");
-const folder = join(process.env.XDG_DATA_HOME || join(homedir(), ".local", "share"), "corvi", "voice");
+const dataBase =
+  process.env.XDG_DATA_HOME ||
+  (process.platform === "win32"
+    ? process.env.LOCALAPPDATA ||
+      join(process.env.HOME || process.env.USERPROFILE || homedir(), "AppData", "Local")
+    : join(process.env.HOME || process.env.USERPROFILE || homedir(), ".local", "share"));
+const folder = join(dataBase, "corvi", "voice");
 const isFile = values.model.endsWith(".bin");
 
 const setUp = async (): Promise<void> => {
@@ -65,7 +71,10 @@ const setUp = async (): Promise<void> => {
   await rm(join(folder, "model.bin.part"), { force: true });
   if (values.only !== "model") {
     console.log("building whisper-stream…");
-    await place(join(folder, "whisper-stream"), buildSpeech);
+    await place(
+      join(folder, process.platform === "win32" ? "whisper-stream.exe" : "whisper-stream"),
+      buildSpeech,
+    );
   }
   if (values.only !== "program") {
     console.log(`getting the model ${values.model}…`);

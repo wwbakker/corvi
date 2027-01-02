@@ -30,7 +30,23 @@ const RELEASES: Readonly<Record<string, { readonly target: string; readonly sha2
     target: "macos-arm64",
     sha256: "302e8fa1c7cdf15822870f8c4577eb7fd1f4796f06beedba6f545f2ac55007ed",
   },
+  "win32-x64": {
+    target: "windows-x86_64",
+    sha256: "cd2afe5aeeb4a63d72cf7800b27bb349a99b069ddbae7592852778dbf9fddbec",
+  },
 };
+
+/** Where the compiler is under a folder that holds its download. */
+const programsIn = (directory: string): readonly string[] =>
+  process.platform === "win32"
+    ? [join(directory, "bin", "blood.exe"), join(directory, "blood.exe"), join(directory, "blood")]
+    : [join(directory, "blood")];
+
+const programIn = (directory: string): string => programsIn(directory)[0]!;
+
+/** The user's home, as tests and shells set it: `HOME` first on every system. */
+export const homeDirectory = (env: NodeJS.ProcessEnv = process.env): string =>
+  env.HOME || env.USERPROFILE || homedir();
 
 /** Something the person who builds can do something about. */
 export class Refusal extends Error {}
@@ -50,7 +66,8 @@ const run = async (
   const stop = (signal: NodeJS.Signals): void => {
     if (group === undefined) return;
     try {
-      process.kill(-group, signal);
+      if (process.platform === "win32") process.kill(group, signal);
+      else process.kill(-group, signal);
     } catch {
       // All of them have ended already.
     }
@@ -77,21 +94,48 @@ const run = async (
   return text;
 };
 
-const installed = (): string => join(homedir(), ".blood", "toolchains", `v${BLOOD_VERSION}`, "blood");
+const installedCandidates = (): readonly string[] => {
+  const directory = join(homeDirectory(), ".blood", "toolchains", `v${BLOOD_VERSION}`);
+  return process.platform === "win32"
+    ? [join(directory, "blood.exe"), join(directory, "bin", "blood.exe"), join(directory, "blood")]
+    : [join(directory, "blood")];
+};
+
+const installed = (): string | undefined => installedCandidates().find((path) => existsSync(path));
 const release = RELEASES[`${process.platform}-${process.arch}`];
+const archiveOf = (target: string): string =>
+  process.platform === "win32"
+    ? `blood-${BLOOD_VERSION}-${target}.zip`
+    : `blood-${BLOOD_VERSION}-${target}.tar.gz`;
 
 /** Why there can be no Blood on this computer, if so. It downloads nothing. */
 export const bloodRefusal = (): string | undefined =>
-  release !== undefined || existsSync(installed())
+  release !== undefined || installed() !== undefined
     ? undefined
     : `there is no Blood for ${process.platform} on ${process.arch}`;
 
+/** Unpack the archive beside where it was downloaded. Windows has no tar that reads zip everywhere. */
+const unpack = async (file: string, folder: string, into: string): Promise<void> => {
+  if (process.platform !== "win32") {
+    await run(["tar", "-xzf", file, "-C", folder], { cwd: folder, quiet: true });
+    return;
+  }
+  const systemTar = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe");
+  const tar = existsSync(systemTar) ? systemTar : "tar";
+  try {
+    await run([tar, "-xf", file, "-C", folder], { cwd: folder, quiet: true });
+  } catch {
+    const script = `Expand-Archive -LiteralPath '${file.replaceAll("'", "''")}' -DestinationPath '${into.replaceAll("'", "''")}' -Force`;
+    await run(["powershell.exe", "-NoProfile", "-Command", script], { cwd: folder, quiet: true });
+  }
+};
+
 const downloaded = async (): Promise<string> => {
-  const directory = join(homedir(), ".cache", "corvi", "blood", BLOOD_VERSION);
-  const compiler = join(directory, "blood");
+  const directory = join(homeDirectory(), ".cache", "corvi", "blood", BLOOD_VERSION);
+  const compiler = programsIn(directory).find((path) => existsSync(path)) ?? programIn(directory);
   if (existsSync(compiler)) return compiler;
   if (release === undefined) throw new Refusal(bloodRefusal());
-  const archive = `blood-${BLOOD_VERSION}-${release.target}.tar.gz`;
+  const archive = archiveOf(release.target);
   const url = `https://github.com/anomalyco/blood/releases/download/v${BLOOD_VERSION}/${archive}`;
   console.error(`downloading Blood ${BLOOD_VERSION}`);
   const response = await fetch(url).catch((cause: unknown) => {
@@ -108,7 +152,7 @@ const downloaded = async (): Promise<string> => {
   try {
     const file = join(fresh, archive);
     await writeFile(file, contents);
-    await run(["tar", "-xzf", file, "-C", fresh], { cwd: fresh, quiet: true });
+    await unpack(file, fresh, fresh);
     await rm(file);
     await rename(fresh, directory).catch((failure: unknown) => {
       // Another build got there first.
@@ -121,7 +165,7 @@ const downloaded = async (): Promise<string> => {
 };
 
 /** Where an install of Corvi keeps what it built, to be quick the next time. Removing it only makes the next install slow. */
-export const INSTALL_CACHE = join(homedir(), ".cache", "corvi", "install");
+export const INSTALL_CACHE = join(homeDirectory(), ".cache", "corvi", "install");
 
 /** What Blood's environment has besides in an install, for which somebody waits. Otherwise every build of this user shares one
  * cache that drops its oldest above a limit, and agents that build in other worktrees push out what the install before built.
@@ -155,7 +199,7 @@ type BloodOptions = {
 };
 
 const ask = async (args: readonly string[], options: BloodOptions): Promise<string> => {
-  const compiler = existsSync(installed()) ? installed() : await downloaded();
+  const compiler = installed() ?? (await downloaded());
   return run([...(options.inside ?? []), compiler, ...args], {
     ...options,
     // By name: a newer Blood refuses a checkout that names an old one, unless it is told to trust it.

@@ -72,7 +72,7 @@ pub fn must_be_repository(folder: str) -> Repository needs { corvi_base.Commands
 pub fn create_repository(folder: str) needs { corvi_base.Commands } fails { corvi_base.Refusal } {
     let _ = must(folder, ["init", "--quiet"])?
     // Without the hooks the user has for all repositories: they are about work, and there is none yet.
-    let _ = must(folder, ["-c", "core.hooksPath=/dev/null", "commit", "--quiet", "--allow-empty", "-m", "Initial commit"])?
+    let _ = must(folder, ["-c", "core.hooksPath=${corvi_places.null_device()}", "commit", "--quiet", "--allow-empty", "-m", "Initial commit"])?
 }
 
 pub fn head(folder: str) -> Option<str> needs { corvi_base.Commands } { line(folder, ["rev-parse", "--verify", "--quiet", "HEAD"]) }
