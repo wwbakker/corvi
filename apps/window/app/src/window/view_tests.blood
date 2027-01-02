@@ -627,6 +627,21 @@ test "what the work took is looked through with clicks, from a model to its chan
     assert d.m.screen is .Change { at, .. } && d.m.changes[at].id == "PROJ-131"
 }
 
+test "the approaches of a benchmark are compared with a click, and then by their score" {
+    let d = Desk.opened([.Go(.Project { at: 1, view: .Insights })])
+    d.send(.Resize { width: 1280.0, height: 4000.0 })
+    assert d.click_on(cost_button("by", "Benchmark"))
+    let first = place_of("$SHOWN_PLACE/scroll/insights/costs/rows").index(0)
+    // Ordinary work is more than the benchmark, and is not known by one, so it comes last.
+    assert d.click_on(first.child("row"))
+    let choice = d.m.cost_choice(1)
+    assert choice.per == "change" && choice.by == "approach" && choice.filters.len() == 1
+    // The last of the measures, on the second line as long as the page was not measured.
+    assert d.click_on(place_of("$SHOWN_PLACE/scroll/insights/costs/show/rows").index(1).child("of").child("Score"))
+    let Some(costs) = d.m.insights.costs.get_view(d.m.windows_key(.Project(1))) else { assert false; return }
+    std.test.assert_eq("scores", corvi_core.cost_rows(costs, d.m.cost_choice(1).settled(costs)).map({ it => "${it.name} ${corvi_core.number_told(it.value)} ${it.changes}" }), ["Opus 5.6, high effort 8 3", "Opus 5.6, medium effort 7.5 2"])
+}
+
 test "insights that could not be read are read again with a click or a key" {
     let d = Desk.opened([.Go(.Project { at: 1, view: .Insights }), .Insight(.Rank { kind: "command", name: "bun run test" })])
     d.send(.Resize { width: 1280.0, height: 4000.0 })

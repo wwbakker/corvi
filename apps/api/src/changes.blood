@@ -154,6 +154,8 @@ pub struct ChangePatch {
     /// The harness profiles of its new terminals. None is the default.
     @std.Json(rename: "userHarnessProfile", omit_empty) shells: Option<Option<str>> = .None
     @std.Json(rename: "subagentHarnessProfile", omit_empty) subagents: Option<Option<str>> = .None
+    /// Of a trial: how good its result is, from 0 to 10.
+    @std.Json(omit_empty) score: Option<u64> = .None
 }
 
 @derive(std.Json, Eq, Show)

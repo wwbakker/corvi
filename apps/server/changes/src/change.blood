@@ -84,6 +84,8 @@ pub struct Change {
     started_at: str = ""
     completed_at: str = ""
     checkouts: Vec<Checkout> = []
+    /// Of which benchmark it is a trial; none for ordinary work.
+    trial: Option<corvi_api.ChangeTrial> = .None
     revision: u64 = 0
     format: u64 = 1
     /// The whole record, with what this Corvi does not know.
@@ -138,7 +140,7 @@ pub fn Change.view(change: Change) -> corvi_api.Change {
         title: change.title.clone(), title_edited: if change.is_title_edited { .Some(true) } else { .None }, workspace: change.workspace.clone(), project: change.project.clone()
         started_at: change.started_at.clone(), completed_at: change.completed_at.clone()
         shell_profile: corvi_base.text_field(change.record, "userHarnessProfile") ?? "", subagent_profile: corvi_base.text_field(change.record, "subagentHarnessProfile") ?? ""
-        checkouts: change.checkouts.map { it => it.view() }, extensions: .Some(change.links()), revision: .Some(change.revision), format_version: .Some(change.format)
+        checkouts: change.checkouts.map { it => it.view() }, extensions: .Some(change.links()), trial: change.trial.clone(), revision: .Some(change.revision), format_version: .Some(change.format)
     }
 }
 
@@ -211,6 +213,15 @@ pub fn read_checkouts(values: [std.json.Value]) -> Vec<Checkout> fails { corvi_b
     all
 }
 
+/// The trial that a record is of. One that does not read is no ordinary change, which could be merged.
+fn trial_in(record: std.json.Value) -> Option<corvi_api.ChangeTrial> fails { corvi_base.Refusal } {
+    let value = corvi_base.field(record, "trial") ?? return .None
+    match (try std.json.decode<corvi_api.ChangeTrial>(value.encode())) {
+        .Ok(trial) => .Some(trial)
+        .Err(_) => fail corvi_base.wrong("\"trial\" has to be a trial of a benchmark")
+    }
+}
+
 /// The change that a record says, or what is wrong with it.
 pub fn read_change(record: std.json.Value, folder: str) -> Change fails { corvi_base.Refusal } {
     if !record.is_object() { fail corvi_base.wrong("no object") }
@@ -222,7 +233,7 @@ pub fn read_change(record: std.json.Value, folder: str) -> Change fails { corvi_
         title: text_at(record, "title")?, is_title_edited: corvi_base.flag_field(record, "titleEdited") ?? false
         workspace: text_at(record, "workspace")?, project: text_at(record, "project")?
         started_at: text_at(record, "startedAt")?, completed_at: text_at(record, "completedAt")?
-        checkouts, revision: number_at(record, "revision", 0)?, format: number_at(record, "formatVersion", 1)?
+        checkouts, trial: trial_in(record)?, revision: number_at(record, "revision", 0)?, format: number_at(record, "formatVersion", 1)?
         record: record.clone(), folder: folder.clone()
     }
 }

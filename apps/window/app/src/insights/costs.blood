@@ -136,14 +136,17 @@ priv fn filters_row(p: Palette, costs: corvi_api.InsightCosts, choice: corvi_cor
     }
 }
 
-priv fn changes_told(count: u64) -> str { if count == 1 { "1 change" } else { "${corvi_core.number_told(count.to_f64())} changes" } }
+/// What one of the changes that are looked at is called.
+priv fn one_told(choice: corvi_core.CostChoice) -> str { if choice.is_of_trials() { "trial" } else { "change" } }
+
+priv fn changes_told(choice: corvi_core.CostChoice, count: u64) -> str { "${corvi_core.number_told(count.to_f64())} ${one_told(choice)}${if count == 1 { "" } else { "s" }}" }
 
 /// What is shown in one number.
 priv fn total_told(costs: corvi_api.InsightCosts, choice: corvi_core.CostChoice) -> str {
     let it = corvi_core.cost_total(costs, choice) ?? return ""
     let value = corvi_core.value_told(it.value, corvi_core.cost_unit(choice.measure))
-    if choice.per == corvi_core.IN_ALL { return if it.changes == 0 { value } else { "$value · ${changes_told(it.changes)}" } }
-    "$value ${if choice.per == corvi_core.PER_LINES { "per 100 lines" } else { "per change" }} · ${if it.changes == 1 { "1 change" } else { "the median of ${changes_told(it.changes)}" }}"
+    if choice.per == corvi_core.IN_ALL { return if it.changes == 0 { value } else { "$value · ${changes_told(choice, it.changes)}" } }
+    "$value ${if choice.per == corvi_core.PER_LINES { "per 100 lines" } else { "per ${one_told(choice)}" }} · ${if it.changes == 1 { "" } else { "the median of " }}${changes_told(choice, it.changes)}"
 }
 
 fn costs_card(m: Model, p: Palette, at: u64, w: f32, mut v: ui.View<Msg>) {
@@ -165,12 +168,12 @@ fn costs_card(m: Model, p: Palette, at: u64, w: f32, mut v: ui.View<Msg>) {
         if !is_wide { prose(mut v, "total", total_told(costs, choice), 13.0, p.text) }
         if !problem.is_empty() { v.col("unread", ui.Box { gap: 6.0 }) { mut v => unread(p, "${if costs.days == m.insights.days { "This is not up to date" } else { "This is still of the last ${costs.days} days" }}: $problem", mut v) } }
         let (measures, measure_names): (Vec<str>, Vec<str>) = ([], [])
-        for (id, name) in corvi_core.MEASURES {
+        for (id, name) in corvi_core.measures_in(costs) {
             measures.push(id.clone())
             measure_names.push(name.clone())
         }
         pick(p, "show", "Show", measure_names, place_among(measures, choice.measure), w, mut v) { i => .Measure(measures[i].clone()) }
-        let pers = corvi_core.pers_of(choice.measure)
+        let pers = corvi_core.pers_of(choice)
         pick(p, "per", "Count", pers.map { it => it.1.clone() }, place_among(pers.map { it => it.0.clone() }, choice.per), w, mut v) { i => .Per(pers[i].0.clone()) }
         let groups = corvi_core.groupings(costs, choice)
         pick(p, "by", "By", groups.map { it => corvi_core.dimension_told(costs, it) }, place_among(groups, choice.by), w, mut v) { i => .By(groups[i].clone()) }
@@ -184,16 +187,16 @@ fn costs_card(m: Model, p: Palette, at: u64, w: f32, mut v: ui.View<Msg>) {
         let unknown = corvi_core.cost_unknown(costs, choice)
         if unknown > 0 {
             let what = "${corvi_core.measure_told(choice.measure)}${if choice.per == corvi_core.PER_LINES { " or lines" } else { "" }}"
-            said.push("Left out: ${changes_told(unknown)} of which this is not known ($what).")
+            said.push("Left out: ${changes_told(choice, unknown)} of which this is not known ($what).")
         }
-        if choice.per != corvi_core.IN_ALL { said.push("A change counts when it was completed in this period, with all that it took, also before.") }
+        if choice.per != corvi_core.IN_ALL { said.push(if choice.is_of_trials() { "A trial counts when it ended in this period, with all that it took, also before." } else { "A change counts when it was completed in this period, with all that it took, also before." }) }
         said.push(corvi_core.cost_note(choice.measure))
         if choice.measure != "tokens" && (["model", "harness"].any({ it => it == choice.by || it == choice.split }) || choice.filters.any({ it => it.0 == "model" || it.0 == "harness" })) { said.push("All of a change is of the model and the harness that wrote the most in it.") }
         prose(mut v, "note", std.text.join(said, " "), 12.0, p.muted)
     }
 }
 
-priv fn nothing_told(choice: corvi_core.CostChoice) -> str { if choice.per == corvi_core.IN_ALL { "Nothing of this was measured in this period." } else { "No change was completed in this period of which this is known." } }
+priv fn nothing_told(choice: corvi_core.CostChoice) -> str { if choice.per == corvi_core.IN_ALL { "Nothing of this was measured in this period." } else { "No ${if choice.is_of_trials() { "trial ended" } else { "change was completed" }} in this period of which this is known." } }
 
 priv fn cost_graph(m: Model, p: Palette, costs: corvi_api.InsightCosts, choice: corvi_core.CostChoice, w: f32, mut v: ui.View<Msg>) {
     let graph = corvi_core.cost_graph(costs, choice)
@@ -201,7 +204,7 @@ priv fn cost_graph(m: Model, p: Palette, costs: corvi_api.InsightCosts, choice: 
     let unit = corvi_core.cost_unit(choice.measure)
     let named = corvi_core.measure_told(choice.measure)
     let when = if costs.is_hourly == .Some(true) { "hour" } else { "day" }
-    let title = if choice.per == corvi_core.IN_ALL { "$named of each $when" } else { "$named of the median change, by the $when that it was completed" }
+    let title = if choice.per == corvi_core.IN_ALL { "$named of each $when" } else { "$named of the median ${one_told(choice)}, by the $when that it ${if choice.is_of_trials() { "ended" } else { "was completed" }}" }
     let points = here(m, graph.points)
     v.col("graph", ui.Box { gap: 8.0 }) { mut v =>
         graph_head(m, p, COSTS, title, mut v)
@@ -230,7 +233,7 @@ priv fn cost_table(m: Model, p: Palette, costs: corvi_api.InsightCosts, choice: 
     v.col("rows", ui.Box { gap: 4.0 }) { mut v =>
         v.row("names", ui.Box { h: .Fixed(20.0), gap: 12.0, align: .Center, pad: ui.Insets.xy(6.0, 0.0) }) { mut v =>
             clipped(mut v, "by", corvi_core.dimension_told(costs, choice.by), 12.0, ui.FACE_REGULAR, p.muted)
-            if !is_of_changes { figure(mut v, "changes", "Changes", ui.FACE_REGULAR, p.muted) }
+            if !is_of_changes { figure(mut v, "changes", if choice.is_of_trials() { "Trials" } else { "Changes" }, ui.FACE_REGULAR, p.muted) }
             figure(mut v, "value", if choice.per == corvi_core.PER_LINES && is_of_changes { "100 lines" } else if choice.per == corvi_core.IN_ALL || is_of_changes { "Total" } else { "Median" }, ui.FACE_REGULAR, p.muted)
             if is_of_changes { v.spacer("open", .Fixed(OPEN_W - 12.0), .Fixed(0.0)) }
         }
@@ -242,7 +245,7 @@ priv fn cost_table(m: Model, p: Palette, costs: corvi_api.InsightCosts, choice: 
                 let st = v.style(ui.Style { hover_bg: .Some(p.hover), radius: 6.0 })
                 v.col("row", ui.Box { gap: 3.0, style: st, pad: ui.Insets { left: 6.0, top: 0.0, right: 6.0, bottom: 4.0, specified: true } }) { mut v =>
                     v.on_click(.Insight(.Cost(.Into(one.name.clone()))))
-                    v.describe(0, "Only $name: $value${if is_of_changes { "" } else { ", ${changes_told(one.changes)}" }}")
+                    v.describe(0, "Only $name: $value${if is_of_changes { "" } else { ", ${changes_told(choice, one.changes)}" }}")
                     v.row("numbers", ui.Box { h: .Fixed(24.0), gap: 12.0, align: .Center }) { mut v =>
                         clipped(mut v, "name", corvi_core.plainly(name), 12.5, ui.FACE_REGULAR, if one.name.is_empty() { p.muted } else { p.text })
                         if !is_of_changes { figure(mut v, "changes", corvi_core.number_told(one.changes.to_f64()), ui.FACE_REGULAR, p.text) }

@@ -326,6 +326,13 @@ test.concurrent("a project has its schedules and its queue", async () => {
   expect((await run(["orchestrator", "await", ...about])).code).toBeOneOf([0, 6]);
 });
 
+test("a trial is scored", async () => {
+  const names = ["--benchmark", "efforts", "--task", "login", "--approach", "high"];
+  await said(["change", "create", "OP-TRIAL", "--title", "Login", ...names]);
+  noted(["change", "score"]);
+  expect((await run(["--change", "OP-TRIAL", "change", "score", "7"])).code).toBe(0);
+});
+
 test("what happened is all in the events, and then the change ends", async () => {
   await api.post("/api/changes", { id: "OP-2" });
   noted(["change", "complete"]);

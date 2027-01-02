@@ -273,3 +273,18 @@ test("a change that leaves nothing says nothing of it", async () => {
   expect(done.body.notes.join()).not.toContain("stayed");
   expect((await archiveStep("CP-CLEAN"))!.detail ?? "").toBe("");
 });
+
+test("a trial of a benchmark is never merged, forced or not", async () => {
+  const trial = { benchmark: "efforts", task: "login", approach: "high" };
+  const made = await api.post("/api/changes", { id: "CP-TRIAL", trial, checkouts: [worktree(shop)] });
+  expect(made.status).toBe(201);
+  const before = await git(shop, "rev-parse", "main");
+  const { body: asked } = await api.get("/api/changes/CP-TRIAL/completion");
+  expect(asked.ready).toBe(false);
+  expect(asked.tagged).toEqual([{ text: expect.stringContaining("efforts"), kind: "hard" }]);
+  const refused = [await complete("CP-TRIAL"), await complete("CP-TRIAL", { force: true })];
+  expect(refused.map(({ status }) => status)).toEqual([409, 400]);
+  for (const { text } of refused) expect(text).toContain("cancel it");
+  expect(await git(shop, "rev-parse", "main")).toBe(before);
+  expect((await api.post("/api/changes/CP-TRIAL/cancel", { force: true })).status).toBe(200);
+});

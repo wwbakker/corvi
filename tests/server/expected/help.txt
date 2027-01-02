@@ -5,11 +5,12 @@ usage: corvi [--json] [--change <id>] [--server <url>] <group> <command> [args]
 
   change list [--all] [--state Open|Completed|Cancelled] [--project <project>] [--workspace <workspace>] [--limit <limit>]
                                       the changes that are not completed or cancelled, newest first
-  change create <id> --title <title> [--branch <branch>] [--workspace <workspace>] [--project <project>] [--workflow <workflow>] [--plan <plan>] [--repositories <repositories>]… [--start-agent]
+  change create <id> --title <title> [--branch <branch>] [--workspace <workspace>] [--project <project>] [--workflow <workflow>] [--plan <plan>] [--repositories <repositories>]… [--base <base>] [--profile <profile>] [--subagent-profile <subagent-profile>] [--benchmark <benchmark>] [--task <task>] [--approach <approach>] [--start-agent]
                                       make a new change, then print the next steps
   change show                         this change's record
   change complete [--force]           merge and close it
   change cancel [--force]             abandon it, keeping what others can see
+  change score <score>                say how good the result of a trial is, before it is cancelled
   change start                        say that its work begins, which moves its ticket along, once; a workflow step that runs the action start-ticket does this too
   change review-threads               the review threads of the change's pull requests that are not resolved and wait for an answer, with what reviewers wrote
   change repository list              the change's repositories, with the names remove takes
@@ -158,11 +159,12 @@ usage: corvi change <command> [args]
 
   list [--all] [--state Open|Completed|Cancelled] [--project <project>] [--workspace <workspace>] [--limit <limit>]
                                       the changes that are not completed or cancelled, newest first
-  create <id> --title <title> [--branch <branch>] [--workspace <workspace>] [--project <project>] [--workflow <workflow>] [--plan <plan>] [--repositories <repositories>]… [--start-agent]
+  create <id> --title <title> [--branch <branch>] [--workspace <workspace>] [--project <project>] [--workflow <workflow>] [--plan <plan>] [--repositories <repositories>]… [--base <base>] [--profile <profile>] [--subagent-profile <subagent-profile>] [--benchmark <benchmark>] [--task <task>] [--approach <approach>] [--start-agent]
                                       make a new change, then print the next steps
   show                                this change's record
   complete [--force]                  merge and close it
   cancel [--force]                    abandon it, keeping what others can see
+  score <score>                       say how good the result of a trial is, before it is cancelled
   start                               say that its work begins, which moves its ticket along, once; a workflow step that runs the action start-ticket does this too
   review-threads                      the review threads of the change's pull requests that are not resolved and wait for an answer, with what reviewers wrote
   repository list                     the change's repositories, with the names remove takes

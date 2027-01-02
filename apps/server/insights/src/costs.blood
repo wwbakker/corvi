@@ -9,12 +9,16 @@ const TOKENS: str = "tokens"
 const REVIEW_ROUNDS: str = "review-rounds"
 const COMMITS: str = "commits"
 const LINES: str = "lines"
+/// Measured by nobody: it is what somebody gave a trial.
+const SCORE: str = "score"
 
 /// What is known of a change beside its records.
 struct Subject {
     id: str
     title: str
+    /// When it was completed or, for a trial, when it ended.
     completed_at: str = ""
+    trial: Option<corvi_api.ChangeTrial> = .None
     branches: Vec<Claim> = []
     /// It is of the project that the table is of. One of another project can have worked on the same repository: what is known here of
     /// what it took is not all of it, so it is never one to count by.
@@ -92,6 +96,7 @@ fn Tally.change_of(tally: Tally, record: Record) -> str {
     if !record.change.is_empty() { record.change.clone() } else if record.branch.is_empty() { "" } else { tally.by_branch.get(key_of_branch(record.repository, record.branch)) ?? "" }
 }
 
+/// Whether the change was over in the period, so that all it took counts.
 fn Tally.is_counted(tally: Tally, id: str) -> bool { if (try tally.subjects.get(id)) is .Ok(one) { one.is_ours && !one.completed_at.is_empty() && one.completed_at >= tally.from } else { false } }
 
 /// The place of a change in the table. One that is gone is called by its id.
@@ -99,13 +104,17 @@ fn Tally.place(mut tally: Tally, id: str) -> u64 {
     if (try tally.places.get(id)) is .Ok(at) { return at }
     let subject = tally.subjects.get(id) ?? Subject { id: id.clone(), title: id.clone() }
     let at = tally.changes.len()
-    tally.changes.push(corvi_api.InsightChange { id: id.clone(), title: subject.title.clone(), is_counted: if tally.is_counted(id) { .Some(true) } else { .None }, completed_at: subject.completed_at.clone() })
+    let counted: Option<bool> = if tally.is_counted(id) { .Some(true) } else { .None }
+    let change = corvi_api.InsightChange { id: id.clone(), title: subject.title.clone(), completed_at: subject.completed_at.clone() }
+    // An older window knows nothing of trials, and would count them among the ordinary changes.
+    if subject.trial is .Some(it) { change.trial = .Some(corvi_api.InsightTrial { benchmark: it.benchmark.clone(), task: it.task.clone(), approach: it.approach.clone(), is_counted: counted }) } else { change.is_counted = counted }
+    tally.changes.push(change)
     tally.hands.push(Hands {})
     tally.places.insert(id.clone(), at)
     at
 }
 
-/// Adds to the sum of what is the same. What is from before the period counts only for a change that was completed in it.
+/// Adds to the sum of what is the same. What is from before the period counts only for a change that was over in it.
 fn Tally.add(mut tally: Tally, record: Record, fact: corvi_api.InsightFact) {
     let id = tally.change_of(record)
     let is_before = record.at < tally.from
@@ -158,6 +167,16 @@ fn Tally.add_pull(mut tally: Tally, record: Record) {
     for (part, amount) in [("added", record.added), ("removed", record.removed)] { if amount is .Some(count) { tally.add(record, corvi_api.InsightFact { measure: LINES, value: count.to_f64(), part: part.clone() }) } }
 }
 
+/// What a trial that ended in the period was given. One without a score has none, which is not 0.
+fn Tally.add_score(mut tally: Tally, subject: Subject) {
+    let trial = subject.trial ?? return
+    let score = trial.score ?? return
+    if !tally.is_counted(subject.id) { return }
+    let at = place_in_time(subject.completed_at, tally.is_hourly)
+    let place = tally.place(subject.id)
+    tally.facts.push(corvi_api.InsightFact { measure: SCORE, at, value: score.to_f64(), change: .Some(place) })
+}
+
 /// The table of a period that begins at `from`.
 fn table_of(measured: Measured, subjects: [Subject], from: str, days: u64) -> corvi_api.InsightCosts {
     let tally = Tally.start(subjects, measured.pulls, from, is_hourly(days))
@@ -169,6 +188,7 @@ fn table_of(measured: Measured, subjects: [Subject], from: str, days: u64) -> co
         if record.outcome == corvi_trackers.github.NOT_STARTED { continue }
         if record.duration is .Some(seconds) { tally.add(record, corvi_api.InsightFact { measure: CI_TIME, value: seconds, part: record.workflow.clone() }) }
     }
+    for subject in subjects { tally.add_score(subject) }
     for i in 0..tally.changes.len() {
         tally.changes[i].model = main_of(tally.hands[i].models)
         tally.changes[i].harness = main_of(tally.hands[i].harnesses)
@@ -184,10 +204,10 @@ fn subject_of(change: corvi_changes.Change) -> Subject needs { corvi_base.Comman
         let (branch, is_own) = match checkout.branch { .Own => (change.branch.clone(), true), .Existing { name } => (name.clone(), false), .Current => continue }
         branches.push(Claim { repository: corvi_changes.identity_of(checkout.path), branch, is_own })
     }
-    Subject { id: change.id.clone(), title: change.name(), completed_at: if change.state == .Completed { change.completed_at.clone() } else { "" }, branches }
+    Subject { id: change.id.clone(), title: change.name(), completed_at: ended_at(change), trial: change.trial.clone(), branches }
 }
 
-/// What the work on a project took in the last days. Of a change that was completed in them it has all, also from before.
+/// What the work on a project took in the last days. Of a change that was completed in them, or a trial that ended, it has all, also from before.
 pub fn costs_of(project: corvi_projects.Project, days: u64) -> corvi_api.InsightCosts needs { Looking } fails { corvi_base.Refusal } {
     let folder = folder_of(corvi_settings.Settings.places())
     let lens = lens_of(project)

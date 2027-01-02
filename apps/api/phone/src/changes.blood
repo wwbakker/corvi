@@ -41,6 +41,16 @@ pub struct SuggestedNames { @std.Json(omit_empty) id: str = "", @std.Json(omit_e
 /// without it for work that began, which its ticket then never hears of.
 pub const BEFORE_WORK: str = "Ideation"
 
+/// What makes a change a trial of a benchmark: the same task is given to several approaches, and none of it is merged.
+@derive(std.Json, Eq, Show)
+pub struct ChangeTrial {
+    benchmark: str = ""
+    task: str = ""
+    approach: str = ""
+    /// How good the result is, from 0 to 10, once somebody judged it. Never sent with a new change.
+    @std.Json(omit_empty) score: Option<u64> = .None
+}
+
 @derive(std.Json, Eq, Show)
 pub struct NewChange {
     @std.Json(omit_empty) state: str = ""
@@ -61,6 +71,7 @@ pub struct NewChange {
     @std.Json(rename: "startAgent", omit_empty) start_agent: Option<bool> = .None
     /// The terminal of the agent that makes it.
     @std.Json(omit_empty) session: str = ""
+    @std.Json(omit_empty) trial: Option<ChangeTrial> = .None
     /// What its extensions know of it, by their names: usually its `ChangeLinks`. A server keeps it as it is.
     @std.Json(omit_empty) extensions: Option<std.json.Value> = .None
 }
@@ -154,6 +165,7 @@ pub struct Change {
     @std.Json(rename: "titleEdited", omit_empty) title_edited: Option<bool> = .None
     /// When its work began, which moved its ticket.
     @std.Json(rename: "startedAt", omit_empty) started_at: str = ""
+    @std.Json(omit_empty) trial: Option<ChangeTrial> = .None
     /// Another one after each edit.
     @std.Json(omit_empty) revision: Option<u64> = .None
     @std.Json(rename: "formatVersion", omit_empty) format_version: Option<u64> = .None

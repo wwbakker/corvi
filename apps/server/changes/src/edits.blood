@@ -98,6 +98,22 @@ fn create_named(record: std.json.Value, names: Names, checkouts: [Checkout]) -> 
     fail corvi_base.conflict("no free name for ${names.id}: choose another")
 }
 
+/// The best score of a trial.
+const BEST_SCORE: u64 = 10
+/// The names of a trial are buttons and rows in Insights.
+const LONGEST_TRIAL_NAME: u64 = 80
+
+/// A trial as it goes into the record of a new change.
+fn trial_of(sent: corvi_api.ChangeTrial) -> corvi_api.ChangeTrial fails { corvi_base.Refusal } {
+    if sent.score.is_some() { fail corvi_base.wrong("a new trial has no score yet") }
+    let trial = corvi_api.ChangeTrial { benchmark: sent.benchmark.trim().clone(), task: sent.task.trim().clone(), approach: sent.approach.trim().clone() }
+    for (what, name) in [("benchmark", trial.benchmark.clone()), ("task", trial.task.clone()), ("approach", trial.approach.clone())] {
+        if name.is_empty() { fail corvi_base.wrong("a trial needs the name of its $what") }
+        if name.char_count() > LONGEST_TRIAL_NAME || name.contains("\n") { fail corvi_base.wrong("the name of the $what is one line of $LONGEST_TRIAL_NAME characters at most") }
+    }
+    trial
+}
+
 /// Makes a change of what a client sent. Its checkouts are not there yet. `checkouts` are those of `sent` as they
 /// came: they go into the record with what this Corvi does not know of them.
 pub fn create(sent: corvi_api.NewChange, checkouts: [std.json.Value]) -> Change
@@ -121,6 +137,7 @@ pub fn create(sent: corvi_api.NewChange, checkouts: [std.json.Value]) -> Change
     record = with_text(record, "project", project)
     record = with_text(record, "title", title)
     if !title.is_empty() { record = corvi_base.with_field(record, "titleEdited", corvi_base.flag_value(true)) }
+    if sent.trial is .Some(it) { record = corvi_base.with_field(record, "trial", as_value(trial_of(it)?)) }
     record = with_text(with_text(record, "userHarnessProfile", sent.user_harness.trim()), "subagentHarnessProfile", sent.subagent_harness.trim())
     record = with_text(record, "createdAt", corvi_base.now_text())
     let change = create_named(record, names, checkouts)?
@@ -155,7 +172,7 @@ pub fn begin_work(id: str) -> Option<Change>
     .Some(change)
 }
 
-/// Applies what a client sent to the change that it saw: a title, a project or the profiles of its agents. `body`
+/// Applies what a client sent to the change that it saw: a title, a project, the profiles of its agents or the score of a trial. `body`
 /// is what `sent` was read from.
 pub fn edit(seen: Change, sent: corvi_api.ChangePatch, body: std.json.Value) -> Change
     needs { Changes, Projects, corvi_settings.Settings } fails { corvi_base.Refusal } {
@@ -174,6 +191,13 @@ pub fn edit(seen: Change, sent: corvi_api.ChangePatch, body: std.json.Value) -> 
             if !value.is_empty() { Projects.check(corvi_settings.Settings.now().workspace(seen.workspace).id, value)? }
         }
         record = with_text(record, key, value)
+        is_edited = true
+    }
+    if sent.score is .Some(score) {
+        let trial = corvi_base.field(record, "trial") ?? fail corvi_base.wrong("only a trial of a benchmark has a score, and ${seen.id} is none")
+        if score > BEST_SCORE { fail corvi_base.wrong("a score is from 0 to $BEST_SCORE") }
+        if seen.is_finished() { fail corvi_base.conflict("${seen.id} is finished: a trial gets its score before it is cancelled") }
+        record = corvi_base.with_field(record, "trial", corvi_base.with_field(trial, "score", as_value(score)))
         is_edited = true
     }
     if !is_edited { return seen.clone() }
