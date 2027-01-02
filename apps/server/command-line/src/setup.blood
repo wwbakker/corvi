@@ -16,7 +16,7 @@ fn setup_operations() -> Vec<Operation> {
             name: "harness.list", words: "harness list", tool: "setup", is_of_change: false, summary: "the harnesses (the programs a pane runs), the key each is chosen by, and which can run here"
         }
         Operation {
-            name: "harness.profile.list", words: "harness profile list", tool: "setup", summary: "the harness profiles this change can use (their keys)"
+            name: "harness.profile.list", words: "harness profile list", tool: "setup", summary: "the harness profiles that this change, or this project in its own pane, can use (their keys)"
         }
         Operation {
             name: "harness.profile.show", words: "harness profile show", tool: "setup", summary: "one harness profile's resolved view: chain, sections, warnings"
@@ -61,11 +61,11 @@ fn run_setup(name: str, mut context: Context, given: Given) -> Outcome needs { A
             done(all, std.text.join(lines, "\n"))
         }
         "harness.profile.list" => {
-            let all = context.get(context.of_change("/harness-profiles")?)?
+            let all = context.get(context.of_owner("/harness-profiles", [])?)?
             let lines: Vec<str> = []
             for it in corvi_base.items_field(all, "harnessProfiles") {
                 let off = if corvi_base.flag_field(it, "enabled") == .Some(false) { "\t(off)" } else { "" }
-                lines.push("${shown(it, "key")}\t${corvi_base.text_field(it, "harness") ?? "?"}\t${shown(it, "label")}$off${noted(it, "unavailable")}${noted(it, "problem")}")
+                lines.push("${shown(it, "key")}\t${corvi_base.text_field(it, "harness") ?? "?"}\t${shown(it, "label")}$off${model_noted(it)}${noted(it, "unavailable")}${noted(it, "problem")}")
             }
             done(all, std.text.join(lines, "\n"))
         }
@@ -87,14 +87,22 @@ fn run_setup(name: str, mut context: Context, given: Given) -> Outcome needs { A
 
 fn noted(it: std.json.Value, key: str) -> str { if corvi_base.text_field(it, key) is .Some(note) { "\t($note)" } else { "" } }
 
+/// The model and the effort that a profile sets, which is what most profiles differ in.
+fn model_noted(profile: std.json.Value) -> str {
+    let set: Vec<str> = []
+    if corvi_base.text_field(profile, "model") is .Some(model) { set.push("model: $model") }
+    if corvi_base.text_field(profile, "effort") is .Some(effort) { set.push("effort: $effort") }
+    if set.is_empty() { "" } else { "\t(${std.text.join(set, ", ")})" }
+}
+
 fn show_profile(context: Context, key: str) -> Outcome needs { Asking } fails { Failure } {
-    let all = corvi_base.items_field(context.get("${context.of_change("/harness-profiles")?}${query([("reference", key.clone())])}")?, "harnessProfiles")
+    let all = corvi_base.items_field(context.get(context.of_owner("/harness-profiles", [("reference", key.clone())])?)?, "harnessProfiles")
     if all.is_empty() { fail .Own { why: "no such harness profile: $key", code: REFUSED } }
     let found = all[0].clone()
     let lines: Vec<str> = []
     if corvi_base.field(found, "view") is .Some(view) {
         let chain = [shown(it, "id") for it in corvi_base.items_field(view, "chain")]
-        lines.push("${shown(view, "key")}\t${shown(view, "label")}\t${shown(view, "harness")}")
+        lines.push("${shown(view, "key")}\t${shown(view, "label")}\t${shown(view, "harness")}${model_noted(found)}")
         lines.push("generated: ${shown(view, "generatedDir")}")
         lines.push("chain: ${std.text.join(chain, " -> ")}")
         for (name, section) in corvi_base.fields_of(corvi_base.field(view, "sections") ?? .Null) {
@@ -103,8 +111,8 @@ fn show_profile(context: Context, key: str) -> Outcome needs { Asking } fails { 
         }
         for warning in corvi_base.items_field(view, "warnings") { lines.push("warning: ${shown(warning, "message")}") }
     } else {
-        lines.push("${shown(found, "key")}\t${shown(found, "label")}\t${corvi_base.text_field(found, "harness") ?? "?"}")
-        lines.push(corvi_base.text_field(found, "problem") ?? "no resolved view")
+        lines.push("${shown(found, "key")}\t${shown(found, "label")}\t${corvi_base.text_field(found, "harness") ?? "?"}${model_noted(found)}")
+        lines.push(corvi_base.text_field(found, "problem") ?? "no resolved view: only pi has one")
     }
     if corvi_base.text_field(found, "unavailable") is .Some(why) { lines.push("cannot run: $why") }
     done(found, std.text.join(lines, "\n"))

@@ -57,7 +57,7 @@ usage: corvi [--json] [--change <id>] [--server <url>] <group> <command> [args]
                                       wait until the checks of the change's pull requests have ended, or one of them went wrong: which jobs failed or never started, and where they are; a timeout lists what still runs
 
   harness list                        the harnesses (the programs a pane runs), the key each is chosen by, and which can run here
-  harness profile list                the harness profiles this change can use (their keys)
+  harness profile list                the harness profiles that this change, or this project in its own pane, can use (their keys)
   harness profile show <key>          one harness profile's resolved view: chain, sections, warnings
 
   workflow show                       the whole workflow, read once: its instructions, every step and its ways out, where it stands
@@ -344,7 +344,7 @@ corvi harness — the programs a pane can run, and the profiles that configure t
 usage: corvi harness <command> [args]
 
   list                                the harnesses (the programs a pane runs), the key each is chosen by, and which can run here
-  profile list                        the harness profiles this change can use (their keys)
+  profile list                        the harness profiles that this change, or this project in its own pane, can use (their keys)
   profile show <key>                  one harness profile's resolved view: chain, sections, warnings
 
 A harness is the program a pane runs; 'harness list' names the ones this server has, the key each
