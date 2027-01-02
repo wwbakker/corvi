@@ -40,6 +40,7 @@ priv fn project_terminals() -> Vec<Msg> {
 pub fn scenes() -> Vec<Scene> {
     [
         Scene { name: "change-archive", msgs: [.Go(.Archive)] }
+        Scene { name: "change-archive-search", msgs: [.Go(.Archive), .Type { field: .ArchiveSearch, text: "interface" }] }
         Scene { name: "column-inactive", msgs: [.Habit(.FoldInTree("default/the-interface inactive")), .Go(.Change { at: 6, view: .Plan })] }
         Scene { name: "column-folded", msgs: [.Go(.Archive), .Habit(.FoldInTree("default/the-interface")), .Habit(.FoldInTree("open-source"))] }
         Scene { name: "new-idea", msgs: [.Go(.NewIdea)] }
