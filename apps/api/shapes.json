@@ -39,6 +39,8 @@
     "POST /api/changes/:id/questions/:question/withdraw": "Question",
     "POST /api/changes/:id/questions/answers": "ChangeQuestions",
     "POST /api/changes/:id/reopen": "ChangeReopened",
+    "POST /api/changes/:id/deactivate": "ChangeCancelled",
+    "POST /api/changes/:id/activate": "ChangeActivated",
     "GET /api/changes/:id/repos": ["CheckoutState"],
     "POST /api/changes/:id/repos": "Provisioned",
     "GET /api/changes/:id/review-threads": "ReviewThreads",
@@ -218,7 +220,9 @@
     "POST /api/app/update/try": "WorktreeTrial",
     "POST /api/changes": "NewChange",
     "PATCH /api/changes/:id": "ChangePatch",
+    "POST /api/changes/:id/activate": "Activation",
     "POST /api/changes/:id/cancel": "Force",
+    "POST /api/changes/:id/deactivate": "Force",
     "POST /api/changes/:id/cards/:card/actions/:action": "CardAct",
     "POST /api/changes/:id/complete": "Force",
     "POST /api/changes/:id/harness-window": "AgentStart",
@@ -388,7 +392,7 @@
     },
     "ChangeQuestions": { "questions": ["Question"], "unread": "number" },
     "ChangeState": {
-      "=": ["Completed", "Cancelled"]
+      "=": ["Inactive", "Completed", "Cancelled"]
     },
     "ChangeSummary": { "facts": ["SummaryFact"], "state": "CardState" },
     "Tab": {
@@ -411,7 +415,9 @@
       "state?": "ChangeState",
       "createdAt": "string",
       "completedAt?": "string",
+      "inactiveSince?": "string",
       "startedAt?": "string",
+      "feedback?": ["ChangeFeedback"],
       "trial?": "ChangeTrial",
       "revision?": "number",
       "userHarnessProfile?": "string",
@@ -721,6 +727,7 @@
       "metadata": "FeedbackOrigin",
       "project?": "string",
       "convertedTo?": "string",
+      "became?": "BecameChange",
       "pickup?": "FeedbackPickup",
       "comments?": ["FeedbackComment"],
       "mergedInto?": "string",
@@ -1452,6 +1459,22 @@
       "provision": ["Provision"],
       "refresh": ["Refreshed"],
       "restored": [{ "repository": "string", "outcome": "ApplyShelfResult" }]
+    },
+    "Activation": { "startAgent?": "boolean" },
+    "ChangeActivated": {
+      "change": "Change",
+      "provision": ["Provision"],
+      "refresh": ["Refreshed"],
+      "restored": [{ "repository": "string", "outcome": "ApplyShelfResult" }],
+      "agentStarted?": "boolean",
+      "agentProblem?": "string",
+      "agentLacks?": "string"
+    },
+    "ChangeFeedback": { "id": "string", "description": "string", "mergedInto?": "string" },
+    "BecameChange": {
+      "id": "string",
+      "title": "string",
+      "state": { "=": ["active", "inactive", "completed", "cancelled"] }
     },
     "CardItems": { "items": ["CardItem"] },
     "CheckoutState": {

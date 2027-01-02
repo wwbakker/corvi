@@ -207,6 +207,159 @@ test "cancelling puts work aside and keeps commits, asks first, and reopening ta
     }
 }
 
+test "an inactive change keeps its plan open and gets its checkouts back, and asks only about a commit on no branch" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-changes")?
+        defer folder.close_quiet()
+        let root = folder.path().clone()
+        let bench = Bench.open(root)?
+        defer Bench.close(move bench)
+        provide {
+            corvi_settings.Kept(bench.keeper), corvi_base.Running(bench.runner), corvi_base.Telling(bench.room), OnDisk(bench.books), InProjects, corvi_event_log.Written(bench.writing)
+            Merging(""), Nobody, AnyProject
+        } {
+            let source = repository(root, "app")?
+            let made = made_of("I-1", [source.clone()])?
+            let _ = provision(made, .None)?
+            let place = "${made.folder}/app"
+            write("$place/b.txt", "mine\n")?
+            let _ = corvi_git.commit(place, "second", ["b.txt"])?
+            for round in ["first", "second"] {
+                write("$place/a.txt", "$round\n")?
+                let ended = deactivate(must_find("I-1")?, false)?
+                assert if ended is .Done { loose, .. } { loose.contains("the uncommitted work in app is shelved; activating the change applies it") && loose.contains("the branch I-1 is kept in app") } else { false }
+                let inactive = must_find("I-1")?
+                assert inactive.folder == made.folder && inactive.state == .Inactive && !inactive.is_finished() && !inactive.is_active() && !is_at(place)
+                assert inactive.completed_at.is_empty() && !inactive.view().inactive_since.is_empty()
+                save_plan(inactive, "# $round\n", .None)?
+                assert message_of(try begin_work("I-1")) == "I-1 is inactive: activate it first"
+                assert message_of(try set_checkouts(inactive, [], true)) == "I-1 is inactive: activate it first"
+                assert message_of(try deactivate(inactive, true)) == "already inactive"
+                assert message_of(try complete(inactive, true)) == "cannot complete: it is inactive: activate it first"
+                assert message_of(try reopen(inactive, { _, made => made.results.clone() })) == "change I-1 is inactive: activate it instead"
+                let again = activate(inactive, { _, made => made.results.clone() })?.change
+                assert again.is_active() && again.view().inactive_since.is_empty() && read_file(again, PLAN) == "# $round\n" && shelves(again)?.is_empty()
+                assert corvi_base.read_if_there("$place/a.txt")? == .Some("$round\n") && corvi_base.read_if_there("$place/b.txt")? == .Some("mine\n")
+            }
+            assert message_of(try activate(must_find("I-1")?, { _, made => made.results.clone() })) == "change I-1 is active: only an inactive change can be activated"
+            // Nothing leads to such a commit once the worktree is gone.
+            let _ = corvi_git.must(place, ["checkout", "--quiet", "--detach"])?
+            assert deactivate(must_find("I-1")?, false)? is .Asks { .. }
+            let _ = deactivate(must_find("I-1")?, true)?
+            // It can be given up from here, and what was put aside then comes back with a reopen.
+            let _ = cancel(must_find("I-1")?, false)?
+            let cancelled = must_find("I-1")?
+            assert cancelled.state == .Cancelled && cancelled.folder == "$root/archive/I-1" && cancelled.view().inactive_since.is_empty()
+            assert reopen(cancelled, { _, made => made.results.clone() })?.change.is_active() && corvi_base.read_if_there("$place/a.txt")? == .Some("second\n")
+            // One without work of its own leaves no branch behind when it is cancelled in the end.
+            let _ = provision(made_of("I-2", [source.clone()])?, .None)?
+            let _ = deactivate(must_find("I-2")?, false)?
+            assert corvi_git.has_branch(source, "I-2")?
+            let _ = cancel(must_find("I-2")?, false)?
+            assert !corvi_git.has_branch(source, "I-2")?
+        }
+    }
+}
+
+test "clones come back as they were, also two of one repository and after a commit that was rewritten" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-changes")?
+        defer folder.close_quiet()
+        let root = folder.path().clone()
+        let bench = Bench.open(root)?
+        defer Bench.close(move bench)
+        provide {
+            corvi_settings.Kept(bench.keeper), corvi_base.Running(bench.runner), corvi_base.Telling(bench.room), OnDisk(bench.books), InProjects, corvi_event_log.Written(bench.writing)
+            Merging(""), Nobody, AnyProject
+        } {
+            let shop = repository(root, "shop")?
+            for name in ["one", "two"] { let _ = corvi_git.must(root, ["clone", "--quiet", shop.clone(), name.clone()])? }
+            let specs = ["one", "two"].map { it => json("{\"path\":\"$root/$it\",\"location\":\"new\",\"kind\":\"clone\",\"branch\":{\"kind\":\"change\"}}") }
+            let made = create(corvi_api.NewChange { id: .Some("K-1") }, specs)?
+            let _ = provision(made, .None)?
+            for name in ["one", "two"] {
+                write("${made.folder}/$name/b.txt", "$name\n")?
+                let _ = corvi_git.commit("${made.folder}/$name", "second", ["b.txt"])?
+            }
+            for round in ["first", "second"] {
+                let heads: Vec<str> = []
+                for name in ["one", "two"] {
+                    let _ = corvi_git.must("${made.folder}/$name", ["commit", "--quiet", "--amend", "-m", "the $round time"])?
+                    heads.push(corvi_git.head("${made.folder}/$name") ?? "")
+                    write("${made.folder}/$name/a.txt", "$round $name\n")?
+                    write("${made.folder}/$name/new.txt", "$round $name\n")?
+                }
+                let _ = deactivate(must_find("K-1")?, false)?
+                assert !is_at("${made.folder}/one") && !is_at("${made.folder}/two")
+                let back = activate(must_find("K-1")?, { _, made => made.results.clone() })?
+                assert back.restored.len() == 2 && back.restored.all({ it => it.outcome.tag == "Applied" }) && back.change.checkouts.all({ it => it.is_clone })
+                for (i, name) in [(0u64, "one"), (1, "two")] {
+                    assert corvi_git.head("${made.folder}/$name") == .Some(heads[i].clone())
+                    for file in ["a.txt", "new.txt"] { assert corvi_base.read_if_there("${made.folder}/$name/$file")? == .Some("$round $name\n") }
+                }
+            }
+
+            // Two changes with a clone of the same repository each have their own branch back.
+            let ids: [str; 2] = ["K-2", "K-3"]
+            for id in ids {
+                let made = create(corvi_api.NewChange { id: .Some(id.clone()) }, [json("{\"path\":\"$shop\",\"location\":\"new\",\"kind\":\"clone\",\"branch\":{\"kind\":\"change\"}}")])?
+                let _ = provision(made, .None)?
+                write("${made.folder}/shop/b.txt", "$id\n")?
+                let _ = corvi_git.commit("${made.folder}/shop", id, ["b.txt"])?
+                write("${made.folder}/shop/a.txt", "open in $id\n")?
+            }
+            for id in ids { let _ = deactivate(must_find(id)?, false)? }
+            for id in ids {
+                let back = activate(must_find(id)?, { _, made => made.results.clone() })?.change
+                for (file, text) in [("a.txt", "open in $id\n"), ("b.txt", "$id\n")] { assert corvi_base.read_if_there("${back.folder}/shop/$file")? == .Some(text.clone()) }
+                assert corvi_git.branch("${back.folder}/shop") == .Some(id.clone())
+            }
+        }
+    }
+}
+
+test "a file that came after the shelf was made stops a change that is made inactive, and a shelf that stayed is not taken back again" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-changes")?
+        defer folder.close_quiet()
+        let root = folder.path().clone()
+        let bench = Bench.open(root)?
+        defer Bench.close(move bench)
+        provide {
+            corvi_settings.Kept(bench.keeper), corvi_base.Running(bench.runner), corvi_base.Telling(bench.room), OnDisk(bench.books), InProjects, corvi_event_log.Written(bench.writing)
+            Merging(""), Nobody, AnyProject
+        } {
+            let source = repository(root, "app")?
+            let made = made_of("L-1", [source.clone()])?
+            let _ = provision(made, .None)?
+            let place = "${made.folder}/app"
+            write("$place/b.txt", "mine\n")?
+            let _ = corvi_git.commit(place, "second", ["b.txt"])?
+            let change = must_find("L-1")?
+            assert at_risk(change, change.checkouts[0], false, .Inactive)?.is_empty() && at_risk(change, change.checkouts[0], false, .Cancelled)?.len() == 1
+            write("$place/late.txt", "late\n")?
+            assert at_risk(change, change.checkouts[0], false, .Inactive)?.map({ it => it.text.clone() }) == ["untracked files: late.txt"]
+
+            // What is in the way of a shelf keeps it.
+            write("$place/a.txt", "shelved\n")?
+            let _ = deactivate(change, false)?
+            let _ = corvi_git.must(source, ["branch", "--force", "L-1", "main"])?
+            let _ = corvi_git.must(source, ["switch", "--quiet", "L-1"])?
+            write("$source/a.txt", "other\n")?
+            let _ = corvi_git.commit(source, "other", ["a.txt"])?
+            let _ = corvi_git.must(source, ["switch", "--quiet", "main"])?
+            let back = activate(must_find("L-1")?, { _, made => made.results.clone() })?
+            assert back.restored.len() == 1 && back.restored[0].outcome.tag != "Applied"
+            assert shelves(back.change)?.map({ it => it.reason.clone() }) == [MANUAL]
+            let _ = corvi_git.must(place, ["reset", "--quiet", "--hard"])?
+            let _ = corvi_git.must(place, ["clean", "--quiet", "--force"])?
+            let _ = deactivate(must_find("L-1")?, false)?
+            let again = activate(must_find("L-1")?, { _, made => made.results.clone() })?
+            assert again.restored.is_empty() && shelves(again.change)?.len() == 1
+        }
+    }
+}
+
 test "what came up after the user insisted stops a checkout from going" {
     let seen = [Reason { repository: "app", text: "1 commit is only here", facts: "abc" }]
     assert was_accepted(seen, seen) && was_accepted([], seen)

@@ -2,8 +2,8 @@
 namespace corvi_desktop
 
 /// The pages that there is one of, by the name that is kept of them.
-const SINGLE_PAGES: [(Screen, str); 7] = [
-    (Screen.Archive, "archive"), (.NewIdea, "new-idea"), (.AzureDevops, "azure-devops"), (.Leftovers, "leftovers"), (.Feedback, "feedback"), (.Questions, "questions"), (.Events, "events")
+const SINGLE_PAGES: [(Screen, str); 6] = [
+    (Screen.Archive, "archive"), (.NewIdea, "new-idea"), (.AzureDevops, "azure-devops"), (.Leftovers, "leftovers"), (.Feedback, "feedback"), (.Events, "events")
 ]
 
 /// What to keep of the window when it begins again.

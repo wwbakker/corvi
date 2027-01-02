@@ -226,7 +226,8 @@ priv fn integration_card(m: Model, p: Palette, at: u64, info: corvi_api.CardInfo
     let whole: Option<corvi_api.Card> = .None
     if m.shelf.widgets.get_view(card_key(id, info.name, "")) is .Some(found) { whole = .Some(found.to_owned()) }
     // A card with nothing to say takes no room, unless something of it can be set.
-    let can_edit = info.editable && !m.changes[at].state.is_over()
+    // The repositories of an inactive change are set once it goes on.
+    let can_edit = info.editable && (if info.name == "git" { m.changes[at].state.is_active() } else { !m.changes[at].state.is_finished() })
     if !can_edit && whole is .Some(w) && w.state == "none" && w.items.len() == 0 { return }
     card(mut v, p, "card-${info.name}") { mut v =>
         v.row("head", ui.Box { gap: 9.0, align: .Center }) { mut v =>

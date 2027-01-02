@@ -23,7 +23,7 @@ priv fn with_both() -> Model {
 }
 
 test "a window that begins again is on the page that it was on" {
-    let pages: Vec<Screen> = [.Archive, .NewIdea, .AzureDevops, .Leftovers, .Feedback, .Questions, .Events, .Settings { page: 0 }, .Settings { page: VOICE }, .Settings { page: EXTENSION_PAGES + 1 }]
+    let pages: Vec<Screen> = [.Archive, .NewIdea, .AzureDevops, .Leftovers, .Feedback, .Events, .Settings { page: 0 }, .Settings { page: VOICE }, .Settings { page: EXTENSION_PAGES + 1 }]
     let m = with_both()
     for (view, _, _) in CHANGE_VIEWS { if !(view is .Questions) { pages.push(.Change { at: 0, view }) } }
     for (view, _, _) in PROJECT_VIEWS { pages.push(.Project { at: 1, view }) }
@@ -38,6 +38,15 @@ test "a window that begins again is on the page that it was on" {
         // It is no step back to what was there while the lists were read.
         assert next.past.is_empty() && next.returns_to is .None && !next.is_arriving
     }
+}
+
+test "a page that the next version does not have any more is not waited for" {
+    let m = with_both()
+    m.update(.Go(.Events))
+    let next = Model.empty()
+    next.recall(corvi_core.Habits { page: .Some(corvi_core.KeptPage { name: "questions", of: "", view: "", workspace: "home", process: .None }), ..m.habits_now() })
+    next.reads_all()
+    assert next.screen == next.home() && next.returns_to is .None
 }
 
 test "the page is kept for a restart only, and once" {

@@ -175,7 +175,7 @@ pub fn save_as(change: corvi_changes.Change, save: corvi_api.FlowSaveAs) -> corv
         corvi_files.write(shelf.root, relative_in(shelf.folder, spot), step_for(step, library_of(change), shelf.folder, workspace_of(change).id).file_text())?
     }
     let known = library_of(change)
-    if !save.step.is_empty() && !change.is_finished() { remember_file(change, save.step, name_of_saved(known, spot))? }
+    if !save.step.is_empty() && change.is_active() { remember_file(change, save.step, name_of_saved(known, spot))? }
     corvi_base.News.announce("changes")
     corvi_flow.FlowSaved { key: spot.key.clone(), library: library_in(known, workspace_of(change).id) }
 }

@@ -207,7 +207,7 @@ fn Model.resolved_change(m: Model) -> str {
     if m.open_change() is .Some(at) { return m.changes[at].id.clone() }
     let first = ""
     for one in m.changes {
-        if one.state.is_over() { continue }
+        if !one.state.is_active() { continue }
         if one.id == m.config.resolved_for { return one.id.clone() }
         if first.is_empty() { first = one.id.clone() }
     }

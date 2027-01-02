@@ -113,7 +113,7 @@ fn answer_harness(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answe
         TRANSCRIPTS => corvi_base.answer_json(200, corvi_harnesses.copies_of(change.folder))
         TRANSCRIPT => corvi_base.answer_json(200, corvi_harnesses.copy_of(change.folder, asked(ask, "id")?)?)
         _ => {
-            if change.is_finished() { fail corvi_base.wrong("this change is completed: its terminal is gone") }
+            corvi_changes.must_have_terminals(change)?
             must_run(change)?
             opened(scene_for(change), corvi_base.read_body<corvi_api.AgentStart>(ask)?)?
         }
@@ -185,7 +185,7 @@ layer OnPrompt: corvi_scripts.Agents
 /// Makes the folders again that harnesses read their settings from, after somebody changed a file that has a part in one.
 fn make_harnesses_again() needs { corvi_changes.Changes, corvi_changes.Projects, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio } {
     for change in corvi_changes.Changes.all() {
-        if change.is_finished() { continue }
+        if !change.is_active() { continue }
         scene_for(change).make_again()
         corvi_subagents.make_again(corvi_subagents.party_of(change))
     }

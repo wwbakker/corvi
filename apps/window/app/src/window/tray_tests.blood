@@ -177,11 +177,11 @@ test "the icon and the first row say what waits for you, and lead there" {
     // Also when its page is there already, under a dialog.
     m.open_dialog(.Power)
     assert m.press_row(WAITING_ROW) && m.terminal == at && m.dialog() is .None
-    // With a question: the page of those.
+    // With a question: those of its change.
     m.questions[0].sent = false
     m.questions[0].withdrawn = false
     assert menu_told(m.tray_rows()).starts_with("1 question and 1 agent wait for you | - | ")
-    assert m.press_row(WAITING_ROW) && m.screen is .Questions
+    assert m.press_row(WAITING_ROW) && m.screen == .Change { at: m.questions[0].change, view: .Questions }
     m.terminals[at].agent_state = .Idle
     assert menu_told(m.tray_rows()).starts_with("1 question waits for you | ")
     // A shell does not wait for anybody.
@@ -288,7 +288,7 @@ test "unsaved work is asked about before the row leads to a question elsewhere" 
     assert !m.unsaved().is_empty()
     assert m.press_row(WAITING_ROW) && m.dialog() == .Some(.Unsaved)
     m.update(.Setting(.DiscardAndLeave))
-    assert m.screen is .Questions && m.open_questions() == 1
+    assert m.screen == .Change { at: m.questions[0].change, view: .Questions } && m.waiting().questions == 1
 }
 
 test "starting Corvi again brings the window forward where the desktop can, and always from the tray" {

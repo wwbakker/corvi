@@ -19,7 +19,7 @@ fn answer_review_threads(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_we
     if !scope.has_extension("github") { fail corvi_base.conflict("the workspace of ${change.id} does not use GitHub") }
     let waiting = provide { corvi_base.InEnvironment(scope.env.clone()) } { waiting_reviews(change)? }
     if found.id == REVIEW_THREADS { return corvi_base.answer_json(200, waiting) }
-    if change.is_finished() { fail corvi_base.conflict("${change.id} is finished") }
+    corvi_changes.must_be_active(change)?
     let asked = corvi_base.read_body<corvi_api.ReviewThreadsToSend>(ask)?.threads
     if asked.is_empty() { fail corvi_base.wrong("no review threads given") }
     let threads = waiting.threads.filter { it => asked.any({ one => one.id == it.id }) }

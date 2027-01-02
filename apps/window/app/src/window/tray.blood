@@ -22,10 +22,10 @@ struct Waiting {
 
 fn Model.waiting(m: Model) -> Waiting {
     let all = Waiting {}
-    for q in m.questions { if q.is_open() { all.questions += 1 } }
+    for q in m.questions { if q.is_open() && m.changes[q.change].state.is_active() { all.questions += 1 } }
     for t in m.terminals {
         if !t.agent || !(t.agent_state is .Waiting) || t.window.is_empty() { continue }
-        if t.owner is .Change(at) && (m.changes[at].state.is_over() || !m.shows_change(at)) { continue }
+        if t.owner is .Change(at) && (!m.changes[at].state.is_active() || !m.shows_change(at)) { continue }
         if all.agents == 0 { all.window = t.window.clone() }
         all.agents += 1
     }
@@ -43,16 +43,18 @@ fn Waiting.told(it: Waiting) -> str {
 /// Go to what the first row tells of.
 fn Model.show_waiting(mut m: Model) {
     let waiting = m.waiting()
+    if m.asking_page() is .Some(to) { return m.go(to) }
     // It may have been answered while the menu was open.
-    if waiting.questions == 0 {
-        if waiting.agents == 0 { return }
-        // Its page can be there already, under a dialog.
-        m.settle()
-        m.update(.OpenTerminal(waiting.window))
-        return
-    }
-    m.go(.Questions)
-    m.settle_card()
+    if waiting.agents == 0 { return }
+    // Its page can be there already, under a dialog.
+    m.settle()
+    m.update(.OpenTerminal(waiting.window))
+}
+
+/// The questions of a change that asked you something; once those are answered, of the next one.
+fn Model.asking_page(m: Model) -> Option<Screen> {
+    for q in m.questions { if q.is_open() && m.changes[q.change].state.is_active() { return .Some(.Change { at: q.change, view: .Questions }) } }
+    .None
 }
 
 fn Model.tray_face(m: Model, title: str) -> corvi_tray.Face {

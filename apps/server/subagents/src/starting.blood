@@ -120,7 +120,7 @@ fn alone<T>(name: str, work: || -> Result<T, corvi_base.Refusal>) -> T needs { c
 
 /// Makes a subagent and opens its window. Answers its id. With a key that was used before, that is the one from then.
 pub fn create(party: Party, wish: Wish) -> str needs { Work, corvi_base.Commands, corvi_changes.Projects } fails { corvi_base.Refusal } {
-    if party.change.is_finished() { fail corvi_base.wrong("this change is finished: no new subagents") }
+    if !party.change.is_active() { fail corvi_base.wrong("this change is ${if party.change.is_finished() { "finished" } else { "inactive" }}: no new subagents") }
     alone("new subagent ${party.change.id}", { => try party.create_now(wish) })?
 }
 
@@ -162,6 +162,7 @@ fn Party.lock_of(party: Party, id: str) -> str { "subagent $id of ${party.change
 
 /// Brings the window of a subagent to the front, or opens one.
 pub fn open(party: Party, id: str) needs { Work, corvi_changes.Projects } fails { corvi_base.Refusal } {
+    corvi_changes.must_have_terminals(party.change)?
     let _ = must_find(party.change.folder, id)?
     alone(party.lock_of(id), { => try {
         let window = if party.live_pane(id)? is .Some(pane) { pane.window.clone() } else { party.start(must_find(party.change.folder, id)?)? }
@@ -171,9 +172,9 @@ pub fn open(party: Party, id: str) needs { Work, corvi_changes.Projects } fails 
 }
 
 /// Opens a window behind the others for a subagent that has none, for the message that waits for it. False when there is
-/// no need or the change is finished.
+/// no need or the change is not active.
 fn Party.reopen(party: Party, id: str) -> bool needs { Work, corvi_changes.Projects } fails { corvi_base.Refusal } {
-    if party.change.is_finished() { return false }
+    if !party.change.is_active() { return false }
     let is_opened: bool = alone(party.lock_of(id), { => try {
         if party.live_pane(id)?.is_some() { false } else {
             let _ = party.start(must_find(party.change.folder, id)?)?

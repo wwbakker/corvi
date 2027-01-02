@@ -51,7 +51,7 @@ fn bench_part(what: str, of: str) -> str { "bench $what\n$of" }
 fn Model.lay_bench(mut m: Model) {
     if m.screen is .Change { at, view: .Workflow } && m.flow_of(at) is .Some(flow) {
         let id = m.changes[at].id.clone()
-        m.bench_for(id, "", false, m.changes[at].state.is_over())
+        m.bench_for(id, "", false, !m.changes[at].state.is_active())
         m.bench.warnings = if m.shelf.flow_notes.get_view(id) is .Some(note) { note.warnings.clone() } else { [] }
         m.bench.problems = []
         m.bench.gaps = []

@@ -152,7 +152,7 @@ record and travels into the archive with it. The server is the only writer.
 
 ## Interruption and reboot
 
-A subagent lives until you close it, the machine reboots, or the change is completed or cancelled. After a
+A subagent lives until you close it, the machine reboots, or the change is completed, cancelled or made inactive. After a
 reboot, or a restart of the terminal host, everything but the session is still on disk: the subagent reads
 as **detached**, or as **interrupted** when a turn was in flight. `open`, **Continue** or a `send` brings
 it back; for an interrupted one, the new message takes the place of the lost turn. An `await` on a

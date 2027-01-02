@@ -66,6 +66,15 @@ pub struct FeedbackWait {
     @std.Json(rename: "leadsTo", omit_empty) leads_to: Vec<str> = []
 }
 
+/// The change that an entry became, as it is now.
+@derive(std.Json, Eq, Show)
+pub struct BecameChange {
+    id: str
+    title: str
+    /// "active", "inactive", "completed" or "cancelled".
+    state: str
+}
+
 @derive(std.Json, Eq, Show)
 pub struct FeedbackEntry {
     id: str
@@ -85,6 +94,8 @@ pub struct FeedbackEntry {
     @std.Json(omit_empty) project: str = ""
     /// The change it became, and the entry it was merged into.
     @std.Json(rename: "convertedTo", omit_empty) converted_to: str = ""
+    /// How that change stands. An entry that is done is listed as open while this is inactive. Only in answers.
+    @std.Json(omit_empty) became: Option<BecameChange> = .None
     @std.Json(omit_empty) pickup: Option<FeedbackPickup> = .None
     @std.Json(rename: "mergedInto", omit_empty) merged_into: str = ""
     /// The entries and changes that have to be finished before the orchestrator may start it, by their ids.
@@ -180,6 +191,10 @@ pub struct FeedbackConverted {
     /// The built-in file that the workspace would have to have for it.
     @std.Json(rename: "agentLacks", omit_empty) agent_lacks: str = ""
 }
+
+/// The status an entry is listed under, by its own and by what it became. One that is done is open again for as long as its change is
+/// inactive: the work is still to do. One that was dismissed stays so.
+pub fn status_listed(status: str, became: Option<BecameChange>) -> str { if status == "done" && became is .Some(change) && change.state == "inactive" { "open" } else { status.clone() } }
 
 /// What `one` waits for, as far as it leads to the entry or change `id`: by its name, or over an entry that was merged into another
 /// or became a change. What is finished counts too, for that is stuck once it is deleted.

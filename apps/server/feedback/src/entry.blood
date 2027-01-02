@@ -133,6 +133,13 @@ pub fn Entry.view(entry: Entry) -> corvi_api.FeedbackEntry needs { Entries, corv
     view
 }
 
+/// The same with the change that it became, as that is now.
+pub fn Entry.answer(entry: Entry) -> corvi_api.FeedbackEntry needs { Entries, corvi_base.Commands, corvi_changes.Changes, std.sys.Fs } {
+    let view = entry.view()
+    view.became = entry.became()
+    view
+}
+
 /// These repositories of an entry, each with what tells it from others.
 pub fn identified(repositories: [corvi_api.CheckoutSpec]) -> Vec<corvi_api.CheckoutSpec> needs { corvi_base.Commands, corvi_changes.Changes, std.sys.Fs } {
     let all: Vec<corvi_api.CheckoutSpec> = []

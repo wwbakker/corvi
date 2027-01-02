@@ -107,7 +107,7 @@ pub fn place_of(root: Root) -> Place needs { corvi_changes.Changes, corvi_settin
         }
         .Checkout { change, repository } => {
             let change = corvi_changes.must_find(change)?
-            Place { root: root.clone(), folder: real(checkout_of(change, repository)?), read_only: finished(change), change: .Some(change) }
+            Place { root: root.clone(), folder: real(checkout_of(change, repository)?), read_only: if change.state == .Inactive { "this change is inactive: activate it to edit its repositories" } else { finished(change) }, change: .Some(change) }
         }
         .Project { workspace, project } => {
             must_be_here(workspace)?

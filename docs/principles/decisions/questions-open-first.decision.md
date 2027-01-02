@@ -11,4 +11,6 @@ reviewed: 2026-12-31
 ---
 
 The view is not remembered as the one you had open: once the questions are answered, the change opens where you were before.
-**Open change** on the Questions page goes to the plan, since you come from the questions.
+
+Until 2027-01-02 the column also had a page with the questions of every change. Each change has its own questions beside its terminal
+and its number in the column, so the page was a second way to the same thing, and it was taken out.

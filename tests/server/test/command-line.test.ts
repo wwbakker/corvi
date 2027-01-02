@@ -418,7 +418,7 @@ test("changes are listed that are not finished, and the others are counted", asy
     expect((await run(["change", "create", id, "--title", id, "--project", "lists"])).code).toBe(EXIT.ok);
   expect((await run(["change", "cancel", "--change", "LIST-2"])).code).toBe(EXIT.ok);
   const own = ["change", "list", "--project", "lists"];
-  const finished = "1 completed or cancelled (--all gives them too)";
+  const finished = "1 inactive, completed or cancelled (--all gives them too)";
   expect(await listed(...own)).toEqual({ ids: ["LIST-3", "LIST-1"], leftOut: `left out: ${finished}` });
   expect(await listed(...own, "--all")).toEqual({ ids: ["LIST-3", "LIST-2", "LIST-1"], leftOut: "" });
   // A state that is asked for is just that, whatever else is.

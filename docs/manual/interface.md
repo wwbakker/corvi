@@ -25,6 +25,9 @@ its questions are open. The bar and the step have the [colour of that step](chan
 finished. A step that waits for you counts in the red number. Without a workflow, or with one that is turned off, the bar is grey and there is
 no step.
 
+The changes of a project that are [inactive](changes.md#inactive-changes) are behind a row at the end of it, such as "2 inactive". It is folded
+until you open it, which Corvi remembers on this computer. They have a faint line each, without numbers: nothing of them waits for you.
+
 A project has an icon for its own agents and terminals, as a change has. A click on it opens the one that matters most: an agent before
 a shell, and one that waits for you before one that works.
 
@@ -34,8 +37,7 @@ folded, the numbers count its changes too, as they do on a folded **Projectless*
 
 Below the tree are the pages about all of your work: **Change archive** has the finished changes, **Azure DevOps** is there when a
 workspace uses it, **Leftovers** lists the directories that finished or abandoned changes left in the changes root or in the
-archive and is there only while there are any, **Feedback** and **Questions** are of all open projects, and **Events** lists [what happened](#events).
-**Questions** has the number of [questions](#questions) you have not answered.
+archive and is there only while there are any, **Feedback** is of all open projects, and **Events** lists [what happened](#events).
 
 **New change** on **Change archive** starts one in the project you used last. You can pick another project, or none, in the wizard.
 When Corvi starts, it opens the project you used last.
@@ -61,7 +63,7 @@ hides it. The arrows at the bottom of the column are Back and Forward, also with
 Resting the pointer on any button that is only an icon says what it is; at the bottom of the column also its keys.
 Coming back to a change lands on the view you last had open there, or on its terminal alone when you had put the view
 away, until the app restarts; with a question open it lands on that first. A question that comes while you are in the
-change moves nothing: the number on **Questions** says it. A restart opens on the page you were on (of Feedback the list), and otherwise Corvi
+change moves nothing: the number on its **Questions** says it. A restart opens on the page you were on (of Feedback the list), and otherwise Corvi
 opens at the project that you used last. Leaving a page or exiting Corvi with unsaved edits asks
 first ([saving settings](configuration.md#saving-settings)). An idea, feedback or a comment that you began stays while you go to
 other pages, and is asked about when Corvi ends.
@@ -123,7 +125,7 @@ a menu.
 The other keys of the column and of a group:
 
 - `W` starts a new change in the workspace you are in, or else in that of the project you used last. `E` is **Change archive**, and
-  the pages after it have `R` to `I`. `N` and `M` are Back and Forward, the last two of the bottom row; `B` is the restart icon of
+  the pages after it have `R`, `T`, `Y` and `I`. `N` and `M` are Back and Forward, the last two of the bottom row; `B` is the restart icon of
   the terminal host, when it is there.
 - In a group, `1`–`9` and `0` pick one. The arrows go through all of it, `Enter` picks, and `PageDown` and `PageUp` go to the
   next and the previous ten, which then have the numbers. What is out of sight is scrolled to.
@@ -141,7 +143,7 @@ On a change's page:
 | `S` | **+**, a new terminal |
 | `D` | A terminal of the change, by number; `Shift+F10` opens the menu of the one in front, or of the one you went to with the arrows |
 | `F` | **Maximize** or **Restore** the open view |
-| `G`, then a number | A view: `1` **Plan**, `2` **Workflow**, `3` **Dashboard**, `4` **Files**, `5` **Questions**, or **Transcripts** of a finished change |
+| `G`, then a number | A view: `1` **Plan**, `2` **Workflow**, `3` **Dashboard**, `4` **Files**, `5` **Questions**, or **Transcripts** of a finished change. An inactive one has both: `5` **Transcripts**, `6` **Questions** |
 | `H` onwards | What is in the view, below |
 | `;` | The terminal itself, to type in it; `Escape` does that too when you just came to the change |
 
@@ -166,7 +168,6 @@ On the other pages:
 | **Leftovers** | `A` the list |
 | **Feedback** | `A` **New feedback**, `S` the filters, `D` the entries |
 | An entry of feedback | `A` as above, `S` its buttons, `D` its state and kind, `F` its fields, `G` the comments, `H` the pictures, `J` the repositories, `K` the rest |
-| **Questions** | `A` the changes, `S` the questions of the open one, `D` what is beside them |
 | **Events** | `A` the filters, `S` the events, `D` older ones |
 | **Settings** | `A` **Save**, `S` the filter and the pages, `D` the settings |
 
@@ -315,20 +316,23 @@ very narrow window it goes to the terminal. A change with no window always shows
   **Continue** for an interrupted turn. **Review comments** has the
   [review threads](integrations.md#review-comments) that wait on its pull requests, to send to the agent.
 - **Files** is described in [integrations](integrations.md#files).
-- **Questions** is what the agent asked you about this change, to answer beside its terminal, as on the
-  [Questions page](#questions). The number on it is how many wait for you.
-- A finished change also has its **Transcripts** ([transcripts](changes.md#transcripts)).
+- **Questions** is [what the agent asked you](#questions) about this change, to answer beside its terminal. The number on it is
+  how many wait for you.
+- A finished or inactive change also has its **Transcripts** ([transcripts](changes.md#transcripts)).
 
 The **Actions** menu has its entries in groups, by name in each:
 
 - **Change**: copy the description for a pull request, rename the change, and choose its repositories, its project and its
   **Harness profiles…** (for shell panes and subagents).
-- **Finish**: complete or cancel the change.
+- **Finish**: complete or cancel the change, or make it [inactive](changes.md#inactive-changes).
 - **Help**: the terminal cheat sheet.
 - **Scripts** and **Prompts**: [those that fit the change](configuration.md#scripts-and-prompts), when there are any.
 
 A script or prompt that does not fit the window you are on is faint, and says why when you pick it.
-A finished change shows how it ended and, when cancelled, **Reopen**.
+A finished change shows how it ended and, when cancelled, **Reopen**. An inactive one has **Activate**.
+
+A change that was made of [feedback](#feedback) says so under its title, also once it is finished, with how many other entries were
+merged into that one. A click opens the entry.
 
 A change's state is yours to choose; Corvi does not infer it from pipelines, reviews or agents.
 
@@ -442,7 +446,7 @@ it: read them before you use them.
 
 **Close** a project that you do not work on now: with **Close project** on its Overview or in its **Actions**, or on the page of its
 workspace. It and its changes are then nowhere in Corvi but in the list of closed projects there: not in the column, the counts,
-**Questions**, **Feedback** or **Change archive**. Its schedules do not run, its feedback is not picked up, its CI is not measured and
+**Feedback** or **Change archive**. Its schedules do not run, its feedback is not picked up, its CI is not measured and
 its files are not committed or shared. When terminals are open in it or in its changes, Corvi asks before it ends them.
 
 **Open**, in that list, brings all of it back as it was. Nothing is deleted by closing. To delete a project, delete its folder.
@@ -482,7 +486,7 @@ Both start behind what is on screen, and know nothing of earlier runs. The tab l
 a run made.
 
 - A run is skipped until the one before it is finished: its script or agent has stopped, and the changes it made
-  are completed or cancelled. An agent that waits for your input is not finished.
+  are completed, cancelled or inactive. An agent that waits for your input is not finished.
 - Schedules run while Corvi does. When a time passed while Corvi was closed or the computer slept, one run
   starts once it is back, however many times passed. Corvi does not wake the computer.
 - A schedule that is new, gets other times, is turned on or is approved counts from then. In a closed project
@@ -490,7 +494,7 @@ a run made.
 - A run starts on time, also when `orchestratorMaxActive` changes are working. With **Wait while the workspace has its maximum
   of changes working** it waits until fewer are. The changes it makes count as any other.
 - A run that cannot start is not tried again. You get a notification, and the tab says why. When it had made its change
-  already, the next run waits until you have completed or cancelled that.
+  already, the next run waits until you have completed or cancelled that, or made it [inactive](changes.md#inactive-changes).
 - When a repository of its changes is no longer one of the project, a schedule does not run, and the tab says so.
 
 A schedule is of the computer that it was made on, runs there, and goes by its clock. It is kept there and not in the project's
@@ -680,13 +684,19 @@ the list, and a notice names the change. An entry stays open while it has unsave
 entry stays open on the page with the reason, and its button opens the change. **Delete** removes the entry and its images permanently (use `dismissed`
 to keep an entry out of the default view).
 
+An entry that became a change shows which one in the list, and how that stands: `active → PROJ-131`, `completed → PROJ-131` or
+`cancelled → PROJ-131`. While the change is [inactive](changes.md#inactive-changes) its entry is among the open ones again, with
+`inactive → PROJ-131`, and its page has **Activate change** in place of **Convert to change**, with the same **Start agent**. Dismiss the
+entry to take it off the list; the change stays inactive. It cannot be marked done meanwhile, as the work is not. Cancelling a change does not bring its feedback back.
+
 ### Automated pickup and the orchestrator
 
 An entry that is clear enough to be worked without you can be marked **Automated pickup**: when you
 write it, where that is on by itself, or later in its detail panel. The mark names the workflow template the entry's change will follow — it is required
 — and needs a project, and at least one repository, because the change's agent works in its checkout. In the detail panel **Save
 changes** applies it. The workflow is remembered for the workspace: the next entry proposes it. Marked entries carry a `pickup` tag in the list. **Convert to change** on a
-marked entry is you taking it yourself: the mark goes, and the change is not the orchestrator's. Once
+marked entry is you taking it yourself: the mark goes, and the change is not the orchestrator's. The mark also goes when the change of
+an entry is made inactive: only you activate it. Once
 the orchestrator has turned an entry into a change, its mark is fixed.
 
 Marked entries are picked up in a [project](#projects), by any agent of the project that is asked to. **Start** on
@@ -728,7 +738,7 @@ Each one says how it stands:
 
 - **finished**: a change that is completed, or an entry that is done. An entry that became a change is finished once that change is
   completed, and one that was merged into another once that other is.
-- **waiting**: not finished yet. Reopening a change makes what waits for it wait again.
+- **waiting**: not finished yet, or an inactive change. Reopening a change makes what waits for it wait again.
 - **stuck**: the change was cancelled, the entry was dismissed, or it is gone or cannot be read. The entry stays held until somebody
   puts that right, takes this one off or picks something else: whether the work still makes sense without it is not for Corvi to say.
 
@@ -761,17 +771,15 @@ in a sibling directory: `~/.local/share/corvi/workspaces/<workspace-id>/feedback
 
 ## Questions
 
-Below Feedback sits **Questions**, a page for all of your work, with the
-number of questions still waiting for you beside its name. It is where an agent's questions go
-when its change's workflow says so (**Questions** on the workflow, set to **In Corvi, without stopping the agent**, `questions: corvi` in
+The **Questions** view of a change has what its agent asks you, with the number that still waits beside its name. That number is
+on the change in the column too, and the [tray](#the-icon-in-the-tray) leads to a change that has one. It is where an agent's questions go
+when the change's workflow says so (**Questions** on the workflow, set to **In Corvi, without stopping the agent**, `questions: corvi` in
 its file; see [workflows](changes.md#questions)): the agent posts them, each with a few options
 and the one it recommends, and keeps working on its recommendations instead of stopping in its
 terminal.
 
-The page lists the active changes, each with its project, those with something to answer first. Under each are its
-questions: the options with the agent's recommendation selected, and a field for an answer in your own words. Nothing
-is sent while you choose. **Send answers** sends the change's answers together, here and in the change's own
-**Questions** view: an open question you did not touch confirms its recommendation, and an answered one is sent again
+Each question has its options, with the agent's recommendation selected, and a field for an answer in your own words. Nothing
+is sent while you choose. **Send answers** sends the change's answers together: an open question you did not touch confirms its recommendation, and an answered one is sent again
 only if you moved its selection. Confirming a recommendation tells the agent nothing, since it changes nothing for it.
 An answer that differs is put in the agent's inbox: its next Corvi tool call ends with a line saying so, and an agent
 that has stopped and sits at its prompt is given that line as a new turn, so it picks the answer up and redoes what it
@@ -789,10 +797,13 @@ workflow step sets. It asks them to wait for, and stops: such a question reads *
 stopped and waits for your answer**, and until the agent has read an answer, any you give, a confirmed
 recommendation too, is put in its inbox, so it goes on from there.
 
-A change whose agent cannot ask through Corvi is listed too, with the reason: its workflow does
+A change whose agent cannot ask through Corvi says why: its workflow does
 not say `questions: corvi`, or it has no workflow. Such an agent asks in its own terminal, as
 before. Where a terminal's questions go is fixed when it opens: after you change the setting, a
 change lists the agent windows opened before it, which follow the new setting once restarted.
+
+The questions of an [inactive change](changes.md#inactive-changes) count nowhere. You can read and answer them in its own
+**Questions** view, and they count again once it is activated.
 
 Nothing waits for your answers. To hold a change back until you have looked, use the workflow: a
 halt before a step, or a user step ([workflows](changes.md#workflows)).

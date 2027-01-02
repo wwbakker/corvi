@@ -4,7 +4,7 @@
     "tools": [
       {
         "name": "change",
-        "description": "The Corvi change this pane works on (OP-1): its record and repositories. Operations act on this change unless given another's id as change.\n\nOperations (required fields in parentheses):\n- list: the changes that are not completed or cancelled, newest first\n- create (id, title): make a new change, then print the next steps\n- show: this change's record\n- complete: merge and close it\n- cancel: abandon it, keeping what others can see\n- score (score): say how good the result of a trial is, before it is cancelled\n- start: say that its work begins, which moves its ticket along, once; a workflow step that runs the action start-ticket does this too\n- review-threads: the review threads of the change's pull requests that are not resolved and wait for an answer, with what reviewers wrote\n- repository.list: the change's repositories, with the names remove takes\n- repository.add (path): add a repository, or set one up again: what is not given stays as the change has it\n- repository.remove (name): drop a repository by the name repository list prints",
+        "description": "The Corvi change this pane works on (OP-1): its record and repositories. Operations act on this change unless given another's id as change.\n\nOperations (required fields in parentheses):\n- list: the changes that are worked on, newest first\n- create (id, title): make a new change, then print the next steps\n- show: this change's record\n- complete: merge and close it\n- cancel: abandon it, keeping what others can see\n- deactivate: put it off: its terminals (yours too) and checkouts go; its plan, workflow, branches and uncommitted work are kept, and the feedback it came from is listed as open again\n- activate: go on with an inactive change, with its checkouts and uncommitted work as they were\n- score (score): say how good the result of a trial is, before it is cancelled\n- start: say that its work begins, which moves its ticket along, once; a workflow step that runs the action start-ticket does this too\n- review-threads: the review threads of the change's pull requests that are not resolved and wait for an answer, with what reviewers wrote\n- repository.list: the change's repositories, with the names remove takes\n- repository.add (path): add a repository, or set one up again: what is not given stays as the change has it\n- repository.remove (name): drop a repository by the name repository list prints",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -16,6 +16,8 @@
                 "show",
                 "complete",
                 "cancel",
+                "deactivate",
+                "activate",
                 "score",
                 "start",
                 "review-threads",
@@ -27,16 +29,17 @@
             },
             "all": {
               "type": "boolean",
-              "description": "true to list the completed and cancelled ones too (list)"
+              "description": "true to list the inactive, completed and cancelled ones too (list)"
             },
             "state": {
               "type": "string",
               "enum": [
                 "Open",
+                "Inactive",
                 "Completed",
                 "Cancelled"
               ],
-              "description": "only the changes in this state, also a finished one: Open, Completed, Cancelled (list)"
+              "description": "only the changes in this state: Open, Inactive, Completed, Cancelled (list)"
             },
             "project": {
               "type": "string",
@@ -112,11 +115,11 @@
             },
             "startAgent": {
               "type": "boolean",
-              "description": "true to start an agent in the new change on its workflow, once it is set up (create)"
+              "description": "create: true to start an agent in the new change on its workflow, once it is set up; activate: true to start an agent in it on its workflow"
             },
             "force": {
               "type": "boolean",
-              "description": "true to go ahead and discard work nobody else has, when the refusal asked for it (complete, cancel, repository.add, repository.remove)"
+              "description": "true to go ahead and discard work nobody else has, when the refusal asked for it (complete, cancel, deactivate, repository.add, repository.remove)"
             },
             "score": {
               "type": "integer",
@@ -564,7 +567,7 @@
               "items": {
                 "type": "string"
               },
-              "description": "only these kinds of event (agent.working, agent.input, agent.done, subagent.created, subagent.replied, terminal.opened, terminal.ended, script.ended, change.created, change.started, change.completed, change.cancelled, change.reopened, removal.failed, workflow.step, workflow.halted, question.asked, question.answered, review.sent, feedback.created, feedback.converted, schedule.approval, schedule.started, schedule.skipped, schedule.failed, server.started, history.failed, migration.failed) (events.list)"
+              "description": "only these kinds of event (agent.working, agent.input, agent.done, subagent.created, subagent.replied, terminal.opened, terminal.ended, script.ended, change.created, change.started, change.completed, change.cancelled, change.reopened, change.deactivated, change.activated, removal.failed, workflow.step, workflow.halted, question.asked, question.answered, review.sent, feedback.created, feedback.converted, schedule.approval, schedule.started, schedule.skipped, schedule.failed, server.started, history.failed, migration.failed) (events.list)"
             },
             "limit": {
               "type": "integer",
@@ -884,7 +887,7 @@
       },
       {
         "name": "orchestrator",
-        "description": "Picking up feedback, which any agent of a project can do: do it only when you are asked to. Feedback entries the user marked for automated pickup are in a queue: those of this project only. Each becomes a change of this project that follows its workflow, worked by an agent of its own. Only a few may be working at once (the cap, which the workspace's other projects share), and the server refuses a start beyond it. The loop: status (the cap, the free slots, the changes you started) and queue (which entries can start, and which wait for what); merge first, then start: when queued entries report the same thing or closely related ones that belong in one change, merge them into one (the feedback tool's merge, into the oldest queued one), and look with the feedback tool's list and its search for open entries that duplicate a queued one, to merge into it too. The entry merged into stays queued and is the one you start; the others are done. Then, while a slot is free and an entry can start, choose one and start it; await with the revision status gave you, and look again when it answers. You choose which entry and when. Prefer the oldest unless there is a reason not to. Do not run two entries together that would edit the same code: they would conflict when merged. Have the second wait for the first: the feedback tool's update with waitsFor, which takes the ids of entries and of changes, and replaces the whole list. It is released by itself once the first is completed, await answers then, and until then start refuses it. Say why in a comment when the ids do not. An entry that is stuck waits for something that was cancelled, dismissed or is gone: when that was only about the order, take it off the list; when its work is needed, leave it and tell the user. Leave it and tell them too when that cannot be read, for it may still be worked on. A large refactor runs alone: start nothing else until it is done. A change that is waiting holds no slot: it wants its user, or its work is finished and awaits a merge (small work often is, within a minute of its start); that is theirs to act on, not yours, and you need not check which. A change whose agent just stopped stays working (cooling down) for a while, so a quick answer from its user finds its slot still there. When the user caps the open changes too, waiting ones count against that cap until they are completed or cancelled; freeSlots already accounts for both caps. A start that answers started false made the change but not its agent: note it and go on. await answers timeout after five minutes: check status and await again. When the queue is empty and nothing you started is working, say what was started and stop. When nothing is working and every entry still queued waits for a change that waits on its user, or is stuck, stop too, saying which entries wait for what: an await would only time out.\n\nOperations (required fields in parentheses):\n- queue: the entries marked for automated pickup that are not started yet, oldest first: which can start, and which wait for what\n- status: the changes the orchestrator started (working or waiting), the cap and the free slots\n- start (entry): turn one queued entry into a change with its workflow and start an agent on it; refused when no slot is free or the entry still waits for another\n- await: block until the status changes (a slot frees, a change settles, the queue changes, what an entry waits for is finished); answers timeout after five minutes",
+        "description": "Picking up feedback, which any agent of a project can do: do it only when you are asked to. Feedback entries the user marked for automated pickup are in a queue: those of this project only. Each becomes a change of this project that follows its workflow, worked by an agent of its own. Only a few may be working at once (the cap, which the workspace's other projects share), and the server refuses a start beyond it. The loop: status (the cap, the free slots, the changes you started) and queue (which entries can start, and which wait for what); merge first, then start: when queued entries report the same thing or closely related ones that belong in one change, merge them into one (the feedback tool's merge, into the oldest queued one), and look with the feedback tool's list and its search for open entries that duplicate a queued one, to merge into it too. The entry merged into stays queued and is the one you start; the others are done. Then, while a slot is free and an entry can start, choose one and start it; await with the revision status gave you, and look again when it answers. You choose which entry and when. Prefer the oldest unless there is a reason not to. Do not run two entries together that would edit the same code: they would conflict when merged. Have the second wait for the first: the feedback tool's update with waitsFor, which takes the ids of entries and of changes, and replaces the whole list. It is released by itself once the first is completed, await answers then, and until then start refuses it. Say why in a comment when the ids do not. An entry that is stuck waits for something that was cancelled, dismissed or is gone: when that was only about the order, take it off the list; when its work is needed, leave it and tell the user. Leave it and tell them too when that cannot be read, for it may still be worked on. A large refactor runs alone: start nothing else until it is done. A change that is waiting holds no slot: it wants its user, or its work is finished and awaits a merge (small work often is, within a minute of its start); that is theirs to act on, not yours, and you need not check which. A change whose agent just stopped stays working (cooling down) for a while, so a quick answer from its user finds its slot still there. When the user caps the open changes too, waiting ones count against that cap until they are completed, cancelled or made inactive; freeSlots already accounts for both caps. A start that answers started false made the change but not its agent: note it and go on. await answers timeout after five minutes: check status and await again. When the queue is empty and nothing you started is working, say what was started and stop. When nothing is working and every entry still queued waits for a change that waits on its user, or is stuck, stop too, saying which entries wait for what: an await would only time out.\n\nOperations (required fields in parentheses):\n- queue: the entries marked for automated pickup that are not started yet, oldest first: which can start, and which wait for what\n- status: the changes the orchestrator started (working or waiting), the cap and the free slots\n- start (entry): turn one queued entry into a change with its workflow and start an agent on it; refused when no slot is free or the entry still waits for another\n- await: block until the status changes (a slot frees, a change settles, the queue changes, what an entry waits for is finished); answers timeout after five minutes",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -1055,7 +1058,7 @@
       },
       {
         "name": "change",
-        "description": "The Corvi changes on this server: list them, show one by its id as change, or make a new idea. Work on a repository's code belongs in a change, not in this project's folder: create one with the work as its plan, the repositories it needs, and startAgent true for an agent of its own to do it. A queued feedback entry becomes one through the orchestrator tool's start instead.\n\nOperations (required fields in parentheses):\n- list: the changes that are not completed or cancelled, newest first\n- create (id, title): make a new change, then print the next steps\n- show: this change's record",
+        "description": "The Corvi changes on this server: list them, show one by its id as change, or make a new idea. Work on a repository's code belongs in a change, not in this project's folder: create one with the work as its plan, the repositories it needs, and startAgent true for an agent of its own to do it. A queued feedback entry becomes one through the orchestrator tool's start instead.\n\nOperations (required fields in parentheses):\n- list: the changes that are worked on, newest first\n- create (id, title): make a new change, then print the next steps\n- show: this change's record",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -1070,16 +1073,17 @@
             },
             "all": {
               "type": "boolean",
-              "description": "true to list the completed and cancelled ones too (list)"
+              "description": "true to list the inactive, completed and cancelled ones too (list)"
             },
             "state": {
               "type": "string",
               "enum": [
                 "Open",
+                "Inactive",
                 "Completed",
                 "Cancelled"
               ],
-              "description": "only the changes in this state, also a finished one: Open, Completed, Cancelled (list)"
+              "description": "only the changes in this state: Open, Inactive, Completed, Cancelled (list)"
             },
             "project": {
               "type": "string",
@@ -1241,7 +1245,7 @@
     "tools": [
       {
         "name": "change",
-        "description": "The Corvi change this pane works on: its record and repositories. Operations act on this change unless given another's id as change.\n\nOperations (required fields in parentheses):\n- list: the changes that are not completed or cancelled, newest first\n- create (id, title): make a new change, then print the next steps\n- show: this change's record\n- complete: merge and close it\n- cancel: abandon it, keeping what others can see\n- score (score): say how good the result of a trial is, before it is cancelled\n- start: say that its work begins, which moves its ticket along, once; a workflow step that runs the action start-ticket does this too\n- review-threads: the review threads of the change's pull requests that are not resolved and wait for an answer, with what reviewers wrote\n- repository.list: the change's repositories, with the names remove takes\n- repository.add (path): add a repository, or set one up again: what is not given stays as the change has it\n- repository.remove (name): drop a repository by the name repository list prints",
+        "description": "The Corvi change this pane works on: its record and repositories. Operations act on this change unless given another's id as change.\n\nOperations (required fields in parentheses):\n- list: the changes that are worked on, newest first\n- create (id, title): make a new change, then print the next steps\n- show: this change's record\n- complete: merge and close it\n- cancel: abandon it, keeping what others can see\n- deactivate: put it off: its terminals (yours too) and checkouts go; its plan, workflow, branches and uncommitted work are kept, and the feedback it came from is listed as open again\n- activate: go on with an inactive change, with its checkouts and uncommitted work as they were\n- score (score): say how good the result of a trial is, before it is cancelled\n- start: say that its work begins, which moves its ticket along, once; a workflow step that runs the action start-ticket does this too\n- review-threads: the review threads of the change's pull requests that are not resolved and wait for an answer, with what reviewers wrote\n- repository.list: the change's repositories, with the names remove takes\n- repository.add (path): add a repository, or set one up again: what is not given stays as the change has it\n- repository.remove (name): drop a repository by the name repository list prints",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -1253,6 +1257,8 @@
                 "show",
                 "complete",
                 "cancel",
+                "deactivate",
+                "activate",
                 "score",
                 "start",
                 "review-threads",
@@ -1264,16 +1270,17 @@
             },
             "all": {
               "type": "boolean",
-              "description": "true to list the completed and cancelled ones too (list)"
+              "description": "true to list the inactive, completed and cancelled ones too (list)"
             },
             "state": {
               "type": "string",
               "enum": [
                 "Open",
+                "Inactive",
                 "Completed",
                 "Cancelled"
               ],
-              "description": "only the changes in this state, also a finished one: Open, Completed, Cancelled (list)"
+              "description": "only the changes in this state: Open, Inactive, Completed, Cancelled (list)"
             },
             "project": {
               "type": "string",
@@ -1349,11 +1356,11 @@
             },
             "startAgent": {
               "type": "boolean",
-              "description": "true to start an agent in the new change on its workflow, once it is set up (create)"
+              "description": "create: true to start an agent in the new change on its workflow, once it is set up; activate: true to start an agent in it on its workflow"
             },
             "force": {
               "type": "boolean",
-              "description": "true to go ahead and discard work nobody else has, when the refusal asked for it (complete, cancel, repository.add, repository.remove)"
+              "description": "true to go ahead and discard work nobody else has, when the refusal asked for it (complete, cancel, deactivate, repository.add, repository.remove)"
             },
             "score": {
               "type": "integer",
@@ -1801,7 +1808,7 @@
               "items": {
                 "type": "string"
               },
-              "description": "only these kinds of event (agent.working, agent.input, agent.done, subagent.created, subagent.replied, terminal.opened, terminal.ended, script.ended, change.created, change.started, change.completed, change.cancelled, change.reopened, removal.failed, workflow.step, workflow.halted, question.asked, question.answered, review.sent, feedback.created, feedback.converted, schedule.approval, schedule.started, schedule.skipped, schedule.failed, server.started, history.failed, migration.failed) (events.list)"
+              "description": "only these kinds of event (agent.working, agent.input, agent.done, subagent.created, subagent.replied, terminal.opened, terminal.ended, script.ended, change.created, change.started, change.completed, change.cancelled, change.reopened, change.deactivated, change.activated, removal.failed, workflow.step, workflow.halted, question.asked, question.answered, review.sent, feedback.created, feedback.converted, schedule.approval, schedule.started, schedule.skipped, schedule.failed, server.started, history.failed, migration.failed) (events.list)"
             },
             "limit": {
               "type": "integer",

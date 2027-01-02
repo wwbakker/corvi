@@ -35,13 +35,16 @@ const TABS: u32 = 134
 const CHANGE_CONFIGURATION: u32 = 135
 const START_WORK: u32 = 136
 const NEW_REPOSITORY: u32 = 137
+const DEACTIVATE: u32 = 138
+const ACTIVATE: u32 = 139
 
-const CHANGE_PATHS: [(str, str, u32); 34] = [
+const CHANGE_PATHS: [(str, str, u32); 36] = [
     ("GET", "/api/changes", CHANGES), ("POST", "/api/changes", CREATE_CHANGE), ("GET", "/api/changes/:id", CHANGE), ("PATCH", "/api/changes/:id", EDIT_CHANGE)
     ("GET", "/api/changes/:id/plan", PLAN), ("PUT", "/api/changes/:id/plan", SAVE_PLAN)
     ("GET", "/api/changes/:id/repos", CHECKOUTS), ("POST", "/api/changes/:id/repos", SET_CHECKOUTS), ("GET", "/api/changes/:id/checkouts", ON_DISK)
     ("GET", "/api/changes/:id/completion", COMPLETION), ("GET", "/api/changes/:id/completion/progress", PROGRESS)
     ("POST", "/api/changes/:id/complete", COMPLETE), ("POST", "/api/changes/:id/cancel", CANCEL), ("POST", "/api/changes/:id/reopen", REOPEN)
+    ("POST", "/api/changes/:id/deactivate", DEACTIVATE), ("POST", "/api/changes/:id/activate", ACTIVATE)
     ("POST", "/api/changes/:id/start", START_WORK)
     ("GET", "/api/ext/review/changes/:id/local", LOCAL), ("GET", "/api/ext/review/changes/:id/local/diff", LOCAL_DIFF)
     ("POST", "/api/ext/review/changes/:id/commit", COMMIT), ("POST", "/api/ext/review/changes/:id/push", PUSH)
@@ -74,7 +77,7 @@ fn plan_answer(text: str) -> corvi_web.Answer { corvi_base.answer_json(200, corv
 fn answer_change(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
     needs {
         corvi_base.Commands, corvi_base.News, corvi_calls.Answers, corvi_calls.Calls, corvi_changes.Changes, corvi_changes.Errands, corvi_changes.Projects, corvi_changes.Sessions, corvi_changes.Trackers
-        corvi_change_workflow.Agents, corvi_change_workflow.Starts, corvi_event_log.EventLog, corvi_settings.Settings, corvi_terminals.Outfitter, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Stdio, corvi_trackers.azure.Finders
+        corvi_change_workflow.Agents, corvi_change_workflow.Starts, corvi_event_log.EventLog, corvi_feedback.Entries, corvi_settings.Settings, corvi_terminals.Outfitter, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Stdio, corvi_trackers.azure.Finders
     } fails { corvi_base.Refusal } {
     match found.id {
         CHANGES => {
@@ -105,7 +108,17 @@ fn answer_change(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
     let env = corvi_settings.Settings.now().workspace(change.workspace).scope.env.clone()
     provide { corvi_base.InEnvironment(env) } {
         if found.id >= CARDS && found.id <= CARD_ACTION { return answer_card(found.id, change, found, ask)? }
-        if found.id >= LOCAL && found.id <= SHELF_PATCH { answer_review(found.id, change, ask)? } else { answer_one(found.id, change, ask)? }
+        if found.id >= LOCAL && found.id <= SHELF_PATCH { return answer_review(found.id, change, ask)? }
+        match found.id {
+            CHANGE => {
+                let view = change.view()
+                view.feedback = corvi_feedback.sources_of(change)?
+                corvi_base.answer_json(200, view)
+            }
+            CANCEL | DEACTIVATE => stop_work(found.id, change, ask)?
+            ACTIVATE => activate(change, ask)?
+            id => answer_one(id, change, ask)?
+        }
     }
 }
 
@@ -114,7 +127,7 @@ fn answer_change(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
 /// and what became of the ticket.
 fn begin_work(change: corvi_changes.Change) -> (corvi_changes.Change, str)
     needs { corvi_base.News, corvi_calls.Answers, corvi_calls.Calls, corvi_changes.Changes, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock, std.sys.Stdio } fails { corvi_base.Refusal } {
-    corvi_changes.must_be_open(change)?
+    corvi_changes.must_be_active(change)?
     if !change.started_at.is_empty() { return (change.clone(), "") }
     let said = corvi_trackers.start(change)?
     let begun = corvi_changes.begin_work(change.id)? ?? return (change.clone(), said)
@@ -167,7 +180,6 @@ fn answer_one(id: u32, change: corvi_changes.Change, ask: corvi_web.Ask) -> corv
         corvi_event_log.EventLog, corvi_settings.Settings, corvi_terminals.Outfitter, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Stdio
     } fails { corvi_base.Refusal } {
     match id {
-        CHANGE => corvi_base.answer_json(200, change.view())
         EDIT_CHANGE => {
             let (sent, body) = corvi_base.read_edit<corvi_api.ChangePatch>(ask, ["project", "userHarnessProfile", "subagentHarnessProfile"])?
             let edited = corvi_changes.edit(change, sent, body)?
@@ -221,37 +233,80 @@ fn answer_one(id: u32, change: corvi_changes.Change, ask: corvi_web.Ask) -> corv
         COMPLETE => {
             let can_force = corvi_base.read_body<corvi_api.Force>(ask)?.force ?? false
             let ended = try corvi_changes.complete(change, can_force)
-            corvi_base.News.announce("changes")
+            tell_of_state()
             match ended? {
                 .Asks { hurdle } => corvi_base.answer_json(409, hurdle)
                 .Done { change, notes, .. } => corvi_base.answer_json(200, corvi_api.ChangeCompleted { change: change.view(), notes: notes.clone() })
             }
         }
-        CANCEL => {
-            let can_force = corvi_base.read_body<corvi_api.Force>(ask)?.force ?? false
-            let ended = try corvi_changes.cancel(change, can_force)
-            corvi_base.News.announce("changes")
-            match ended? {
-                .Asks { hurdle } => corvi_base.answer_json(409, hurdle)
-                .Done { change, notes, loose } => corvi_base.answer_json(200, corvi_api.ChangeCancelled { change: change.view(), notes: notes.clone(), loose: loose.clone() })
-            }
-        }
         _ => {
             must_run(change)?
-            let reopened = corvi_changes.reopen(change, { change, made =>
+            let again = corvi_changes.reopen(change, { change, made =>
                 corvi_base.News.announce("changes")
                 set_up_after(change, made)
             })?
+            tell_of_state()
             corvi_base.answer_json(200, corvi_api.ChangeReopened {
-                change: reopened.change.view(), provision: reopened.provision.results.clone(), refresh: reopened.provision.refresh.clone(), restored: reopened.restored.clone()
+                change: again.change.view(), provision: again.provision.results.clone(), refresh: again.provision.refresh.clone(), restored: again.restored.clone()
             })
         }
     }
 }
 
-/// A finished change has no checkout that a shelf could come from or go to.
-fn must_be_open(change: corvi_changes.Change) fails { corvi_base.Refusal } {
-    if !change.completed_at.is_empty() { fail corvi_base.wrong("this change is finished: reopen it to use its shelves") }
+/// Says that a change has another state: the feedback that it came from is listed otherwise then, and its questions count or do not.
+fn tell_of_state() needs { corvi_base.News } { for what in ["changes", "feedback", "questions"] { corvi_base.News.announce(what) } }
+
+/// Cancels a change, or makes it inactive.
+fn stop_work(id: u32, change: corvi_changes.Change, ask: corvi_web.Ask) -> corvi_web.Answer
+    needs {
+        corvi_base.Commands, corvi_base.News, corvi_changes.Changes, corvi_changes.Sessions, corvi_changes.Trackers, corvi_event_log.EventLog, corvi_feedback.Entries, corvi_settings.Settings
+        std.sys.Clock, std.sys.Fs
+    } fails { corvi_base.Refusal } {
+    let can_force = corvi_base.read_body<corvi_api.Force>(ask)?.force ?? false
+    let ended = if id == DEACTIVATE { try corvi_changes.deactivate(change, can_force) } else { try corvi_changes.cancel(change, can_force) }
+    corvi_base.News.announce("changes")
+    match ended? {
+        .Asks { hurdle } => corvi_base.answer_json(409, hurdle)
+        .Done { change, notes, loose } => {
+            let said = corvi_api.ChangeCancelled { change: change.view(), notes: notes.clone(), loose: loose.clone() }
+            if id == DEACTIVATE { if (try corvi_feedback.take_marks_off(change)) is .Err(refusal) { said.notes.push("its feedback is still marked for pickup: ${refusal.message()}") } }
+            tell_of_state()
+            corvi_base.answer_json(200, said)
+        }
+    }
+}
+
+/// Goes on with an inactive change, with an agent on its workflow when that is asked for.
+fn activate(change: corvi_changes.Change, ask: corvi_web.Ask) -> corvi_web.Answer
+    needs {
+        corvi_base.Commands, corvi_base.News, corvi_change_workflow.Agents, corvi_change_workflow.Starts, corvi_changes.Changes, corvi_changes.Projects, corvi_event_log.EventLog, corvi_settings.Settings
+        corvi_terminals.Outfitter, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Stdio
+    } fails { corvi_base.Refusal } {
+    let starts_agent = if ask.body.is_empty() { false } else { corvi_base.read_body<corvi_api.Activation>(ask)?.starts_agent }
+    must_run(change)?
+    let again = corvi_changes.activate(change, { change, made =>
+        corvi_base.News.announce("changes")
+        set_up_after(change, made)
+    })?
+    tell_of_state()
+    let said = corvi_api.ChangeActivated {
+        change: again.change.view(), provision: again.provision.results.clone(), refresh: again.provision.refresh.clone(), restored: again.restored.clone()
+    }
+    if starts_agent {
+        let started = try corvi_change_workflow.start_agent(again.change, false)
+        said.agent_started = .Some(started.is_ok())
+        if started is .Err(refusal) {
+            said.agent_problem = refusal.message()
+            said.agent_lacks = corvi_change_workflow.lacks_prompt(again.change)
+        }
+    }
+    corvi_base.answer_json(200, said)
+}
+
+/// A change that is not active has no checkout that a shelf could come from or go to.
+fn must_have_checkouts(change: corvi_changes.Change) fails { corvi_base.Refusal } {
+    if change.is_finished() { fail corvi_base.wrong("this change is finished: reopen it to use its shelves") }
+    if !change.is_active() { fail corvi_base.wrong("this change is inactive: activate it to use its shelves") }
 }
 
 fn answer_review(id: u32, change: corvi_changes.Change, ask: corvi_web.Ask) -> corvi_web.Answer
@@ -264,28 +319,30 @@ fn answer_review(id: u32, change: corvi_changes.Change, ask: corvi_web.Ask) -> c
         }
         COMMIT => {
             let sent = corvi_base.read_body<corvi_api.CommitRequest>(ask)?
+            corvi_changes.must_be_active(change)?
             let chosen: Vec<(str, Vec<str>)> = []
             for (path, names) in sent.files.entries() { chosen.push((path.clone(), names.clone())) }
             corvi_base.answer_json(200, corvi_changes.commit_chosen(change, sent.message, chosen)?)
         }
         PUSH => {
             let paths = corvi_base.read_body<corvi_api.PushRequest>(ask)?.repos ?? change.checkouts.map { it => it.path.clone() }
+            corvi_changes.must_be_active(change)?
             corvi_base.answer_json(200, corvi_changes.push_chosen(change, paths)?)
         }
         SHELVES => corvi_base.answer_json(200, corvi_changes.shelves(change)?)
         SHELVE => {
             let sent = corvi_base.read_body<corvi_api.ShelveRequest>(ask)?
-            must_be_open(change)?
+            must_have_checkouts(change)?
             corvi_base.answer_json(200, corvi_changes.shelve(change, sent.repository, sent.name, sent.allow_large ?? false)?.view())
         }
         APPLY_SHELF => {
             let shelf = corvi_base.read_body<corvi_api.ApplyShelfRequest>(ask)?.shelf
-            must_be_open(change)?
+            must_have_checkouts(change)?
             corvi_base.answer_json(200, corvi_changes.applied_view(corvi_changes.apply_shelf(change, shelf)?))
         }
         DELETE_SHELF => {
             let shelf = asked(ask, "shelf")?
-            must_be_open(change)?
+            must_have_checkouts(change)?
             corvi_changes.delete_shelf(change, shelf)?
             nothing()
         }

@@ -11,6 +11,7 @@ pub enum Deed {
     Profiles
     Complete
     Cancel
+    Deactivate
     Run { key: str, label: str, is_script: bool }
     CheatSheet
     NewChange
@@ -27,7 +28,7 @@ const OFFER_GROUPS: [OfferGroup; 5] = [OfferGroup.Own, .Finish, .Help, .Scripts,
 fn Deed.group(d: Deed) -> OfferGroup {
     match d {
         .Rename | .CopyDescription | .Repositories | .Project | .Profiles | .NewChange | .CloseProject => .Own
-        .Complete | .Cancel => .Finish
+        .Complete | .Cancel | .Deactivate => .Finish
         .CheatSheet => .Help
         .Run { is_script, .. } => if is_script { .Scripts } else { .Prompts }
     }
@@ -46,7 +47,11 @@ fn OfferGroup.title(g: OfferGroup, owner: Owner) -> str {
 /// An entry, and why it cannot be used now.
 pub struct Offer { label: str, deed: Deed, why_not: str = "" }
 
-fn State.is_over(s: State) -> bool { !(s is .Open) }
+/// Whether it ended: it is only a record then.
+fn State.is_finished(s: State) -> bool { s is .Completed | .Cancelled }
+
+/// Whether it is worked on: it has checkouts and terminals, and counts in the column.
+fn State.is_active(s: State) -> bool { s is .Open }
 
 /// The entries of the menu of a change or a project, as they are shown: by group, and by name in each.
 fn Model.offers(m: Model, owner: Owner) -> Vec<Offer> {
@@ -71,7 +76,7 @@ fn Model.offered_items(m: Model) -> Vec<HungItem> {
 
 priv fn Model.unsorted_offers(m: Model, owner: Owner) -> Vec<Offer> {
     let out = match owner { .Change(at) => m.change_offers(at), .Project(_) => project_offers() }
-    if owner is .Change(at) && m.changes[at].state.is_over() { return out }
+    if owner is .Change(at) && !m.changes[at].state.is_active() { return out }
     let in_front = m.terminal < m.terminals.len() && m.terminals[m.terminal].owner == owner
     let is_agent = in_front && m.terminals[m.terminal].agent
     // Those of another are not of this one.
@@ -94,14 +99,21 @@ priv fn project_offers() -> Vec<Offer> { [Offer { label: "New change…", deed: 
 priv fn Model.change_offers(m: Model, at: u64) -> Vec<Offer> {
     let id = m.changes[at].id.clone()
     let out: Vec<Offer> = [Offer { label: "Rename change…", deed: .Rename }, Offer { label: "Copy PR description", deed: .CopyDescription }]
-    if m.changes[at].state.is_over() { return out }
+    if m.changes[at].state.is_finished() { return out }
     let is_busy = m.at_work.contains(id)
+    if m.changes[at].state is .Inactive {
+        let busy = if is_busy { "Something is already done to it." } else { "" }
+        out.push(Offer { label: "Project…", deed: .Project, why_not: busy.clone() })
+        out.push(Offer { label: "Cancel change…", deed: .Cancel, why_not: busy })
+        return out
+    }
     let busy = if is_busy { "It is already ending." } else { "" }
     out.push(Offer { label: "Repositories…", deed: .Repositories, why_not: busy.clone() })
     out.push(Offer { label: "Project…", deed: .Project, why_not: busy.clone() })
     out.push(Offer { label: "Harness profiles…", deed: .Profiles })
     out.push(Offer { label: if is_busy { "Ending…" } else { "Complete change" }, deed: .Complete, why_not: busy.clone() })
-    out.push(Offer { label: "Cancel change…", deed: .Cancel, why_not: busy })
+    out.push(Offer { label: "Cancel change…", deed: .Cancel, why_not: busy.clone() })
+    out.push(Offer { label: "Make inactive…", deed: .Deactivate, why_not: busy })
     out
 }
 
@@ -168,16 +180,21 @@ priv fn Model.carry_change(mut m: Model, at: u64, deed: Deed) {
             m.open_dialog(.EndChange)
             m.over.asking = Asking { ending: .Cancel, change: id }
         }
+        .Deactivate => {
+            m.open_dialog(.EndChange)
+            m.over.asking = Asking { ending: .Deactivate, change: id }
+        }
         _ => {}
     }
 }
 
-/// Ask the server to end the change, or to give it other repositories.
+/// Ask the server to end the change, to make it inactive, or to give it other repositories.
 priv fn Model.end_change(mut m: Model, ending: Ending, id: str, force: bool) {
     let forced: Option<bool> = if force { .Some(true) } else { .None }
     let (name, body) = match ending {
         .Complete => ("complete", std.json.encode(corvi_api.Force { force: forced }))
         .Cancel => ("cancel", std.json.encode(corvi_api.Force { force: forced }))
+        .Deactivate => ("deactivate", std.json.encode(corvi_api.Force { force: forced }))
         .Repositories { checkouts } => ("repos", std.json.encode(corvi_api.ReposRequest { checkouts: checkouts.clone(), force: forced }))
     }
     if !(ending is .Repositories { .. }) && !m.at_work.contains(id) { m.at_work.push(id.clone()) }
@@ -217,6 +234,44 @@ fn Model.reopen_change(mut m: Model) {
     m.wishes.push(Wish { request: corvi_core.Request { method: "POST", path: "${change_path(id)}/reopen", body: "{}" }, then: .Provisioned { idea: .None } })
 }
 
+/// Go on with an inactive change; one that is activated from an entry of feedback can get an agent at once.
+fn Model.activate_change(mut m: Model, id: str, starts_agent: bool, entry: str) {
+    if m.at_work.contains(id) { return }
+    m.at_work.push(id.clone())
+    m.wishes.push(Wish {
+        request: corvi_core.Request { method: "POST", path: "${change_path(id)}/activate", body: std.json.encode(corvi_api.Activation { starts_agent }) }
+        then: .Activated { change: id.clone(), entry: entry.clone() }
+    })
+}
+
+fn Model.activated(mut m: Model, change: str, entry: str, status: u64, body: str) {
+    m.at_work.retain({ one => one != change })
+    if !entry.is_empty() { m.triage.is_busy = false }
+    if status < 200 || status >= 300 {
+        let why = corvi_core.refusal_of(status, body)
+        if !entry.is_empty() && m.entry == entry { m.triage.problem = why } else { m.notice = why }
+        return
+    }
+    for what in [corvi_core.Topic.Changes, .Feedback, .Questions] { m.outdate(what) }
+    let Ok(it) = try std.json.decode<corvi_api.ChangeActivated>(body) else { return }
+    let name = corvi_core.plain(change)
+    let has_started = it.agent_started == .Some(true)
+    // You are where you asked for it, or you left that page meanwhile.
+    if !entry.is_empty() && m.entry == entry {
+        if has_started { m.close_handed_over(entry) }
+        else if it.agent_problem.is_empty() && m.can_leave_entry() && m.place_of(change) is .Some(at) { m.go(.Change { at, view: m.view_kept(at) }) }
+    }
+    let said: Vec<str> = []
+    if has_started { said.push("The change $name is active again. Its agent starts once the change is set up.") }
+    if !it.agent_problem.is_empty() { said.push("The change $name is active again, but its agent did not start: ${it.agent_problem}") }
+    let trouble = corvi_core.reopening_trouble(it.provision.view_of(), it.restored.view_of())
+    if !trouble.is_empty() { said.push("Not everything worked: $trouble") }
+    if !said.is_empty() { m.notice = std.text.join(said, " ") }
+    let workspace = m.known_as(it.change.workspace)
+    if !it.agent_lacks.is_empty() { m.miss_builtin("The agent of $name did not start: its workspace has no ${it.agent_lacks}.", workspace, it.agent_lacks) }
+    for one in it.provision { if !one.lacks.is_empty() { m.miss_builtin("Not everything worked: $trouble", workspace, one.lacks) } }
+}
+
 /// How an ending went.
 fn Model.ended(mut m: Model, change: str, ending: Ending, status: u64, body: str) {
     m.at_work.retain({ one => one != change })
@@ -225,10 +280,14 @@ fn Model.ended(mut m: Model, change: str, ending: Ending, status: u64, body: str
             m.told_provision(body)
             return
         }
-        let said = if ending is .Complete { "Completed." } else { "Cancelled. The branches, the pull requests and the ticket are as they were." }
+        let said = match ending {
+            .Complete => "Completed."
+            .Deactivate => "Inactive. Activating it puts everything back."
+            _ => "Cancelled. The branches, the pull requests and the ticket are as they were."
+        }
         if (try std.json.decode<corvi_api.ChangeCancelled>(body)) is .Ok(it) {
             for one in it.notes { said.push(" $one") }
-            if it.loose.len() > 0 { said.push(" Still open: ${std.text.join(it.loose, ", ")}.") }
+            if it.loose.len() > 0 { said.push(" ${if ending is .Deactivate { "Kept" } else { "Still open" }}: ${std.text.join(it.loose, ", ")}.") }
         }
         m.notice = move said
         return
@@ -366,6 +425,11 @@ fn end_change_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
             "The worktrees and the terminals go. Work that is not committed is kept in the change, and reopening it puts everything back. The branches, the pull requests and the ticket are left alone.",
             "Cancel change",
         )
+        .Deactivate => (
+            "Make $id inactive?",
+            "For when you go on with it later. The worktrees and the terminals go, and nothing runs until you activate it, which puts everything back: also work that is not committed. The plan stays yours to edit. The branches, the pull requests and the ticket are left alone.",
+            "Make inactive",
+        )
         .Repositories => ("Take the repository out of $id?", "This would be lost with its checkout.", "Take it out")
     }
     title(mut v, p, name)
@@ -392,7 +456,7 @@ fn end_change_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
             }
         }
         if !(m.over.asking.ending is .Complete) {
-            check(mut v, p, "ack", if m.over.asking.ending is .Cancel { "Go ahead: the commits stay on the branch." } else { "Go ahead." }, m.over.asking.agreed.len() > 0 && m.over.asking.agreed[0], .Agree(0))
+            check(mut v, p, "ack", if m.over.asking.ending is .Cancel { "Go ahead: the commits stay on the branch." } else if m.over.asking.ending is .Deactivate { "Go ahead without them." } else { "Go ahead." }, m.over.asking.agreed.len() > 0 && m.over.asking.agreed[0], .Agree(0))
         }
     }
     actions(m, mut v, p, label, if m.over.asking.is_agreed() { .Accent } else { .Off }, .EndAnyway)

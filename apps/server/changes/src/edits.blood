@@ -151,8 +151,16 @@ fn tell(change: Change, kind: str, title: str, detail: str = "") needs { corvi_e
     corvi_event_log.EventLog.record(corvi_event_log.Happening { kind: kind.clone(), title: title.clone(), detail: detail.clone(), change: change.id.clone(), workspace })
 }
 
-pub fn must_be_open(change: Change) fails { corvi_base.Refusal } {
-    if change.is_finished() { fail corvi_base.conflict("${change.id} is ${std.text.ascii_lower_str(change.state.name())}: its work is over") }
+/// Refuses a change that has no terminals.
+pub fn must_have_terminals(change: Change) fails { corvi_base.Refusal } {
+    if change.is_finished() { fail corvi_base.wrong("this change is ${change.standing()}: its terminal is gone") }
+    must_be_active(change)?
+}
+
+/// Refuses a change in which nothing may run.
+pub fn must_be_active(change: Change) fails { corvi_base.Refusal } {
+    if change.is_finished() { fail corvi_base.conflict("${change.id} is ${change.standing()}: its work is over") }
+    if !change.is_active() { fail corvi_base.conflict("${change.id} is inactive: activate it first") }
 }
 
 /// Writes down that the work on a change begins. None when it began before: that happens once.
@@ -160,7 +168,7 @@ pub fn begin_work(id: str) -> Option<Change>
     needs { Changes, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock } fails { corvi_base.Refusal } {
     let is_begun = false
     let done = try Changes.edit(id, .None, { it =>
-        if (try must_be_open(it)) is .Err(refusal) { return .Err(refusal) }
+        if (try must_be_active(it)) is .Err(refusal) { return .Err(refusal) }
         is_begun = !it.started_at.is_empty()
         // Nothing is written then.
         if is_begun { return .Err(corvi_base.conflict("its work began before")) }

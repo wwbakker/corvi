@@ -67,7 +67,7 @@ test "going somewhere closes what was open over the page" {
     let m = after([.Toggle(.IdeaWorkspace), .Go(.Events)])
     assert m.hung is .None
     m.update(.Show(.Power))
-    m.update(.Go(.Questions))
+    m.update(.Go(.Archive))
     assert m.dialog() is .None
 }
 
@@ -185,12 +185,11 @@ test "a new project opens, and new feedback leads the list" {
 }
 
 test "answers count as open until they are sent" {
-    let m = after([.Go(.Questions), .Choose { question: 0, option: 1 }])
-    m.asked.card = .Some(m.changes[m.questions[0].change].id.clone())
-    assert m.open_questions() == 2
-    // Those of the card that is open.
+    let m = after([.Go(.Change { at: 0, view: .Questions }), .Choose { question: 0, option: 1 }])
+    assert m.waiting().questions == 2
+    // Those of the change that is open.
     m.update(.SendAnswers)
-    assert m.open_questions() == 1
+    assert m.waiting().questions == 1
     for q in m.questions { assert q.sent == (q.answered.chosen == 1) }
 }
 

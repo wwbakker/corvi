@@ -5,7 +5,7 @@ namespace corvi_desktop
 fn archive_screen(m: Model, p: Palette, mut v: ui.View<Msg>) {
     let ended: Vec<u64> = []
     for i in 0..m.changes.len() {
-        if !m.changes[i].state.is_over() || !m.shows_change(i) { continue }
+        if !m.changes[i].state.is_finished() || !m.shows_change(i) { continue }
         let at = ended.len()
         while at > 0 && m.changes[ended[at - 1]].finished < m.changes[i].finished { at -= 1 }
         ended.insert(at, i) ?? continue

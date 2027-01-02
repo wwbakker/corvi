@@ -20,6 +20,23 @@ pub fn provision_trouble(p: corvi_api.Provisioned) -> str {
     out
 }
 
+/// What went wrong while a change was made whole again, with the work that was put aside and is not back in its checkout.
+pub fn reopening_trouble(provision: [corvi_api.Provision], restored: [corvi_api.Restored]) -> str {
+    let all: Vec<str> = []
+    for one in provision { if !one.ok { all.push("${one.integration}: ${if one.error.is_empty() { "failed" } else { one.error.clone() }}") } }
+    for one in restored {
+        let files = std.text.join(one.outcome.files, ", ")
+        let why = match one.outcome.tag {
+            "Applied" => continue
+            "Conflicts" => "has conflicts in $files"
+            "NotClean" => "was not put back over what is changed in $files"
+            _ => "could not be put back: ${one.outcome.reason}"
+        }
+        all.push("${one.repository}: the work that was not committed $why. It is still among the shelves")
+    }
+    std.text.join(all, "; ")
+}
+
 /// The question in a refusal, when it is one.
 pub fn hurdle_of(status: u64, body: str) -> Option<corvi_api.Hurdle> {
     if status != 409 { return .None }

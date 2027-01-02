@@ -77,7 +77,7 @@ fn answer_terminals(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Ans
             }
             let change = corvi_changes.must_find(found.place("id") ?? "")?
             let is_reading = found.id == CHANGE_WINDOWS || found.id == CHANGE_SCREEN
-            if change.is_finished() && !is_reading { fail corvi_base.wrong("this change is completed: its terminal is gone") }
+            if !is_reading { corvi_changes.must_have_terminals(change)? }
             if !is_reading { must_run(change)? }
             answer_owner(found.id, place_of_change(change), ask)?
         }
@@ -135,7 +135,7 @@ fn attend_terminal(mut visit: corvi_web.Visit, found: corvi_web.Found) -> corvi_
             return corvi_terminals.show_terminal(mut visit, place_of_project(workspace, id))
         }
         let change = corvi_changes.must_find(id)?
-        if change.is_finished() { fail corvi_base.missing("no terminal for this change") }
+        if !change.is_active() { fail corvi_base.missing("no terminal for this change") }
         must_run(change)?
         place_of_change(change)
     }
@@ -154,8 +154,12 @@ layer InWindows: corvi_event_log.Watchman needs { corvi_changes.Changes, corvi_s
     }
 }
 
-layer InTerminals: corvi_changes.Sessions needs { corvi_base.Commands, corvi_settings.Settings, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio } {
-    fn stop(change: corvi_changes.Change) fails { corvi_base.Refusal } { corvi_terminals.Terminals.stop(.Change { id: change.id.clone() })? }
+layer InTerminals: corvi_changes.Sessions needs { corvi_base.Commands, corvi_change_workflow.Starts, corvi_settings.Settings, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Stdio } {
+    fn stop(change: corvi_changes.Change) fails { corvi_base.Refusal } {
+        // An agent that waits for the setup would begin as soon as the terminal of that is closed.
+        corvi_change_workflow.Starts.drop(change.id)
+        corvi_terminals.Terminals.stop(.Change { id: change.id.clone() })?
+    }
     fn keep_transcripts(change: corvi_changes.Change) -> str fails { corvi_base.Refusal } {
         let (count, notes) = corvi_harnesses.keep_sessions(change.folder)?
         for note in notes { corvi_base.complain("the sessions of ${change.id}: $note") }

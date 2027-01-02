@@ -1,10 +1,10 @@
-/// What is asked before a change is ended, or before one of its repositories goes: which reasons there are not to, and what you said yes
+/// What is asked before a change is ended or made inactive, or before one of its repositories goes: which reasons there are not to, and what you said yes
 /// to. It knows no window.
 namespace corvi_desktop
 
-/// What is done to a change that can ask something first: ending it, or having it work in these repositories.
+/// What is done to a change that can ask something first: ending it, making it inactive, or having it work in these repositories.
 @derive(Eq, Show)
-pub enum Ending { Complete, Cancel, Repositories { checkouts: Vec<corvi_api.CheckoutSpec> } }
+pub enum Ending { Complete, Cancel, Deactivate, Repositories { checkouts: Vec<corvi_api.CheckoutSpec> } }
 
 pub struct Asking {
     ending: Ending = Ending.Cancel

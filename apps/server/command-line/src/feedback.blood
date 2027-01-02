@@ -119,7 +119,7 @@ fn run_feedback(name: str, mut context: Context, given: Given) -> Outcome needs 
             whose.push(("q", given.text("search") ?? ""))
             let fitting = corvi_base.items_field(context.get("/feedback${query(whose)}")?, "entries")
             let of = Listing { things: "feedback entries", finished: "done or dismissed", asked_by: "status" }
-            short_list(context.face, given, of, fitting, { it => shown(it, "status") == "open" }, { it => entry_line(it) })
+            short_list(context.face, given, of, fitting, { it => status_listed(it) == "open" }, { it => entry_line(it) })
         }
         "feedback.get" => {
             let entry = context.get("$one$of")?
@@ -176,9 +176,18 @@ fn tags_of(entry: std.json.Value) -> str {
     if tags.is_empty() { "" } else { " [${std.text.join(tags, ", ")}]" }
 }
 
+/// How the change that an entry became stands, in brackets; empty when that is not known.
+fn standing_of(entry: std.json.Value) -> str {
+    let state = corvi_base.text_field(corvi_base.field(entry, "became") ?? .Null, "state") ?? return ""
+    " ($state)"
+}
+
+/// The status that an entry is listed under: one whose change is inactive is still to do.
+fn status_listed(entry: std.json.Value) -> str { if shown(entry, "status") == "done" && standing_of(entry) == " (inactive)" { "open" } else { shown(entry, "status") } }
+
 fn entry_line(entry: std.json.Value) -> str {
-    let went = if is_set(entry, "convertedTo") { " -> ${shown(entry, "convertedTo")}" } else if is_set(entry, "mergedInto") { " (merged into ${shown(entry, "mergedInto")})" } else { "" }
-    "${shown(entry, "id")}\t${shown(entry, "status")}\t${shown(entry, "kind")}\t${shown(entry, "source")}\t${if is_set(entry, "project") { shown(entry, "project") } else { "no project" }}\t${shown(entry, "description")}${tags_of(entry)}$went${held_of(entry)}"
+    let went = if is_set(entry, "convertedTo") { " -> ${shown(entry, "convertedTo")}${standing_of(entry)}" } else if is_set(entry, "mergedInto") { " (merged into ${shown(entry, "mergedInto")})" } else { "" }
+    "${shown(entry, "id")}\t${status_listed(entry)}\t${shown(entry, "kind")}\t${shown(entry, "source")}\t${if is_set(entry, "project") { shown(entry, "project") } else { "no project" }}\t${shown(entry, "description")}${tags_of(entry)}$went${held_of(entry)}"
 }
 
 /// What an open entry still waits for, in brackets; empty when that is nothing.
@@ -238,7 +247,7 @@ fn entry_text(entry: std.json.Value) -> str {
     lines.append_cloned(["", "context: ${std.text.join(from, " ")}"])
     let images = corvi_base.texts_in(corvi_base.field(entry, "images") ?? .Null)
     if !images.is_empty() { lines.push("images: ${std.text.join(images, ", ")}") }
-    if is_set(entry, "convertedTo") { lines.push("converted to: ${shown(entry, "convertedTo")}") }
+    if is_set(entry, "convertedTo") { lines.push("converted to: ${shown(entry, "convertedTo")}${standing_of(entry)}") }
     if is_set(entry, "mergedInto") { lines.push("merged into: ${shown(entry, "mergedInto")}") }
     for it in corvi_base.items_field(entry, "waits") { lines.push("waits for: ${wait_text(it)}") }
     let comments = corvi_base.items_field(entry, "comments")

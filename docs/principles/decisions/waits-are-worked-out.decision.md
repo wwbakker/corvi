@@ -14,6 +14,8 @@ reviewed: 2027-01-01
 An entry that is waited for is finished when it is done, and when it became a change only once that change is completed: its
 status says `done` from the moment it is converted, when none of the work is there yet.
 
+An inactive change is not finished, so what waits for it goes on waiting.
+
 What was cancelled, dismissed or deleted is `stuck`, and the entry stays held until somebody takes the wait off. To release it by
 itself would start work on something that was never made. To refuse the cancel or the delete would hold up who does
 that for an entry they may not know of. So nothing waits for ever unseen: the queue, `orchestrator await` and the window say it.
