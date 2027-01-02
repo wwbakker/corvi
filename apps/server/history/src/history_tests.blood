@@ -19,3 +19,30 @@ test "each workspace has a repository of its own, by an address that is one" {
     // The same one, written in two ways.
     assert refused(["git@github.com:me/home.git", "https://github.com/me/home"]).contains("two workspaces")
 }
+
+/// Somebody takes a copy away the moment that it is there.
+layer TakenAway: std.sys.Fs needs { std.sys.Fs } {
+    fn rename(from: str, to: str) fails { std.sys.IoError } {
+        std.sys.Fs.rename(from, to)?
+        std.sys.Fs.remove(to)?
+    }
+    ..
+}
+
+test "a copy that is taken away as soon as it is made comes back" {
+    provide { std.sys.Host } {
+        let temp = std.r#test.TempDir.with_prefix("corvi-history")?
+        defer temp.close_quiet()
+        let (from, folder) = ("${temp.path()}/PLAN.md", "${temp.path()}/history")
+        std.sys.Fs.write(from, std.bytes.of_str("the plan\n"))?
+        let files: Vec<Kept> = [Kept { from: from.clone(), to: "PLAN.md" }]
+        let first = provide { TakenAway } { copy_new(folder, files, "") }
+        let second = copy_new(folder, files, first.looks)
+        std.test.assert_eq("copied again", (first.paths, second.paths), (["PLAN.md"], ["PLAN.md"]))
+        // What is as it was is left alone, and what somebody types into it is put right.
+        let third = copy_new(folder, files, second.looks)
+        std.test.assert_eq("as it was", (third.paths.len(), copy_new(folder, files, third.looks).looks), (0, third.looks.clone()))
+        std.sys.Fs.write("$folder/PLAN.md", std.bytes.of_str("typed\n"))?
+        std.test.assert_eq("put right", copy_new(folder, files, third.looks).paths, ["PLAN.md"])
+    }
+}
