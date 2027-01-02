@@ -1,21 +1,6 @@
 /// The leader mode, on the window without a screen.
 namespace corvi_desktop
 
-/// The window's loop looks up the controls after it drew, and does what waited for that.
-fn Desk.settle_caps(mut d: Desk) {
-    for _ in 0..8 {
-        let has_changed = d.m.find_caps(d.w)
-        // The loops draw again only when it says so.
-        assert has_changed || !d.m.is_look_due()
-        if d.m.is_look_due() {
-            // The loop sends a message. Here a key that the window always hears brings it.
-            d.w.input_with(mut d.m, .Key { key: .Space, mods: ui.Mods { cmd: true } }, draw) { mut m, move _msg, move cmds => answer(mut m, .Leader(.Looked), move cmds) }
-        }
-        if !has_changed { return }
-        d.show()
-    }
-}
-
 /// With the keyboard in the files of a workspace, where its number leads when those were open before.
 fn Desk.at_files() -> Desk {
     let d = Desk.opened([.Go(.Workspace { at: 0, view: .Files }), .Go(.Archive)])
@@ -29,20 +14,16 @@ fn Desk.at_files() -> Desk {
 /// Press a key, and let the window look at what came of it.
 fn Desk.stroke(mut d: Desk, key: ui.KeyIn, mods: ui.Mods = ui.Mods {}) {
     d.send(.Key { key, mods })
-    d.settle_caps()
 }
 
 fn Desk.keys(mut d: Desk, text: str) {
     for c in std.text.chars(text) {
         d.send(.Commit { text: std.text.from_scalar(c) })
-        d.settle_caps()
     }
 }
 
 fn Desk.lead_with(mut d: Desk, keys: str) {
-    d.settle_caps()
     d.send(.Key { key: .Space, mods: ui.Mods { cmd: true } })
-    d.settle_caps()
     d.keys(keys)
 }
 
@@ -306,7 +287,7 @@ test "every control has a key, also in a dialog, and every one of a page has a p
     for scene in scenes() {
         let d = Desk.opened(scene.msgs)
         if d.m.hung is .Some(_) { continue }
-        d.send(.Resize { width: 1280.0, height: 3000.0 })
+        d.sized(1280.0, 3000.0)
         d.lead_with("")
         let reached: Vec<ui.Id> = d.m.leader.items_of(DIALOG_PART).map({ one => one.id })
         if d.m.dialog() is .None {
@@ -359,7 +340,6 @@ test "a look before the next page is drawn does not end the mode" {
     let _ = d.m.find_caps(d.w)
     assert d.m.screen == .Questions && !d.m.leader.is_found && !d.m.is_look_due()
     d.show()
-    d.settle_caps()
     assert d.m.leader.is_on && d.m.leader.is_found
 }
 
@@ -382,18 +362,19 @@ test "what you typed in has the keyboard again when it is still there, and else 
 
 test "a key that is typed before the controls were looked up waits for them" {
     let d = Desk.opened([.Go(.Change { at: 2, view: .Plan })])
-    d.settle_caps()
-    d.send(.Key { key: .Space, mods: ui.Mods { cmd: true } })
-    for key in ["e", "s"] { d.send(.Commit { text: key.clone() }) }
+    d.w.input_with(mut d.m, .Key { key: .Space, mods: ui.Mods { cmd: true } }, draw, answer)
+    // The mode has the keys as soon as it is drawn, and the loop looks after that.
+    d.draws()
+    for key in ["e", "s"] { d.w.input_with(mut d.m, .Commit { text: key.clone() }, draw, answer) }
     assert d.m.screen == (Screen.Change { at: 2, view: .Plan })
-    d.settle_caps()
+    d.show()
     // The second one is for the page that the first one went to.
     assert d.m.screen == .Archive && d.m.leader.group == "S"
 }
 
 test "the arrows go through a long group and bring it in sight, and the numbers go with them" {
     let d = Desk.opened([.Go(.Settings { page: APPEARANCE })])
-    d.send(.Resize { width: 1280.0, height: 400.0 })
+    d.sized(1280.0, 400.0)
     d.lead_with("s")
     let items = d.m.numbered() ?? []
     assert items.len() > 12
@@ -402,7 +383,6 @@ test "the arrows go through a long group and bring it in sight, and the numbers 
     assert d.m.leader.at == .Some(10)
     d.stroke(.Down)
     d.send(.Tick { now_ns: d.w.now_ns + 2_000_000_000 })
-    d.settle_caps()
     assert d.m.leader.box_of(items[11].id) is .Some(_)
     let .Press(msg) = items[11].deed else { assert false; return }
     d.keys("2")

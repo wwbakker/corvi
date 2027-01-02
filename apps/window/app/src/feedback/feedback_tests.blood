@@ -853,8 +853,7 @@ test "the filters of a small window are two rows, and work there" {
     let d = Desk.opened([.Go(.Feedback)])
     let all = "body/page/behind/sheet/scroll/content"
     assert !d.is_there_at(place_of("$all/menus"))
-    d.m.habits.window = Room { w: 760.0, h: 500.0 }
-    d.send(.Resize { width: 760.0, height: 500.0 })
+    d.sized(760.0, 500.0)
     assert d.is_there_at(place_of("$all/menus"))
     assert d.click("$all/menus/Choice.FeedbackTag/button")
     assert d.m.menu_open() == .Some(.FeedbackTag)

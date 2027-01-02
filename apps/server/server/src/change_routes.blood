@@ -34,8 +34,9 @@ const WIDGETS: u32 = 129
 const TABS: u32 = 134
 const CHANGE_CONFIGURATION: u32 = 135
 const START_WORK: u32 = 136
+const NEW_REPOSITORY: u32 = 137
 
-const CHANGE_PATHS: [(str, str, u32); 33] = [
+const CHANGE_PATHS: [(str, str, u32); 34] = [
     ("GET", "/api/changes", CHANGES), ("POST", "/api/changes", CREATE_CHANGE), ("GET", "/api/changes/:id", CHANGE), ("PATCH", "/api/changes/:id", EDIT_CHANGE)
     ("GET", "/api/changes/:id/plan", PLAN), ("PUT", "/api/changes/:id/plan", SAVE_PLAN)
     ("GET", "/api/changes/:id/repos", CHECKOUTS), ("POST", "/api/changes/:id/repos", SET_CHECKOUTS), ("GET", "/api/changes/:id/checkouts", ON_DISK)
@@ -47,7 +48,7 @@ const CHANGE_PATHS: [(str, str, u32); 33] = [
     ("GET", "/api/ext/review/changes/:id/shelves", SHELVES), ("POST", "/api/ext/review/changes/:id/shelves", SHELVE)
     ("POST", "/api/ext/review/changes/:id/shelves/apply", APPLY_SHELF), ("DELETE", "/api/ext/review/changes/:id/shelves", DELETE_SHELF)
     ("GET", "/api/ext/review/changes/:id/shelves/patch", SHELF_PATCH)
-    ("GET", "/api/repos", BROWSE), ("GET", "/api/repos/recent", RECENT), ("GET", "/api/repos/branches", BRANCHES), ("GET", "/api/identity", IDENTITY)
+    ("GET", "/api/repos", BROWSE), ("POST", "/api/repos", NEW_REPOSITORY), ("GET", "/api/repos/recent", RECENT), ("GET", "/api/repos/branches", BRANCHES), ("GET", "/api/identity", IDENTITY)
     ("GET", "/api/ext/notes/changes/:id/notes", NOTES), ("PUT", "/api/ext/notes/changes/:id/notes", SAVE_NOTES), ("GET", "/api/changes/:id/widgets", WIDGETS), ("GET", "/api/changes/:id/tabs", TABS)
     ("GET", "/api/changes/:id/config/index", CHANGE_CONFIGURATION)
 ]
@@ -83,7 +84,16 @@ fn answer_change(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
         IDENTITY => return corvi_base.answer_json(200, corvi_api.Identity { changes: corvi_changes.Changes.all().map { it => it.id.clone() } })
         BROWSE => return corvi_base.answer_json(200, corvi_changes.browse(ask.query_value("workspace") ?? "", ask.query_value("path"), ask.query_value("hidden") == .Some("1"))?)
         RECENT => return corvi_base.answer_json(200, corvi_changes.recent_repositories(ask.query_value("workspace") ?? "", ask.query_value("project") ?? ""))
-        BRANCHES => return corvi_base.answer_json(200, corvi_changes.remote_branches(ask.query_value("path") ?? "")?)
+        BRANCHES => {
+            // As the change is made later: what git calls the first branch can be set for a workspace.
+            let env = corvi_settings.Settings.now().workspace(ask.query_value("workspace") ?? "").scope.env.clone()
+            return provide { corvi_base.InEnvironment(env) } { corvi_base.answer_json(200, corvi_changes.branches_to_start_from(ask.query_value("path") ?? "")?) }
+        }
+        NEW_REPOSITORY => {
+            let sent = corvi_base.read_body<corvi_api.NewRepository>(ask)?
+            let env = corvi_settings.Settings.now().workspace(sent.workspace).scope.env.clone()
+            return provide { corvi_base.InEnvironment(env) } { corvi_base.answer_json(201, corvi_changes.new_repository(sent.folder, sent.name)?) }
+        }
         CREATE_CHANGE => {
             let sent = corvi_base.read_body<corvi_api.NewChange>(ask)?
             let env = corvi_settings.Settings.now().workspace(sent.workspace).scope.env.clone()

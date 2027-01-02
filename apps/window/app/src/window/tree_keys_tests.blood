@@ -239,8 +239,7 @@ test "a long project has numbers on ten changes at a time, with the selected one
 test "in a narrow window the tree stays in sight while its keys are used" {
     let d = Desk.in_tree()
     d.stroke(.Escape)
-    d.m.habits.window = Room { w: 640.0, h: 840.0 }
-    d.send(.Resize { width: 640.0, height: 840.0 })
+    d.sized(640.0, 840.0)
     d.lead_with("q12")
     assert d.m.drawer && d.m.open_project() == .Some(1)
     d.m.drawer = false

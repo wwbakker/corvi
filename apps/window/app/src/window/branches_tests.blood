@@ -139,7 +139,7 @@ test "what an earlier Corvi remembered of the last project counts for its own wo
 test "the + keeps an idea that was begun, in its project or with its text to another workspace" {
     let d = Desk.opened([])
     // High enough for the whole tree.
-    d.send(.Resize { width: 1280.0, height: 1400.0 })
+    d.sized(1280.0, 1400.0)
     let rows = under("body/column/list/inside/tree/workspace")
     d.m.update(.NewIdeaIn(1))
     let first = d.m.idea_project()
@@ -353,7 +353,7 @@ test "a fold that cannot be seen does not light the row of what is empty" {
 test "each workspace has a line around it, from above its row to under the last thing in it" {
     let d = Desk.opened([])
     d.m = with_tree()
-    d.send(.Resize { width: 1280.0, height: 1400.0 })
+    d.sized(1280.0, 1400.0)
     d.show()
     let inside = "body/column/list/inside"
     let last: [ui.Id; 2] = [under("$inside/tree/closed").index(0), under("$inside/tree/change").index(3)]
@@ -498,7 +498,7 @@ test "an idea keeps its project while that is closed, unless you pick another" {
 
 test "a narrow window with the narrowest column has the tree and its ends in it" {
     let d = Desk.opened([])
-    d.send(.Resize { width: 760.0, height: 500.0 })
+    d.sized(760.0, 500.0)
     d.m.widen(.Column, 0.0)
     // With all that a row can have before its end.
     d.m.projects[0].approvals = .Some(12)

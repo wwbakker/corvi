@@ -10,8 +10,8 @@ pub enum BranchDeed {
     Target { at: u64, name: str }
 }
 
-/// What to ask for the branches of a repository: the same folder is another repository on another computer.
-priv fn branches_path(workspace: str, repository: str) -> str { corvi_core.asked_of(corvi_core.source_of(workspace), "/repos/branches?path=${corvi_core.escaped(repository)}") }
+/// What to ask for the branches of a repository. The workspace says whose computer it is on, and what git is told there.
+priv fn branches_path(workspace: str, repository: str) -> str { "/repos/branches?path=${corvi_core.escaped(repository)}&workspace=${corvi_core.escaped(workspace)}" }
 
 /// Its branches, once they are known.
 priv fn Model.branches(m: Model, of: Layer, repository: str) -> Option<corvi_api.BranchList> {

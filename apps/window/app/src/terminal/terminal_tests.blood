@@ -197,7 +197,7 @@ test "the program hears of a new size, once it has settled" {
     let d = Desk.with_shell()
     d.m.asks = []
     let before = d.m.consoles[0].pane.term.size()
-    d.send(.Resize { width: 900.0, height: 600.0 })
+    d.sized(900.0, 600.0)
     d.room()
     d.m.tick(1_000_000_000)
     d.m.tick(2_000_000_000)

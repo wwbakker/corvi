@@ -172,6 +172,7 @@ GET /api/questions
 POST /api/remotes/:source/availability/retry
 GET /api/remotes/availability
 GET /api/repos
+POST /api/repos
 GET /api/repos/branches
 GET /api/repos/recent
 GET /api/schedules/next

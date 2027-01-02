@@ -22,6 +22,7 @@ reviewed: 2027-01-01
 | A commit each minute in which something changed | Waiting until the files are quiet, as for a project, keeps fewer versions and takes more rules. Here nobody reads the log for its own sake. |
 | Pushed where the workspace's own setting says; never forced, and nothing taken in | It is the backup of one computer. Two workspaces with one repository would refuse each other's commits. |
 | What fails is an event, told once a day at most | There is no page that shows it, and a backup is missed only when it is needed. |
+| While an older version is checked out, nothing is copied or committed | Somebody reads it then. It is asked before the copying and again before the commit, as it can be checked out in between; what was copied by then is put back. |
 | It is read, and put back, with git | It is a plain folder that an agent can read as well. |
 
 ## Trade-off
