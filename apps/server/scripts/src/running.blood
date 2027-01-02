@@ -175,7 +175,7 @@ pub fn prompt_text(subject: Subject, name: str) -> str needs { corvi_changes.Pro
             let text = if all[at].does is .Prompt { it } { it.body.clone() } else { "" }
             fill(text, facts_of(subject, subject.checkout_of(all[at].file)), .Person)
         }
-        .None => if !gap.is_empty() { fail corvi_base.broken("the prompt \"$name\", which the agent starts on, was not found, and not everything was read: $gap") } else { fail corvi_base.wrong("the workspace has no \"$name\" prompt, which the agent starts on: copy it from Built-in, in the Files of the workspace") }
+        .None => if !gap.is_empty() { fail corvi_base.broken("the prompt \"$name\", which the agent starts on, was not found, and not everything was read: $gap") } else { fail corvi_base.wrong("the workspace has no \"$name\" prompt, which the agent starts on: copy it from Examples, in the Files of the workspace") }
         .Several { all: places } => {
             let keys: Vec<str> = places.map { at => if at < all.len() { all[at].file.key() } else { reading.wrong[at - all.len()].key() } }
             fail corvi_base.wrong("\"$name\" names several prompts (${std.text.join(keys, ", ")}): keep one")

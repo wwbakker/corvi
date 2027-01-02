@@ -19,7 +19,7 @@ Turn the marked backlog entries of {project_title} into changes.
 const SAMPLE_WITH_PROMPT: str = "reliable-deliveries"
 
 const CONFIGURATION: [ConfigText; 15] = [
-    ConfigText { path: "Built-in/agent-review.step.md", text: "---
+    ConfigText { path: "Examples/agent-review.step.md", text: "---
 label: Agent review
 kind: agent
 outcomes: [approved, changes-requested]
@@ -30,7 +30,7 @@ comes from fresh eyes rather than from the agent that wrote it.
 - Choose the reviewer from the subagent profiles that are turned on.
 - Ask it to read the diff against the plan, and to look for bugs.
 - Leave each point as a note for the step that fixes it." },
-    ConfigText { path: "Built-in/feature.workflow.yaml", text: "label: Feature
+    ConfigText { path: "Examples/feature.workflow.yaml", text: "label: Feature
 start: implement
 steps:
   - { id: implement, step: implement, position: { x: 0, y: 0 } }
@@ -40,19 +40,19 @@ edges:
   - { from: implement, to: review }
   - { from: review, to: ship, outcome: approved }
   - { from: review, to: implement, outcome: changes-requested }" },
-    ConfigText { path: "Built-in/implement.step.md", text: "---
+    ConfigText { path: "Examples/implement.step.md", text: "---
 label: Implement
 kind: agent
 ---
 Make the change the plan describes, and run the project's checks
 until they pass." },
-    ConfigText { path: "Built-in/pi-bare.harness.md", text: "---
+    ConfigText { path: "Examples/pi-bare.harness.md", text: "---
 label: Bare Pi
 harness: pi
 extensions: { mode: none }
 skills: { mode: none }
 ---" }
-    ConfigText { path: "Built-in/reviewer.subagent.md", text: "---
+    ConfigText { path: "Examples/reviewer.subagent.md", text: "---
 label: Reviewer
 harness: claude
 ---
@@ -197,9 +197,9 @@ fn files_of(change: corvi_api.Change, plan: str) -> Vec<MadeFile> {
 fn sample_configuration() -> Vec<MadeFile> {
     let out: Vec<MadeFile> = []
     for one in CONFIGURATION {
-        let is_ours = one.path.starts_with("$BUILTIN/")
+        let is_ours = one.path.starts_with("$EXAMPLES/")
         let root = if is_ours { corvi_api.FileRoot { tag: "builtin" } } else { corvi_api.FileRoot { tag: "workspace", workspace: "default" } }
-        let from = if is_ours { BUILTIN.len() + 1 } else { "Default workspace/".len() }
+        let from = if is_ours { EXAMPLES.len() + 1 } else { "Default workspace/".len() }
         out.push(MadeFile { root, path: one.path[from..one.path.len()].clone(), text: "${one.text}\n" })
     }
     // The workspace has a copy of each that it has no file of its own for.

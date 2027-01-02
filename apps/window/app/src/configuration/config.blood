@@ -3,7 +3,7 @@
 namespace corvi_desktop
 
 /// The name of the shipped files' folder.
-pub const BUILTIN: str = "Built-in"
+pub const EXAMPLES: str = "Examples"
 
 pub struct Config {
     /// What the server said of the files of a place, by how that is asked for.
@@ -12,7 +12,7 @@ pub struct Config {
     trail: Vec<str> = []
     /// The checkouts that still have an `actions` folder, by what is asked of them.
     old_actions: Vec<str> = []
-    /// The file that is compared with the built-in it is a copy of.
+    /// The file that is compared with the example it is a copy of.
     compared: str = ""
     /// The field that was edited last.
     field: str = ""
@@ -66,7 +66,7 @@ pub enum ConfigDeed {
     Compare(str)
     /// Copy in what an agent could not start without.
     CopyLacking
-    /// What the built-in says at this difference takes the place of what is here.
+    /// What the example says at this difference takes the place of what is here.
     TakeShipped(u64)
     ToDifference { is_back: bool }
     /// The scripts and prompts of an old `actions` folder go to folders of their own.
@@ -442,7 +442,7 @@ fn Model.config_heard(mut m: Model, errand: ConfigErrand, status: u64, body: str
                 m.outdate(.Local)
                 return
             }
-            m.placed("$BUILTIN/$file", .Copied { mount }, .None, if is_good { 200 } else { status }, if is_good { std.json.encode(corvi_api.FilePlaced { file: file.clone() }) } else { body.clone() })
+            m.placed("$EXAMPLES/$file", .Copied { mount }, .None, if is_good { 200 } else { status }, if is_good { std.json.encode(corvi_api.FilePlaced { file: file.clone() }) } else { body.clone() })
         }
         .LackingCopied { file } => {
             m.outdate(.Files)
@@ -462,7 +462,7 @@ fn Model.config_heard(mut m: Model, errand: ConfigErrand, status: u64, body: str
         .BuiltinsCopied { name } => {
             m.outdate(.Files)
             m.outdate(.Local)
-            if !is_good { m.notice = "Corvi's built-in files were not copied into $name: ${corvi_core.refusal_of(status, body)} Copy the ones you want from Built-in, under Files of the workspace." }
+            if !is_good { m.notice = "Corvi's examples were not copied into $name: ${corvi_core.refusal_of(status, body)} Copy the ones you want from Examples, under Files of the workspace." }
         }
         .Imported { mount, turn } => {
             let is_awaited = turn == m.over.turn

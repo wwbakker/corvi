@@ -23,7 +23,7 @@ priv fn files_with(more: [Msg]) -> Vec<Msg> {
 /// The configuration with some of its folders open, on a prompt, and what is done there.
 priv fn configuration_with(more: [Msg]) -> Vec<Msg> {
     let out: Vec<Msg> = [.Go(.Workspace { at: 0, view: .Files })]
-    for dir in [BUILTIN, "Default workspace/prompts", "Default workspace/principles"] { out.push(.Files(.Unfold(dir.clone()))) }
+    for dir in [EXAMPLES, "Default workspace/prompts", "Default workspace/principles"] { out.push(.Files(.Unfold(dir.clone()))) }
     out.push(.Files(.Focus(.File { path: "Default workspace/prompts/sharpen-plan.prompt.md" })))
     for one in more { out.push(one.clone()) }
     out
@@ -86,7 +86,7 @@ pub fn scenes() -> Vec<Scene> {
         Scene { name: "configuration-form", msgs: configuration_with([.Config(.Mode(0))]) }
         Scene { name: "configuration-decision", msgs: configuration_with([.Files(.Focus(.File { path: "Default workspace/principles/plain-files.decision.md" })), .Config(.Mode(0))]) }
         Scene { name: "configuration-workflow", msgs: configuration_with([.Files(.Focus(.File { path: "Default workspace/release.workflow.yaml" })), .Config(.Mode(0)), .Bench(.Choose(.Steps(["feature"])))]) }
-        Scene { name: "configuration-built-in", msgs: configuration_with([.Files(.Focus(.File { path: "$BUILTIN/implement.step.md" }))]) }
+        Scene { name: "configuration-example", msgs: configuration_with([.Files(.Focus(.File { path: "$EXAMPLES/implement.step.md" }))]) }
         Scene { name: "configuration-copy", msgs: configuration_with([.Files(.Focus(.File { path: "Default workspace/implement.step.md" }))]) }
         Scene { name: "configuration-wrong", msgs: configuration_with([.Files(.Focus(.File { path: "Default workspace/prompts/half-written.prompt.md" })), .Fields(.ToMark(0))]) }
         Scene { name: "configuration-compare", msgs: configuration_with([.Config(.Compare("Default workspace/reviewer.subagent.md"))]) }

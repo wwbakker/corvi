@@ -23,7 +23,7 @@ fn project_settings(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
                 chosen_row(m, p, at, level, what, now, m.profile_options(m.project_key(at), now, usual_told(m, level, what.path().view_of(), "the default harness")), mut v)
             }
             rule(mut v, "files", p)
-            files_listed(m, p, m.places_on(m.screen).view_of(), mut v)
+            files_listed(m, p, m.places_used(m.screen).view_of(), mut v)
         }
     }
 }

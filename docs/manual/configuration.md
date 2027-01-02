@@ -141,7 +141,7 @@ live:
 
 | Place | Where | Folders |
 | --- | --- | --- |
-| Built-in | where Corvi is installed | none: the shipped files, by name, read-only, and [only to copy from](#the-built-in-files) |
+| Examples | where Corvi is installed | none: the shipped files, by name, read-only, and [only to copy from](#the-examples) |
 | A workspace | `~/.config/corvi/workspaces/<id>/` | any you make |
 | A project | the [project](interface.md#projects)'s folder, `~/corvi/projects/<workspace-id>/<project-id>/` | any you make |
 | A repository | `<checkout>/.corvi/`, and `<checkout>/docs/` for principles and decisions | any you make |
@@ -197,35 +197,34 @@ workflow template that goes for all that is wrong, except for YAML that does not
 overwritten. Leaving a file with unsaved edits asks first. **Cancel** drops the draft. What you
 type while a save is on its way (**Saving…**) stays, unsaved.
 
-### The built-in files
+### The examples
 
 Corvi ships a few files to start with: the **Feature** workflow and its steps, the prompts **Send PLAN.md
 instructions**, **Follow the workflow**, **Pick up the backlog as orchestrator** and **Improve development speed and quality**, a reviewer
-subagent, a bare Pi profile and five query scripts. They are the **Built-in**
-folder, read-only. Corvi never uses them from there: a workspace has only its own files, and no reference or
-setting can name a built-in.
+subagent, a bare Pi profile and five query scripts. They are in the folder
+**Examples**, read-only and last under **Files** of every workspace and project. Corvi never uses them from there: a workspace has
+only its own files, and no reference or setting can name an example.
 
-- **A new workspace** gets a copy of each when you save it, unless you clear **Copy in Corvi's built-in files**
+- **A new workspace** gets a copy of each when you save it, unless you clear **Copy in Corvi's examples**
   under Settings › Contexts. The workspace every installation has gets them too.
-- **Copy to…** in the menu of a built-in, or over the file, copies that one to a workspace or a project. One that has a file of that type
-  and name already, in any folder, keeps it, and the copy is refused: delete yours first to start over from the
-  built-in.
+- **Copy to…** in the menu of an example, or over the file, copies that one to a workspace or a project. One that has a file of that type
+  and name already, in any folder, keeps it, and the copy is refused: delete yours first to start over from the example.
 - A copy is a file like any other: edit it, move it, turn it off or delete it. A deleted one does not come back.
 
-Over a workspace's file with the type and the name of a built-in, the editor says that it is a copy, and whether its text is still
+Over a file of a workspace or a project with the type and the name of an example, the editor says that it is a copy, and whether its text is still
 the one that this Corvi ships. A later version's text never reaches your copy, and Corvi does not announce it. The file's menu has
-**Compare with the built-in** and **Open the built-in**.
+**Compare with the example** and **Open the example**.
 
 An agent that is started on a workflow is sent the prompt named `workflow`, and one that
 [picks up the backlog](interface.md#automated-pickup-and-the-orchestrator) the prompt named `orchestrator`. In a workspace without
 that prompt it does not start; the window says so and offers to **Copy it in**. Both are sent whatever `enabled` and
 `usableIn` say: those are about the menu and schedules.
 
-**Compare with the built-in** (also a link above the file's editor) has two layouts, and Corvi remembers
-which you chose: **Unified** shows your file with the built-in's lines above the ones you
-changed, **Side by side** shows the built-in on the left and your file on the right. Your file is edited there as anywhere else. It
-opens at the first difference, and the arrows over it go to the one before and after. **Use the built-in's** at a difference puts the
-built-in's lines in place of yours; nothing is written until **Save**. Corvi does not record which version
+**Compare with the example** (also a link above the file's editor) has two layouts, and Corvi remembers
+which you chose: **Unified** shows your file with the example's lines above the ones you
+changed, **Side by side** shows the example on the left and your file on the right. Your file is edited there as anywhere else. It
+opens at the first difference, and the arrows over it go to the one before and after. **Use the example's** at a difference puts the
+example's lines in place of yours; nothing is written until **Save**. Corvi does not record which version
 a copy came from, so it cannot say which of the two changed a line.
 
 An older Corvi kept a **Global** folder of files beside the config file (`actions/`, `harnesses/`,
@@ -427,7 +426,7 @@ no more than once a minute.
 - It runs only once you [approved](interface.md#graphs-of-your-own) it, as you, on this computer.
 - Corvi ships **How long commands take** (`time-per-command`), **How long the CI takes** (`ci-duration`), **Tokens per change**
   (`tokens-per-change`), **Review rounds per change** (`review-rounds`) and **Time per workflow step** (`time-per-step`), which need
-  [`jq`](https://jqlang.org). A workspace that was there before them has none: [copy them](#the-built-in-files).
+  [`jq`](https://jqlang.org). A workspace that was there before them has none: [copy them](#the-examples).
 
 ## Workflow templates and workflow steps
 

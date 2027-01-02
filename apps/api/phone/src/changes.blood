@@ -82,7 +82,7 @@ pub struct Provision {
     ok: bool
     @std.Json(omit_empty) error: str = ""
     @std.Json(omit_empty) detail: str = ""
-    /// The built-in file that the workspace would have to have for it.
+    /// The example that the workspace would have to have for it.
     @std.Json(omit_empty) lacks: str = ""
 }
 

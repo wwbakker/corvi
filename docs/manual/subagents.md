@@ -40,7 +40,7 @@ pi it settles when pi says its agent has. For Claude Code, also:
 A [subagent profile](configuration.md#subagent-profiles) says which harness profile, model and effort a
 subagent runs on, and its initial prompt. A workspace has a copy of the `reviewer` that comes with Corvi,
 turned off: turn it on, or write your own, before an agent can run it. A workspace without it gets it from
-[Built-in, under **Files** of the workspace](configuration.md#the-built-in-files). `corvi subagent profile list` shows
+[Examples, under **Files** of the workspace](configuration.md#the-examples). `corvi subagent profile list` shows
 what this change can run, and the files that did not parse and why.
 
 `subagent create` takes a profile's key (`workspace:reviewer`), its path, or its bare name

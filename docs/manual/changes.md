@@ -343,7 +343,7 @@ template that points to it changes. `save-as` from the CLI or an agent replaces 
 asking, but a step file only with `--overwrite`.
 
 A workspace starts with a copy of these, yours to edit (see
-[configuration](configuration.md#the-built-in-files)). The template **Feature** is Plan → Start the ticket → Implement → Agent review, where a reviewer subagent either sends
+[configuration](configuration.md#the-examples)). The template **Feature** is Plan → Start the ticket → Implement → Agent review, where a reviewer subagent either sends
 the work back (`changes-requested`) or ends it (`approved`), with no halts. From each of them it can go to
 [**Blocked**](#a-step-that-every-step-can-go-to). The shipped steps also include **Human review** (a user step) and **Commit, PR, checks**, which commits, opens the pull request
 and watches its checks until they pass, and never merges it.

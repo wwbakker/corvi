@@ -19,7 +19,7 @@ pub struct Habits {
     @std.Json(omit_empty) history: Option<u64>
     @std.Json(omit_empty) list_hidden: Option<bool>
     @std.Json(omit_empty) docs_hidden: Option<bool>
-    /// A file and its built-in side by side.
+    /// A file and its example side by side.
     @std.Json(omit_empty) compare_beside: Option<bool>
     /// Markdown as a page rather than as text.
     @std.Json(omit_empty) as_page: Option<bool>

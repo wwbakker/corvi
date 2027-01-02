@@ -95,7 +95,7 @@ pub enum Flag {
     ConvertAgent
     /// The list beside a file is put away.
     HideList
-    /// A file and the built-in it hides are next to each other, rather than one text.
+    /// A file and the example it hides are next to each other, rather than one text.
     CompareBeside
 }
 

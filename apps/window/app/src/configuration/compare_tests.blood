@@ -1,6 +1,6 @@
 namespace corvi_desktop
 
-/// Take every difference, from the last or the first; what is left has to be the built-in's text.
+/// Take every difference, from the last or the first; what is left has to be the example's text.
 fn Model.all_taken(mut m: Model, own: str, shipped: str) -> str {
     let name = m.cabinet.browses[0].name_of("web/a.ts")
     m.papers.retain({ one => one.pad.name != name })
@@ -10,7 +10,7 @@ fn Model.all_taken(mut m: Model, own: str, shipped: str) -> str {
     m.words(name).clone()
 }
 
-test "taking what the built-in says at each difference gives its text, wherever they are" {
+test "taking what the example says at each difference gives its text, wherever they are" {
     let m = on_files()
     m.update(.Files(.Focus(.File { path: "web/a.ts" })))
     for (own, shipped) in [
@@ -44,7 +44,7 @@ test "beside each other the same lines are in the same rows, and in one text wha
     assert one.own == [Gap { line: 1, rows: [.Head(0), .Words("old is long")] }, Gap { line: 5, rows: [.Head(1), .Words("end")] }]
 }
 
-/// The window on a file that is compared with its built-in.
+/// The window on a file that is compared with its example.
 priv fn comparing(is_beside: bool) -> (Desk, str) {
     let d = Desk.opened([])
     for scene in scenes() { if scene.name == "configuration-compare" { d = Desk.opened(scene.msgs) } }
@@ -67,9 +67,9 @@ test "a comparison is typed in, in both layouts, and its lines stay beside each 
         assert d.m.words(name) == "# typed\n$was" && d.m.is_unkept(name)
         assert d.m.papers[at].pad.gaps[0].line == 0 && d.m.papers[at].pad.lit[0].0 == 0
         if is_beside {
-            let built_in = d.m.paper(SHIPPED) ?? 99
-            for one in [at, built_in] { d.m.papers[one].pad.height = 20.0 }
-            assert d.m.papers[built_in].pad.furthest(Room {}.grid()) == d.m.papers[at].pad.furthest(Room {}.grid())
+            let example = d.m.paper(SHIPPED) ?? 99
+            for one in [at, example] { d.m.papers[one].pad.height = 20.0 }
+            assert d.m.papers[example].pad.furthest(Room {}.grid()) == d.m.papers[at].pad.furthest(Room {}.grid())
             assert d.m.pads_on_screen().len() == 2
         }
         // Back in the editor it is the same text, by itself.
@@ -80,12 +80,12 @@ test "a comparison is typed in, in both layouts, and its lines stay beside each 
     }
 }
 
-test "the two sides of a comparison go up and down together, and the built-in is only read" {
+test "the two sides of a comparison go up and down together, and the example is only read" {
     let (d, name) = comparing(true)
     let at = d.m.paper(name) ?? 99
-    let built_in = d.m.paper(SHIPPED) ?? 99
-    for one in [at, built_in] { d.m.papers[one].pad.height = 60.0 }
-    for (one, other) in [(built_in, at), (at, built_in)] {
+    let example = d.m.paper(SHIPPED) ?? 99
+    for one in [at, example] { d.m.papers[one].pad.height = 60.0 }
+    for (one, other) in [(example, at), (at, example)] {
         d.m.papers[one].pad.top = d.m.papers[one].pad.top + 20.0
         assert d.m.lay_compare() && d.m.papers[one].pad.top == d.m.papers[other].pad.top
         assert !d.m.lay_compare()
@@ -96,7 +96,7 @@ test "the two sides of a comparison go up and down together, and the built-in is
     assert d.m.words(SHIPPED) == was
 }
 
-test "the button at a difference takes the built-in's lines, and there is one way round them all" {
+test "the button at a difference takes the example's lines, and there is one way round them all" {
     let (d, name) = comparing(false)
     let at = d.m.paper(name) ?? 99
     let n = d.m.papers[at].pad.heads().len()

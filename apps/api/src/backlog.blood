@@ -188,7 +188,7 @@ pub struct BacklogConverted {
     @std.Json(rename: "agentStarted", omit_empty) agent_started: Option<bool> = .None
     /// Why the agent that was asked for did not start. The change is there all the same.
     @std.Json(rename: "agentProblem", omit_empty) agent_problem: str = ""
-    /// The built-in file that the workspace would have to have for it.
+    /// The example that the workspace would have to have for it.
     @std.Json(rename: "agentLacks", omit_empty) agent_lacks: str = ""
 }
 
