@@ -35,6 +35,8 @@ test "every operation is found by its words and its name, and no two are the sam
 test "what cannot be is refused with what can" {
     std.test.assert_eq("command", no_operation(split("change nothing")).message().starts_with("unknown command: change nothing — change takes list, create, show"), true)
     std.test.assert_eq("halfway", no_operation(split("change repository")).message(), "change repository needs a command: list, add, remove")
+    for words in ["setup subagent.profile.list", "subagent.profile.list"] { std.test.assert_eq("as a tool names it", no_operation(split(words)).message(), "unknown command: $words — in a shell that is corvi subagent profile list") }
+    std.test.assert_eq("a command of its own", no_operation(split("change status")).message().starts_with("unknown command: change status — change takes "), true)
     let operation = named("subagent.await") ?? fail unknown("subagent.await")
     let given = [("turn", number(1)), ("ids", corvi_base.texts_value(["a", "b"]))]
     let refused = match (try prepare(operation, given, .Tool, true)) { .Ok(_) => "", .Err(why) => why.message() }

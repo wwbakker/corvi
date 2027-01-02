@@ -172,6 +172,8 @@ fn no_operation(words: [str]) -> Failure {
     for word in words {
         let next = words_after(path)
         if !has(next, word) {
+            // The tools name an operation otherwise than a shell does, and agents read of both.
+            if named(word) is .Some(it) && it.name != it.words { return mistake("unknown command: ${std.text.join(words.to_vec(), " ")} — in a shell that is corvi ${it.words}") }
             if path.is_empty() { return mistake("unknown command: $word") }
             let so_far = std.text.join(path, " ")
             return mistake("unknown command: $so_far $word — $so_far takes ${std.text.join(next, ", ")}")
