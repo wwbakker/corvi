@@ -353,7 +353,7 @@ priv fn Model.adds(mut m: Model, id: str) {
     m.update(.Setting(.Put { path: ["workspaces", "${m.prefs.contexts().len() - 1}", "id"], value: "\"$id\"" }))
 }
 
-test "a no to the built-in files goes with the workspace that it was said of" {
+test "a no to the examples goes with the workspace that it was said of" {
     let m = on_settings(CONTEXTS)
     m.adds("x")
     m.update(.Setting(.WithBuiltins(false)))

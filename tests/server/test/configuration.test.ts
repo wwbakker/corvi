@@ -173,7 +173,7 @@ test("a file outside the workspace is not one of its files, whatever leads to it
   expect(listed.some(({ path }) => path.startsWith("out/"))).toBe(false);
 });
 
-test("a copy of a built-in says so in whichever folder it is, and whether it was changed", async () => {
+test("a copy of an example says so in whichever folder it is, and whether it was changed", async () => {
   const shipped = (await api.get("/api/files/read?root=builtin&file=plan.step.md")).body.text;
   expect((await entry("plan.step.md"))?.builtin).toEqual({ key: "builtin:plan", same: true });
   expect((await move("plan.step.md", "workflow-steps/plan.step.md", false)).status).toBe(200);

@@ -300,7 +300,7 @@ priv fn heard_on_pad(m: Model, at: u64, move e: ui.InputEvent, cell: f32) -> ui.
 fn Model.pads_on_screen(m: Model) -> Vec<(str, ui.Id)> {
     let out: Vec<(str, ui.Id)> = []
     if m.pad_on_screen() is .Some(one) { out.push(one) }
-    if m.compares_beside() { out.push((SHIPPED, compared_area("sides/built-in"))) }
+    if m.compares_beside() { out.push((SHIPPED, compared_area("sides/example"))) }
     let page: Vec<str> = ["body", "page", "work", "behind", "sheet", "panes", "view", "files", "shown"]
     if m.dialog() == .Some(.NewFeedback) { return [(NEW_DETAILS, paper_area(["dialog", "middle", "panel", "fields", "inside", "details", "text"]))] }
     if m.screen is .Feedback && !m.entry.is_empty() {

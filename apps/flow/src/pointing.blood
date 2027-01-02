@@ -38,7 +38,7 @@ pub fn Pointing.fits(p: Pointing, id: str, source: str, origin: str, from: (str,
 }
 
 /// Which files a reference names, out of how it fits each and their sources: a repository's before a project's before a
-/// workspace's before a built-in, and by path before by name.
+/// workspace's before an example, and by path before by name.
 pub fn Pointing.choose(p: Pointing, fits: [(str, u64)]) -> Vec<u64> {
     for one in SOURCES {
         if !p.of.is_empty() && p.of != one { continue }

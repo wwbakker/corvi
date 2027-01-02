@@ -30,10 +30,17 @@ fn Model.place_of_page(m: Model, s: Screen) -> Option<corvi_api.FileRoot> {
     }
 }
 
-/// The places whose files are on a page: a project's own and its workspace's, or a workspace's and what Corvi ships.
-fn Model.places_on(m: Model, s: Screen) -> Vec<corvi_api.FileRoot> {
+/// The places whose files count on a page: a project's own and its workspace's, or a workspace's.
+fn Model.places_used(m: Model, s: Screen) -> Vec<corvi_api.FileRoot> {
     let Some(own) = m.place_of_page(s) else { return [] }
-    if own.tag == "project" { [own.clone(), workspace_root(own.workspace)] } else { [own, corvi_api.FileRoot { tag: "builtin" }] }
+    if own.tag == "project" { [own.clone(), workspace_root(own.workspace)] } else { [own] }
+}
+
+/// The places whose files are on a page: those that count there, and the examples, which are only there to copy from.
+fn Model.places_on(m: Model, s: Screen) -> Vec<corvi_api.FileRoot> {
+    let out = m.places_used(s)
+    if out.len() > 0 { out.push(corvi_api.FileRoot { tag: "builtin" }) }
+    out
 }
 
 /// The places of the tree of a page, and after those every other one, to copy files to.
@@ -41,10 +48,10 @@ priv fn Model.places(m: Model, s: Screen) -> Vec<Mount> {
     let shown = m.places_on(s)
     let is_own: Vec<Mount> = []
     let aside: Vec<Mount> = []
-    let names: Vec<str> = [BUILTIN]
+    let names: Vec<str> = [EXAMPLES]
     for root in shown {
         if root.tag == "builtin" {
-            is_own.push(Mount { root: root.clone(), name: BUILTIN, is_fixed: true })
+            is_own.push(Mount { root: root.clone(), name: EXAMPLES, is_fixed: true })
             continue
         }
         let project = m.project_at(root.workspace, root.project)
@@ -188,9 +195,8 @@ fn Model.page_of(m: Model, root: corvi_api.FileRoot) -> Option<Screen> {
         if m.open_workspace() is .Some(at) { return .Some(.Workspace { at, view: .Files }) }
     }
     if root.tag == "project" { return if m.project_at(root.workspace, root.project) is .Some(at) { .Some(.Project { at, view: .Files }) } else { .None } }
-    // What Corvi ships is with every workspace.
-    let own = if root.tag == "builtin" && m.open_project() is .Some(at) { m.projects[at].workspace.clone() } else { root.workspace.clone() }
-    for i in 0..m.workspace_ids.len() { if own.is_empty() || m.workspace_ids[i] == own { return .Some(.Workspace { at: i, view: .Files }) } }
+    // The examples are of no workspace, and with every one.
+    for i in 0..m.workspace_ids.len() { if root.workspace.is_empty() || m.workspace_ids[i] == root.workspace { return .Some(.Workspace { at: i, view: .Files }) } }
     .None
 }
 
@@ -219,6 +225,9 @@ fn Model.follow_resolved(mut m: Model, b: u64) {
     if m.cabinet.browses[b].config_kind(m.open_path()) != "harness" || change.is_empty() { return }
     m.want("/changes/${corvi_core.escaped(change)}/harness-profiles", .Files, .Config(.Resolved { change: change.clone() }))
 }
+
+/// Whether this is one of the examples. A repository in the tree of a change may be called as their folder is.
+fn Model.is_example(m: Model, b: u64, path: str) -> bool { if m.cabinet.browses[b].spot(path) is .Some((i, _)) { m.cabinet.browses[b].mounts[i].root.tag == "builtin" } else { false } }
 
 /// What the server said of a file of the tree of the configuration.
 fn Model.config_entry(m: Model, b: u64, path: str) -> Option<corvi_api.ConfigFile> {

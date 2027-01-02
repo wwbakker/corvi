@@ -6,7 +6,7 @@ const PROMPT: str = "---\n# Mine\nlabel: Hello\ntarget: agent\n---\n\nSay hello.
 
 priv fn text_of(text: str, revision: str) -> str { std.json.encode(corvi_api.FileContent { tag: "Text", text: text.clone(), revision: revision.clone(), bytes: text.len() }) }
 
-/// The page with one workspace that has a prompt, a copy of a built-in step and a skill.
+/// The page with one workspace that has a prompt, a copy of an example step and a skill.
 priv fn on_config() -> Model {
     let m = Model.empty()
     m.workspaces = ["Work/own"]
@@ -31,13 +31,14 @@ priv fn Model.open_prompt(mut m: Model) -> str {
     name
 }
 
-test "the built-ins are locked, a workspace's files are not, and each row says what is with it" {
+test "the examples are locked, a workspace's files are not, and each row says what is with it" {
     let m = on_config()
     let p = m.palette()
-    assert m.cabinet.browses[0].is_locked("Built-in/plan.step.md") && m.cabinet.browses[0].is_closed("Built-in")
+    assert m.cabinet.browses[0].is_locked("Examples/plan.step.md") && m.cabinet.browses[0].is_closed("Examples")
+    assert m.is_example(0, "Examples/plan.step.md") && !m.is_example(0, "Work-own/plan.step.md")
     assert !m.cabinet.browses[0].is_locked("Work-own/plan.step.md") && m.cabinet.browses[0].is_locked("Work-own")
     let marks = ""
-    for path in ["Built-in/plan.step.md", "Work-own/hello.prompt.md", "Work-own/plan.step.md"] {
+    for path in ["Examples/plan.step.md", "Work-own/hello.prompt.md", "Work-own/plan.step.md"] {
         let (mark, _, is_faint) = m.config_mark(0, TreeRow { path: path.clone(), name: "", depth: 1, is_folder: false, is_open: false, is_mount: false }, p)
         marks.push("$mark$is_faint ")
     }
@@ -49,7 +50,7 @@ test "a row's menu says what can be done with it, and beside the rows what can b
     // The filter lists files of folders that were not opened too.
     m.update(.Type { field: .FileFilter, text: "p" })
     let names = ""
-    for path in ["Work-own/hello.prompt.md", "Built-in/plan.step.md", ""] {
+    for path in ["Work-own/hello.prompt.md", "Examples/plan.step.md", ""] {
         m.update(.Files(.Menu { path: path.clone(), from: .Pointer { x: 10.0, y: 10.0 } }))
         if m.hung is .Some(it) { for one in it.menu.items { names.push("${one.name}, ") } }
         names.push("; ")
@@ -188,7 +189,7 @@ test "a file that nothing names moves at once, and one is turned off, copied and
     assert m.sent().contains("target: agent\\nenabled: false\\n---")
     m.settle()
     let _ = m.sent()
-    m.update(.Config(.CopyTo { path: "Built-in/plan.step.md", to: corvi_api.FileRoot { tag: "workspace", workspace: "w" } }))
+    m.update(.Config(.CopyTo { path: "Examples/plan.step.md", to: corvi_api.FileRoot { tag: "workspace", workspace: "w" } }))
     assert m.sent() == "POST /config/builtins?workspace=w {\"root\":{\"_tag\":\"workspace\",\"workspace\":\"w\"},\"file\":\"plan.step.md\"}\n"
     m.config_heard(.BuiltinCopied { file: "plan.step.md", to: corvi_api.FileRoot { tag: "workspace", workspace: "w" } }, 409, "{\"error\":\"Work-own has it already\"}")
     assert m.notice == "Work-own has it already" && m.cabinet.browses[0].focus != .File { path: "Work-own/plan.step.md" }
@@ -278,7 +279,7 @@ test "a plain file whose name says a kind starts as one of that kind" {
     assert plain.contains("\"file\":\"notes.txt\"") && !plain.contains("label")
 }
 
-test "an agent that lacks a built-in prompt is told of with a button that copies it in" {
+test "an agent that lacks an example prompt is told of with a button that copies it in" {
     let m = on_config()
     m.miss_builtin("No prompt.", "w", "workflow.prompt.md")
     assert m.can_copy_in()

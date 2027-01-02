@@ -444,7 +444,7 @@ test "typing goes to a name, and the same letter to the next one with it" {
 }
 
 test "the cursor of a long tree stays in sight" {
-    let d = Desk.opened([.Go(.Workspace { at: 0, view: .Files }), .Files(.Unfold(BUILTIN)), .Files(.Unfold("Default workspace/prompts")), .Files(.Unfold("Default workspace/principles")), .Files(.Unfold("Default workspace/skills"))])
+    let d = Desk.opened([.Go(.Workspace { at: 0, view: .Files }), .Files(.Unfold(EXAMPLES)), .Files(.Unfold("Default workspace/prompts")), .Files(.Unfold("Default workspace/principles")), .Files(.Unfold("Default workspace/skills"))])
     d.sized(1280.0, 480.0)
     d.lead_with("h7")
     d.press([.End])
