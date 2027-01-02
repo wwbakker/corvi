@@ -163,8 +163,8 @@ test "a change that ended stays to be read, and one that was cancelled can be re
 
 test "a change is renamed, and its description copied" {
     let m = on_change()
-    assert m.choose("Rename change…") && m.text(.NewName) == "A"
-    m.update(.Type { field: .NewName, text: " Better " })
+    assert m.choose("Rename change…") && m.over.name.text == "A"
+    m.update(.Name(" Better "))
     m.update(.Rename)
     assert m.sent() == "PATCH /changes/a {\"title\":\"Better\"}\n"
     assert m.choose("Copy PR description")
@@ -182,7 +182,7 @@ test "editing the repositories keeps how the others take part, and leaves the ne
     m.update(.PlaceRepository { at: 1, place: 2 })
     m.update(.SaveRepositories)
     assert m.sent() == "POST /changes/a/repos {\"checkouts\":[{\"path\":\"/r/web\",\"location\":\"new\",\"branch\":{\"kind\":\"change\"},\"base\":\"main\"},{\"path\":\"/r/api\",\"location\":\"original\",\"branch\":{\"kind\":\"change\"}}]}\n"
-    assert m.idea_repositories.len() == 1
+    assert m.idea.repositories.len() == 1
 }
 
 test "an idea starts from the template, and is made with what the form has" {
@@ -199,23 +199,23 @@ test "an idea starts from the template, and is made with what the form has" {
     // Read again, it does not write over your words.
     m.granted(.Wizard { workspace: "default", project: "" }, 200, wizard)
     m.update(.ToggleRepository("/r/web"))
-    m.update(.Flip(.StartAgent))
+    m.update(.Idea(.StartAgent))
     m.update(.CreateIdea)
     m.update(.CreateIdea)
     assert m.sent() == "POST /changes {\"state\":\"Ideation\",\"title\":\"Faster lists\",\"checkouts\":[{\"path\":\"/r/web\",\"location\":\"new\",\"branch\":{\"kind\":\"change\"}}],\"workspace\":\"default\",\"plan\":\"# Faster lists\\n\\nWhy:\",\"workflow\":\"workspace:feature\",\"startAgent\":true,\"extensions\":{}}\n"
     // An answer that was lost does not say that nothing was made.
     for (status, body) in [(0u64, ""), (502, "the remote server could not be reached")] {
         m.notice = ""
-        m.granted(.Provisioned { is_new: true }, status, body)
+        m.granted(.Provisioned { idea: .Some(m.idea.turn) }, status, body)
         assert m.notice.contains("may have been made") && m.idea_name() == "Faster lists"
     }
-    m.update(.Type { field: .IdeaId, text: "mine" })
+    m.update(.Idea(.Id("mine")))
     m.update(.CreateIdea)
     assert m.sent().starts_with("POST /changes {\"state\":\"Ideation\",\"id\":\"mine\",\"title\":\"Faster lists\"")
-    m.granted(.Provisioned { is_new: true }, 409, "{\"error\":\"That id is taken.\"}")
+    m.granted(.Provisioned { idea: .Some(m.idea.turn) }, 409, "{\"error\":\"That id is taken.\"}")
     assert m.notice == "That id is taken." && m.idea_name() == "Faster lists"
-    m.granted(.Provisioned { is_new: true }, 200, "{\"change\":{\"id\":\"faster-lists\",\"createdAt\":\"x\",\"workspace\":\"default\",\"project\":\"web\"},\"provision\":[{\"integration\":\"git\",\"ok\":false,\"error\":\"no main\"}],\"refresh\":[]}")
-    assert m.awaited == "faster-lists" && m.awaited_of == "default/web" && m.idea_name() == "" && m.idea_repositories.len() == 0 && m.notice.contains("git: no main")
+    m.granted(.Provisioned { idea: .Some(m.idea.turn) }, 200, "{\"change\":{\"id\":\"faster-lists\",\"createdAt\":\"x\",\"workspace\":\"default\",\"project\":\"web\"},\"provision\":[{\"integration\":\"git\",\"ok\":false,\"error\":\"no main\"}],\"refresh\":[]}")
+    assert m.awaited == "faster-lists" && m.awaited_of == "default/web" && m.idea_name() == "" && m.idea.repositories.len() == 0 && m.notice.contains("git: no main")
 }
 
 test "the dashboard reads its cards again as time goes by, and a completion each second" {
@@ -303,4 +303,40 @@ test "repositories that the server asks about are sent again as they were, whate
     m.update(.EndAnyway)
     let again = m.sent()
     assert again.starts_with("POST /changes/a/repos ") && again.contains("/r/web") && again.contains("/r/api") && !again.contains("/r/other") && again.contains("\"force\":true")
+}
+
+test "an action of a card that asks first does so each time, and goes once you said yes" {
+    let m = on_change()
+    let deed = CardDeed { card: "ci", repo: "", action: corvi_api.CardAction { id: "rerun", label: "Run again", confirm: "All of it runs again." } }
+    let _ = m.sent()
+    for _ in 0..2 {
+        m.update(.ActOnCard(deed.clone()))
+        assert m.dialog() == .Some(.CardAction) && m.sent() == ""
+        m.update(.CloseDialog)
+    }
+    m.update(.ActOnCard(deed.clone()))
+    m.update(.ActOnCard(deed.clone()))
+    assert m.dialog() is .None && m.sent() == "POST /changes/a/cards/ci/actions/rerun {}\n"
+    m.update(.ActOnCard(deed))
+    assert m.dialog() == .Some(.CardAction) && m.sent() == ""
+}
+
+test "what comes of an idea that was discarded leaves the next one as it is" {
+    let made = "{\"change\":{\"id\":\"faster-lists\",\"createdAt\":\"x\",\"workspace\":\"default\"},\"provision\":[],\"refresh\":[]}"
+    for (status, body) in [(409u64, "{\"error\":\"That id is taken.\"}"), (200, made)] {
+        let m = on_change()
+        m.update(.Go(.NewIdea))
+        m.update(.Idea(.Title("Faster lists")))
+        m.update(.CreateIdea)
+        let turn = m.idea.turn
+        m.update(.DiscardIdea)
+        m.update(.Go(.NewIdea))
+        assert m.idea.title.is_empty() && !m.idea.is_making
+        m.update(.Idea(.Title("Search")))
+        m.update(.ToggleRepository("/r/web"))
+        m.update(.CreateIdea)
+        m.granted(.Provisioned { idea: .Some(turn) }, status, body)
+        // The one that is being made now still is, so it cannot be made twice.
+        assert m.idea.title == "Search" && m.idea.repositories.len() == 1 && m.idea.is_making && !m.can_create()
+    }
 }

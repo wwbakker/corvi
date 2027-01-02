@@ -149,7 +149,8 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     // Typing goes into the terminal that is on the page you go to.
     let is_going = msg is .Go(.Change { .. } | .Project { .. }) | .Arrange(_) | .ArrangeByRoom
     // And into the one that came to the front.
-    if m.runs() && msg is .Terminal(_) | .OpenTerminal(_) | .TypeHere | .TakeBack | .MoveTab { .. } | .RenameTerminal | .EndTerminal | .Pointed(.Copy | .Paste | .SelectAll | .Clear) | .Find(.Close) { cmds.focus(m.pane_area()) }
+    if m.runs() && msg is .Terminal(_) | .OpenTerminal(_) | .TypeHere | .TakeBack | .MoveTab { .. } | .EndTerminal | .Pointed(.Copy | .Paste | .SelectAll | .Clear) | .Find(.Close) { cmds.focus(m.pane_area()) }
+    if m.runs() && msg is .Rename && m.dialog() == .Some(.RenameTerminal) { cmds.focus(m.pane_area()) }
     if msg is .Go(.NewIdea) | .NewIdeaIn(_) | .NewIdeaOf(_) | .NewIdeaHere | .Carry(.NewChange) { cmds.focus(idea_field()) }
     if msg is .AskName(_) | .AskRename { cmds.focus(dialog_field("name")) }
     if msg is .Config(.New(_)) | .Files(.AskNew { .. }) | .Files(.AskRename(_)) | .Files(.GoTo) | .Files(.AskShelve(_)) { cmds.focus(dialog_field("name")) }

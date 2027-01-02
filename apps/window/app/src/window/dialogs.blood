@@ -96,7 +96,7 @@ fn confirms(mut v: ui.View<Msg>, msg: Msg) {
 fn actions(m: Model, mut v: ui.View<Msg>, p: Palette, label: str, tone: Tone, move msg: Msg) {
     v.row("actions", ui.Box { gap: 8.0, pad: ui.Insets.xy(m.dialog_edge(), 0.0) }) { mut v =>
         push(mut v)
-        button(mut v, p, "cancel", if m.dialog() == .Some(.EndChange) && m.asking.ending is .Cancel { "Keep working" } else { "Cancel" }, .Plain, .CloseDialog)
+        button(mut v, p, "cancel", if m.dialog() == .Some(.EndChange) && m.over.asking.ending is .Cancel { "Keep working" } else { "Cancel" }, .Plain, .CloseDialog)
         v.on_key(.Enter, ui.Mods {}, .CloseDialog)
         if !(tone is .Off) && m.hung is .None {
             v.key(.Enter, ui.Mods {}, msg.clone())
@@ -106,45 +106,50 @@ fn actions(m: Model, mut v: ui.View<Msg>, p: Palette, label: str, tone: Tone, mo
     }
 }
 
-fn trouble_with_it(m: Model, p: Palette, mut v: ui.View<Msg>) { trouble(p, m.office.problem, mut v) }
-
 /// Why what a dialog was asked to do did not work, when it did not.
 fn trouble(p: Palette, why: str, mut v: ui.View<Msg>) { if !why.is_empty() { prose(mut v, "problem", why, 13.0, p.error) } }
+
+/// The workspace a project comes in, where there is a choice.
+priv fn workspace_of_project(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    if m.workspace_ids.len() < 2 { return }
+    let at = (try m.workspace_ids.index_of(m.new_project_workspace())).ok()
+    labelled(mut v, p, "workspace", "Workspace", "") { mut v => select_of(m, mut v, p, "project workspace", option_at(m.workspaces.view_of(), at ?? 0), m.workspaces.view_of(), at) { i => .ProjectForm(.Workspace(m.workspace_id(i))) } }
+}
 
 priv fn new_project(m: Model, p: Palette, mut v: ui.View<Msg>) {
     title(mut v, p, "New project")
     prose(mut v, "help", "A place in a workspace that stays: its own files with their history, terminals for shells and agents, and the changes made in it.", 13.0, p.muted)
-    trouble_with_it(m, p, mut v)
+    trouble(p, m.over.project.problem, mut v)
     fields(mut v, 0.0) { mut v =>
         labelled(mut v, p, "name", "Title", "") { mut v => entry(m, mut v, p, .ProjectTitle, "entry", "Title", "what it is called", .Fixed(34.0)) }
-        if m.workspace_ids.len() > 1 { labelled(mut v, p, "workspace", "Workspace", "") { mut v => select(m, mut v, p, .ProjectWorkspace, .Fill, m.workspaces.view_of()) } }
+        workspace_of_project(m, p, mut v)
         labelled(mut v, p, "about", "Repositories", "Which ones it is about, when it is about any.") { mut v => repository_picker(m, p, .Dialog, false, mut v) }
     }
-    actions(m, mut v, p, if m.office.is_busy { "Creating…" } else { "Create project" }, if m.text(.ProjectTitle).trim().is_empty() || m.office.is_busy { .Off } else { .Primary }, .CreateProject)
+    actions(m, mut v, p, if m.over.project.is_busy { "Creating…" } else { "Create project" }, if m.text(.ProjectTitle).trim().is_empty() || m.over.project.is_busy { .Off } else { .Primary }, .CreateProject)
 }
 
 /// What it means that others can push to a project's repository.
 const WHO_CAN_PUSH: str = "Whoever can push there can change what the agents of this project are told. Nothing in it runs by itself before you approve it."
 
 priv fn address_of_project(m: Model, p: Palette, hint: str, mut v: ui.View<Msg>) {
-    labelled(mut v, p, "address", "Address of the repository", hint) { mut v => entry(m, mut v, p, .ProjectAddress, "entry", "Address of the repository", "git@github.com:you/project.git", .Fixed(34.0)) }
+    labelled(mut v, p, "address", "Address of the repository", hint) { mut v => entry_of(mut v, p, "entry", "Address of the repository", "git@github.com:you/project.git", .Fixed(34.0), false, m.over.project.address) { move text => Msg.ProjectForm(.Address(text)) } }
 }
 
 priv fn import_project(m: Model, p: Palette, mut v: ui.View<Msg>) {
     title(mut v, p, "Import project")
     prose(mut v, "help", "Clones a project that was made on another computer, under the name of its repository. From then on Corvi keeps the two the same: it pushes every commit, and takes in what others push.", 13.0, p.muted)
     prose(mut v, "means", "All that you and your agents write in the project goes there. $WHO_CAN_PUSH", 13.0, p.text)
-    trouble_with_it(m, p, mut v)
+    trouble(p, m.over.project.problem, mut v)
     address_of_project(m, p, "", mut v)
-    if m.workspace_ids.len() > 1 { labelled(mut v, p, "workspace", "Workspace", "") { mut v => select(m, mut v, p, .ProjectWorkspace, .Fill, m.workspaces.view_of()) } }
-    actions(m, mut v, p, if m.office.is_busy { "Importing…" } else { "Import project" }, if m.text(.ProjectAddress).trim().is_empty() || m.office.is_busy { .Off } else { .Primary }, .Project(.Import))
+    workspace_of_project(m, p, mut v)
+    actions(m, mut v, p, if m.over.project.is_busy { "Importing…" } else { "Import project" }, if m.over.project.has_address() { .Primary } else { .Off }, .Project(.Import))
 }
 
 /// How many files of one kind are named after an import.
 const MOST_NAMED: u64 = 8
 
 priv fn imported_project(m: Model, p: Palette, mut v: ui.View<Msg>) {
-    let Some(it) = m.office.imported.clone() else { return }
+    let Some(it) = m.over.project.imported.clone() else { return }
     title(mut v, p, "${it.project.title} is imported")
     let has_any = !it.scripts.is_empty() || !it.profiles.is_empty()
     prose(mut v, "help", if has_any { "These files came with it. Read them before you use them: they run as you, or say how agents start." } else { "No scripts or harness profiles came with it." }, 13.0, p.muted)
@@ -168,13 +173,13 @@ priv fn share_project(m: Model, p: Palette, mut v: ui.View<Msg>) {
     title(mut v, p, "Share ${m.projects[at].title} through git")
     prose(mut v, "help", "Corvi pushes every commit of this project to a repository of yours, and takes in what others push there. It never merges: when both sides have new commits, that is yours to do.", 13.0, p.muted)
     prose(mut v, "means", "The whole history goes out: all that was ever in a file, a password that was deleted since too. $WHO_CAN_PUSH", 13.0, p.text)
-    trouble_with_it(m, p, mut v)
+    trouble(p, m.over.project.problem, mut v)
     address_of_project(m, p, "An empty one, or one that has this project already.", mut v)
-    actions(m, mut v, p, if m.office.is_busy { "Asking it…" } else { "Share project" }, if m.text(.ProjectAddress).trim().is_empty() || m.office.is_busy { .Off } else { .Primary }, .Project(.Share))
+    actions(m, mut v, p, if m.over.project.is_busy { "Asking it…" } else { "Share project" }, if m.over.project.has_address() { .Primary } else { .Off }, .Project(.Share))
 }
 
 priv fn close_project_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
-    let Some(at) = m.project_keyed(m.office.asked_to_close) else { return }
+    let Some(at) = m.project_keyed(m.over.project.closing) else { return }
     let ends = m.ends_with(at).len()
     title(mut v, p, "End ${count_of(ends, "terminal")} and close?")
     prose(mut v, "help", "What runs in ${m.projects[at].title} and in its changes ends. Their files and histories stay, and are back when you open the project again.", 13.0, p.muted)
@@ -185,16 +190,13 @@ priv fn change_project(m: Model, p: Palette, mut v: ui.View<Msg>) {
     let Some(at) = m.open_change() else { return }
     title(mut v, p, "Project")
     prose(mut v, "help", "A change in a project is listed with it, and the agents it starts from now on are told where the project's files are.", 13.0, p.muted)
-    trouble_with_it(m, p, mut v)
-    let own = m.projects_in(m.workspace_id(m.changes[at].workspace))
-    let names: Vec<str> = ["No project"]
-    for one in own { names.push(m.projects[one].title.clone()) }
-    // The one it is in may be closed or gone: it stays the choice until another is made.
-    let is_listed = m.changes[at].project.is_empty()
-    for one in own { if m.projects[one].id == m.changes[at].project { is_listed = true } }
-    if !is_listed { names.push(if m.project_of(at) is .Some(it) { m.projects[it].title.clone() } else { m.changes[at].project.clone() }) }
-    labelled(mut v, p, "project", "Project", if own.is_empty() { "This workspace has no projects: make one on the page of the workspace." } else { "" }) { mut v => select(m, mut v, p, .ChangeProject, .Fill, names.view_of()) }
-    actions(m, mut v, p, if m.office.is_busy { "Moving…" } else { "OK" }, if m.office.is_busy { .Off } else { .Primary }, .Project(.Move))
+    trouble(p, m.over.project.problem, mut v)
+    let has_any = !m.projects_in(m.workspace_id(m.changes[at].workspace)).is_empty()
+    let options = m.movable_to(at)
+    let names = options.map({ one => one.1.clone() })
+    let on = m.going_to(options.view_of())
+    labelled(mut v, p, "project", "Project", if has_any { "" } else { "This workspace has no projects: make one on the page of the workspace." }) { mut v => select_of(m, mut v, p, "project of change", names[on], names.view_of(), .Some(on)) { i => .ProjectForm(.Into(options[i].0.clone())) } }
+    actions(m, mut v, p, if m.over.project.is_busy { "Moving…" } else { "OK" }, if m.over.project.is_busy { .Off } else { .Primary }, .Project(.Move))
 }
 
 /// Every project of the new idea's workspace: a click picks one.
@@ -203,7 +205,7 @@ priv fn idea_project_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
     let own = m.projects_in(m.idea_workspace())
     v.scroll("scroll", ui.Box { w: .Fill, h: .Fill, max_h: 420.0 }) { mut v =>
         v.col("all", ui.Box { gap: 2.0 }) { mut v =>
-            for i in 0..own.len() { v.row_ix(i, ui.Box {}) { mut v => menu_item(mut v, p, m.projects[own[i]].title, .Pick { choice: .IdeaProject, option: i + 1 }) } }
+            for i in 0..own.len() { v.row_ix(i, ui.Box {}) { mut v => menu_item(mut v, p, m.projects[own[i]].title, .Idea(.Project(m.projects[own[i]].id.clone()))) } }
         }
     }
     v.row("actions", ui.Box {}) { mut v =>
@@ -214,14 +216,8 @@ priv fn idea_project_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
 
 priv fn end_terminal(m: Model, p: Palette, mut v: ui.View<Msg>) {
     let name = ""
-    for t in m.terminals { if t.window == m.ending { name = t.name.clone() } }
+    for t in m.terminals { if t.window == m.over.ending { name = t.name.clone() } }
     title(mut v, p, "Close “$name”?")
     prose(mut v, "help", "Something still runs in this terminal. Closing it ends that.", 13.0, p.muted)
     actions(m, mut v, p, "Close terminal", .Accent, .EndTerminal)
-}
-
-priv fn rename_terminal(m: Model, p: Palette, mut v: ui.View<Msg>) {
-    title(mut v, p, "Rename the terminal")
-    labelled(mut v, p, "name", "Name", "Empty gives it back its own name.") { mut v => entry(m, mut v, p, .TerminalName, "entry", "Name", "", .Fixed(34.0)) }
-    actions(m, mut v, p, "Rename", .Primary, .RenameTerminal)
 }

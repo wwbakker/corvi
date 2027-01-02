@@ -161,14 +161,14 @@ test "a project and its workspace that swap their names keep what is open in the
 test "a move asks when other files name what moves, and a skill gets its folder's name" {
     let m = on_config()
     m.update(.Files(.AskRename("Work-own/skills/review")))
-    m.update(.Type { field: .FileName, text: "skills/check" })
+    m.update(.Files(.NameTyped("skills/check")))
     m.update(.Files(.Name))
     assert m.sent() == "GET /config/references?root=workspace&workspace=w&from=skills%2Freview&to=skills%2Fcheck \n"
     m.config_heard(.References, 200, "{\"references\":[{\"holder\":\"file\",\"where\":\"a.harness.md\",\"value\":\"review\",\"rewritten\":\"check\"}]}")
     assert m.dialog() == .Some(.MoveReferences) && m.sent().is_empty()
     m.update(.Config(.Move { rewrite: true }))
     assert m.sent() == "POST /config/move?workspace=w {\"root\":{\"_tag\":\"workspace\",\"workspace\":\"w\"},\"from\":\"skills/review\",\"to\":\"skills/check\",\"rewrite\":true}\n"
-    m.config_heard(.Moved { from: "Work-own/skills/review", mount: 0 }, 200, "{\"file\":\"skills/check\",\"rewritten\":1}")
+    m.config_heard(.Moved { from: "Work-own/skills/review", mount: 0, turn: .None }, 200, "{\"file\":\"skills/check\",\"rewritten\":1}")
     assert m.sent().contains("GET /files/read?root=workspace&workspace=w&file=skills%2Fcheck%2FSKILL.md \n")
     m.config_heard(.NameRead { path: "Work-own/skills/check/SKILL.md", name: "check" }, 200, text_of("---\nname: review\n---\nDo.\n", "r1"))
     assert m.sent().contains("\"text\":\"---\\nname: check\\n---\\nDo.\\n\",\"baseRevision\":\"r1\"")
@@ -177,7 +177,7 @@ test "a move asks when other files name what moves, and a skill gets its folder'
 test "a file that nothing names moves at once, and one is turned off, copied and made" {
     let m = on_config()
     m.update(.Files(.AskRename("Work-own/hello.prompt.md")))
-    m.update(.Type { field: .FileName, text: "hi.prompt.md" })
+    m.update(.Files(.NameTyped("hi.prompt.md")))
     m.update(.Files(.Name))
     let _ = m.sent()
     m.config_heard(.References, 200, "{\"references\":[]}")
@@ -196,7 +196,7 @@ test "a file that nothing names moves at once, and one is turned off, copied and
     assert m.cabinet.browses[0].focus == .File { path: "Work-own/plan.step.md" }
     m.update(.Files(.AskNew { dir: "Work-own", is_folder: false }))
     m.pick(.NewKind, kind_at("prompt"))
-    m.update(.Type { field: .FileName, text: "notes/greet" })
+    m.update(.Files(.NameTyped("notes/greet")))
     m.update(.Files(.Name))
     assert m.sent().contains("\"file\":\"notes/greet.prompt.md\",\"kind\":\"file\",\"content\":\"---\\nlabel: greet\\n")
 }
@@ -265,14 +265,14 @@ test "files on their way stop when another tree is on screen" {
 test "a plain file whose name says a kind starts as one of that kind" {
     let m = on_config()
     m.update(.Files(.AskNew { dir: "Work-own", is_folder: false }))
-    m.update(.Type { field: .FileName, text: "mine.workflow.yaml" })
+    m.update(.Files(.NameTyped("mine.workflow.yaml")))
     let _ = m.sent()
     m.update(.Files(.Name))
     let sent = m.sent()
     assert sent.contains("\"file\":\"mine.workflow.yaml\"") && sent.contains("label: mine")
     m.cabinet.work.is_busy = false
     m.update(.Files(.AskNew { dir: "Work-own", is_folder: false }))
-    m.update(.Type { field: .FileName, text: "notes.txt" })
+    m.update(.Files(.NameTyped("notes.txt")))
     m.update(.Files(.Name))
     let plain = m.sent()
     assert plain.contains("\"file\":\"notes.txt\"") && !plain.contains("label")
@@ -296,7 +296,7 @@ test "an agent that lacks a built-in prompt is told of with a button that copies
 test "what a workspace lacks is copied in from any page, by the server that has the workspace" {
     let made = "{\"change\":{\"id\":\"b\",\"branch\":\"b\",\"workspace\":\"default\",\"createdAt\":\"x\"},\"provision\":[{\"integration\":\"agent\",\"ok\":false,\"error\":\"no prompt\",\"lacks\":\"workflow.prompt.md\"}],\"refresh\":[]}"
     let converted = "{\"entry\":{\"id\":\"e1\",\"kind\":\"idea\",\"status\":\"done\",\"source\":\"user\",\"description\":\"Slow\",\"tags\":[],\"images\":[],\"createdAt\":\"x\",\"updatedAt\":\"x\",\"metadata\":{\"workspace\":\"default\",\"repositories\":[]}},\"changeId\":\"b\",\"agentProblem\":\"no prompt\",\"agentLacks\":\"workflow.prompt.md\"}"
-    for (screen, then, body) in [(Msg.Go(.NewIdea), Then.Provisioned { is_new: true }, made), (Msg.Go(.Feedback), Then.Converted, converted)] {
+    for (screen, then, body) in [(Msg.Go(.NewIdea), Then.Provisioned { idea: .Some(0) }, made), (Msg.Go(.Feedback), Then.Converted, converted)] {
         for source in ["", "acme"] {
             let m = Model.empty()
             m.adopt(lists())
@@ -314,5 +314,26 @@ test "what a workspace lacks is copied in from any page, by the server that has 
             std.test.assert_eq("path", request.path, "/config/builtins?workspace=default")
             std.test.assert_eq("body", request.body, "{\"root\":{\"_tag\":\"workspace\",\"workspace\":\"default\"},\"file\":\"workflow.prompt.md\"}")
         }
+    }
+}
+
+test "a new name that is looked up first is refused in its own dialog, and in a notice once that is closed" {
+    for is_closed in [false, true] {
+        let m = on_config()
+        m.update(.Files(.AskRename("Work-own/hello.prompt.md")))
+        m.update(.Files(.NameTyped("hi.prompt.md")))
+        m.update(.Files(.Name))
+        let turn = m.over.turn
+        m.config_heard(.References, 200, "{\"references\":[]}")
+        let wish = m.wishes.pop()?
+        assert wish.then == .Config(.Moved { from: "Work-own/hello.prompt.md", mount: 0, turn: .Some(turn) })
+        if is_closed {
+            m.update(.CloseDialog)
+            m.update(.Files(.AskRename("Work-own/skills/review")))
+        }
+        m.granted(wish.then, 409, "{\"error\":\"There is one.\"}")
+        assert m.dialog() == .Some(.NameFile)
+        std.test.assert_eq("in the dialog", m.over.file.problem, if is_closed { "" } else { "There is one." })
+        std.test.assert_eq("in a notice", m.notice, if is_closed { "There is one." } else { "" })
     }
 }

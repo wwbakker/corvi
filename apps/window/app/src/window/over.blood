@@ -12,6 +12,15 @@ pub struct OpenDialog {
     /// Where a repository or a folder is looked for, and the repositories that were picked.
     finder: Finder = Finder {}
     picked: Vec<corvi_api.CheckoutSpec> = []
+    project: ProjectForm = ProjectForm {}
+    asking: Asking = Asking {}
+    /// What a card's row does when you say so.
+    card: Option<CardDeed> = Option.None
+    tracking: Tracking = Tracking {}
+    name: NameForm = NameForm {}
+    file: FileForm = FileForm {}
+    /// The window of the terminal that is closed when you say so.
+    ending: str = ""
     schedule: ScheduleForm = ScheduleForm {}
     terminal: TerminalForm = TerminalForm {}
     profiles: ProfilesForm = ProfilesForm {}

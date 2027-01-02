@@ -34,9 +34,9 @@ test "several are moved one after the other, and it stops at the one that fails"
     m.update(.Files(.Paste("web/src")))
     let first = m.sent()
     assert first.contains("POST /files/copy") && first.contains("\"from\":\"a.ts\"") && !first.contains("PLAN.md")
-    m.granted(.Placed { from: "web/a.ts", kind: .Copied { mount: 0 } }, 200, "{\"file\":\"src/a.ts\"}")
+    m.granted(.Placed { from: "web/a.ts", kind: .Copied { mount: 0 }, turn: .None }, 200, "{\"file\":\"src/a.ts\"}")
     assert m.sent().contains("\"from\":\"PLAN.md\"")
-    m.granted(.Placed { from: "PLAN.md", kind: .Copied { mount: 0 } }, 409, "{\"error\":\"There is one.\"}")
+    m.granted(.Placed { from: "PLAN.md", kind: .Copied { mount: 0 }, turn: .None }, 409, "{\"error\":\"There is one.\"}")
     std.test.assert_eq("notice", m.notice.clone(), "Copied 1 of 2. PLAN.md failed: There is one.")
     assert m.cabinet.work.queue is .None
 }

@@ -9,18 +9,23 @@ context: >
   A page stays in sight behind a dialog, and both can pick repositories: New feedback opens over a new idea. They shared one browser of the
   disk, one list of what was picked and one field, so what you did in the dialog changed the page. Later each dialog had fields of its
   own in the window's `Model`, that each place which opened one had to empty: one that forgot it showed what the last dialog had left.
-reviewed: 2027-01-01
+reviewed: 2027-01-02
 ---
 
 It is `Layer` in `apps/window/app/src/window/model.blood`. Only what the pointer and the keys do asks for `Model.top_layer`.
 
 The dialog's part is `OpenDialog` in `apps/window/app/src/window/over.blood`. Only `open_dialog` and `close_dialog` change which one is
 open, and each puts a whole new `OpenDialog` in place, so nobody has to empty anything. Fill in what a dialog begins with after
-`open_dialog`. An answer that is for a dialog has its `turn`, and is not taken by a later one. A new entry of feedback is the
-exception: what you wrote stays when its dialog closes, so it is kept with the page's state in `Triage`.
+`open_dialog`. An answer that is for a dialog has its `turn`, and is not taken by a later one: what was refused is then told in a notice.
 
-Not every dialog is there yet: some still have their fields in `Model`. Give a new dialog its state in `OpenDialog`, as a structure that
-does not know `Model`, like `ScheduleForm`.
+Two texts are an exception, since what you wrote stays when their dialog closes: a new entry of feedback, which is kept with the page's state
+in `Triage`, and the title of a new project, which is `Field.ProjectTitle`.
+
+Give a new dialog its state in `OpenDialog`, as a structure that does not know `Model`, like `ScheduleForm` or `ProjectForm`. A few small ones
+still have one text in `Model`, which is emptied or written when they open: `FileQuery`, `ShelfName`, `OtherSearch` and `FlowId`.
+
+The form of a new idea is a page, which you can leave and come back to, so its `IdeaForm` is in `Model`. It goes the same way: an idea that is
+made or discarded gets a whole new one in its place, with a `turn` of its own.
 
 This does not go against [one of a kind](window-knows-what-it-has-one-of.decision.md): what both layers want from the server is kept
 by what was asked, as the repositories that were used lately are.

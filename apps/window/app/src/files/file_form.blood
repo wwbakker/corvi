@@ -1,0 +1,22 @@
+/// The dialog in which a file or a folder gets its name: one that is made, or one that is renamed. It knows no window, and the work itself is
+/// `FileWork`, which goes on without the dialog.
+namespace corvi_desktop
+
+/// What the dialog of a name is for.
+@derive(Eq, Show)
+pub enum Naming { NewFile { dir: str }, NewFolder { dir: str }, Rename { path: str } }
+
+pub struct FileForm {
+    naming: Naming = Naming.NewFile { dir: "" }
+    /// The name that is typed, or the path under what it is renamed in.
+    text: str = ""
+    /// Rename it with git, and with that staged.
+    with_git: bool = false
+    /// The new file is a decision that follows from this one: how it is named, and what it is called.
+    child_of: Option<(str, str)> = Option.None
+    /// Why the last try failed.
+    problem: str = ""
+}
+
+/// The name that was typed.
+fn FileForm.name(f: FileForm) -> str { f.text.trim().clone() }

@@ -38,24 +38,24 @@ priv fn finished_row(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
     }
 }
 
-fn Model.can_create(m: Model) -> bool { !m.idea_id().is_empty() && !m.is_making }
+fn Model.can_create(m: Model) -> bool { !m.idea_id().is_empty() && !m.idea.is_making }
 
 fn idea_screen(m: Model, p: Palette, mut v: ui.View<Msg>) {
     page_box(m, mut v) { mut v =>
         if m.can_create() && m.dialog() is .None { confirms(mut v, .CreateIdea) }
         title_bar(m, mut v, p, "New idea") { mut v =>
-            button(mut v, p, "create", if m.is_making { "Creating…" } else { "Create idea" }, if m.can_create() { .Primary } else { .Off }, .CreateIdea)
+            button(mut v, p, "create", if m.idea.is_making { "Creating…" } else { "Create idea" }, if m.can_create() { .Primary } else { .Off }, .CreateIdea)
             button(mut v, p, "discard", "Discard", .Plain, .DiscardIdea)
         }
         sheet(mut v, p) { mut v =>
             v.row("form", ui.Box { w: .Fill, h: .Fill, gap: 18.0, pad: ui.Insets.xy(24.0, 18.0) }) { mut v =>
                 v.col("plan", ui.Box { w: .Fill, h: .Fill }) { mut v => paper_view(m, p, "idea", "# What do you want to change?", mut v) }
                 v.col("side", ui.Box { w: .Fill, h: .Fill, gap: 14.0, style: v.style(card_style(p)) }) { mut v =>
-                    let shows_repositories = m.has(.IdeaRepositories)
+                    let shows_repositories = m.idea.shows_repositories
                     let names = m.idea_tabs()
                     v.row("tabs", ui.Box { gap: 4.0 }) { mut v =>
-                        tab(mut v, p, names[0], !shows_repositories, if shows_repositories { .Flip(.IdeaRepositories) } else { .CloseMenu })
-                        tab(mut v, p, names[1], shows_repositories, if shows_repositories { .CloseMenu } else { .Flip(.IdeaRepositories) })
+                        tab(mut v, p, names[0], !shows_repositories, if shows_repositories { .Idea(.Repositories(false)) } else { .CloseMenu })
+                        tab(mut v, p, names[1], shows_repositories, if shows_repositories { .CloseMenu } else { .Idea(.Repositories(true)) })
                     }
                     v.scroll("fields", ui.Box { w: .Fill, h: .Fill }) { mut v =>
                         v.col("inside", ui.Box { gap: 16.0 }) { mut v => if shows_repositories { idea_repositories(m, p, mut v) } else { idea_fields(m, p, mut v) } }
@@ -71,7 +71,7 @@ fn Model.title_hint(m: Model) -> str { if m.idea_name().is_empty() { "named by t
 
 /// What is beside the new idea's plan. How many repositories take part is seen from the other tab too.
 fn Model.idea_tabs(m: Model) -> [str; 2] {
-    let count = m.idea_repositories.len()
+    let count = m.idea.repositories.len()
     ["Idea", if count == 0 { "Repositories" } else { "Repositories · $count" }]
 }
 
@@ -100,17 +100,17 @@ priv fn idea_fields(m: Model, p: Palette, mut v: ui.View<Msg>) {
         }
     }
     labelled(mut v, p, "title", "Title", "Named by the plan's first # heading.") { mut v =>
-        entry(m, mut v, p, .IdeaTitle, "entry", "Title", m.title_hint(), .Fixed(34.0))
+        entry_of(mut v, p, "entry", "Title", m.title_hint(), .Fixed(34.0), false, m.idea.title) { move text => Msg.Idea(.Title(text)) }
     }
     v.row("names", ui.Box { gap: 12.0 }) { mut v =>
         v.col("left", ui.Box { w: .Fill }) { mut v =>
             labelled(mut v, p, "id", "Change id", "Also its folder. Left empty, it gets a number when it is taken.") { mut v =>
-                entry(m, mut v, p, .IdeaId, "entry", "Change id", if m.idea_id().is_empty() { "e.g. PROJ-123" } else { m.idea_id() }, .Fixed(34.0))
+                entry_of(mut v, p, "entry", "Change id", if m.idea_id().is_empty() { "e.g. PROJ-123" } else { m.idea_id() }, .Fixed(34.0), false, m.idea.id) { move text => Msg.Idea(.Id(text)) }
             }
         }
         v.col("right", ui.Box { w: .Fill }) { mut v =>
             labelled(mut v, p, "branch", "Branch name", "") { mut v =>
-                entry(m, mut v, p, .IdeaBranch, "entry", "Branch name", if m.idea_branch().is_empty() { "defaults to the change id" } else { m.idea_branch() }, .Fixed(34.0))
+                entry_of(mut v, p, "entry", "Branch name", if m.idea_branch().is_empty() { "defaults to the change id" } else { m.idea_branch() }, .Fixed(34.0), false, m.idea.branch) { move text => Msg.Idea(.Branch(text)) }
             }
         }
     }
@@ -126,5 +126,5 @@ priv fn idea_fields(m: Model, p: Palette, mut v: ui.View<Msg>) {
     labelled(mut v, p, "workflow", "Workflow", "The steps this change works through.") { mut v =>
         select(m, mut v, p, .IdeaWorkflow, .Fill, m.options_of(.IdeaWorkflow).view_of())
     }
-    if m.picked(.IdeaWorkflow) > 0 { check(mut v, p, "agent", "Start an agent on it", m.has(.StartAgent), .Flip(.StartAgent)) }
+    if m.picked(.IdeaWorkflow) > 0 { check(mut v, p, "agent", "Start an agent on it", m.idea.starts_agent, .Idea(.StartAgent)) }
 }

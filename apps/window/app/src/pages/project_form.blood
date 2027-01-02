@@ -1,0 +1,70 @@
+/// The dialogs about a project: a new one, one that is imported or shared, one that closes, and another one for a change. It knows no
+/// window: what there is to pick from is given to it, and what it wants done outside itself is a `WindowAsk`.
+namespace corvi_desktop
+
+pub struct ProjectForm {
+    /// The project that is closed when you say so, by its `project_key`.
+    closing: str = ""
+    /// Where a new one comes, by its id.
+    workspace: str = ""
+    /// Of the repository that it is shared in, or comes from.
+    address: str = ""
+    /// The project that a change goes to, by its id; empty for none.
+    into: str = ""
+    /// What came with the project that was imported.
+    imported: Option<corvi_api.ProjectImported> = .None
+    /// Why the last try failed.
+    problem: str = ""
+    is_busy: bool = false
+}
+
+/// What a click or a key changes in it.
+@derive(Eq, Show)
+pub enum ProjectFormDeed {
+    Address(str)
+    Workspace(str)
+    Into(str)
+}
+
+fn ProjectForm.does(mut f: ProjectForm, move deed: ProjectFormDeed) {
+    match move deed {
+        .Address(text) => f.address = move text
+        .Workspace(id) => f.workspace = move id
+        .Into(id) => f.into = move id
+    }
+}
+
+/// Whether the address can be sent.
+fn ProjectForm.has_address(f: ProjectForm) -> bool { !f.address.trim().is_empty() && !f.is_busy }
+
+priv fn ProjectForm.send(mut f: ProjectForm, method: str, path: str, move body: str, move then: Then, mut out: Vec<WindowAsk>) {
+    f.is_busy = true
+    f.problem = ""
+    out.push(sent(method, path, move body, move then))
+}
+
+fn ProjectForm.make(mut f: ProjectForm, title: str, workspace: str, repositories: Vec<str>, move then: Then, mut out: Vec<WindowAsk>) {
+    if title.is_empty() || f.is_busy { return }
+    f.send("POST", projects_path(workspace), std.json.encode(corvi_api.ProjectCreate { title: title.clone(), repositories: repositories.clone() }), move then, mut out)
+}
+
+fn ProjectForm.fetch(mut f: ProjectForm, workspace: str, move then: Then, mut out: Vec<WindowAsk>) {
+    if !f.has_address() { return }
+    f.send("POST", "/project-imports?workspace=${corvi_core.escaped(workspace)}", std.json.encode(corvi_api.ProjectClone { url: f.address.trim().clone() }), move then, mut out)
+}
+
+fn ProjectForm.share(mut f: ProjectForm, project: Project, move then: Then, mut out: Vec<WindowAsk>) {
+    if !f.has_address() { return }
+    f.send("PUT", remote_path(project, ""), std.json.encode(corvi_api.ProjectClone { url: f.address.trim().clone() }), move then, mut out)
+}
+
+/// Have the change go to this project, or to none.
+fn ProjectForm.move_change(mut f: ProjectForm, change: str, project: str, move then: Then, mut out: Vec<WindowAsk>) {
+    let to: Option<str> = if project.is_empty() { .None } else { .Some(project.clone()) }
+    f.send("PATCH", change_path(change), std.json.encode(corvi_api.ChangePatch { project: .Some(move to) }), move then, mut out)
+}
+
+fn ProjectForm.refused(mut f: ProjectForm, why: str) {
+    f.is_busy = false
+    f.problem = why.clone()
+}

@@ -310,7 +310,7 @@ test "a window begins again as another version only when nothing in it is lost" 
     let thinks = m.clone()
     thinks.update(.Go(.NewIdea))
     assert thinks.loses_nothing()
-    thinks.update(.Type { field: .IdeaTitle, text: "A plan" })
+    thinks.update(.Idea(.Title("A plan")))
     thinks.update(.Go(.Events))
     assert !thinks.loses_nothing()
     // Feedback: a new entry whose dialog was closed, and of one that is open a comment and an edit.

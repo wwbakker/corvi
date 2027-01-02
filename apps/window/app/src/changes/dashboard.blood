@@ -134,13 +134,13 @@ fn Model.keep_note(mut m: Model) {
 
 /// Do what a card's row offers, or ask first when it says to.
 fn Model.act_on_card(mut m: Model, move deed: CardDeed) {
+    let was_asked = m.over.card == .Some(deed.clone())
     m.settle()
-    if !deed.action.confirm.is_empty() && m.card_deed != .Some(deed.clone()) {
-        m.card_deed = .Some(move deed)
+    if !deed.action.confirm.is_empty() && !was_asked {
         m.open_dialog(.CardAction)
+        m.over.card = .Some(move deed)
         return
     }
-    m.card_deed = .None
     let Some(at) = m.open_change() else { return }
     let id = m.changes[at].id.clone()
     let key = card_key(id, deed.card, deed.repo)
@@ -285,7 +285,7 @@ priv fn widget_row(m: Model, p: Palette, item: corvi_api.CardItem, card: str, re
 }
 
 fn card_action_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
-    let .Some(deed) = m.card_deed else { return }
+    let .Some(deed) = m.over.card else { return }
     title(mut v, p, deed.action.label)
     prose(mut v, "help", deed.action.confirm, 13.0, p.muted)
     actions(m, mut v, p, deed.action.label, .Accent, .ActOnCard(deed.clone()))

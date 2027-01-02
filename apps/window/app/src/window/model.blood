@@ -45,7 +45,6 @@ pub enum Choice {
     FeedbackTag
     FeedbackProject
     IdeaWorkspace
-    IdeaProject
     IdeaHarness
     IdeaSubagents
     IdeaWorkflow
@@ -53,8 +52,6 @@ pub enum Choice {
     EntryProject
     EntryChange
     FlowTemplate
-    ProjectWorkspace
-    ChangeProject
     PipelineBranch
     /// The folder of Corvi the app is installed from.
     Worktree
@@ -67,22 +64,14 @@ pub enum Choice {
 /// Every text field that the window itself remembers.
 @derive(Copy, Eq, Hash, Show)
 pub enum Field {
-    IdeaTitle
-    IdeaId
-    IdeaBranch
+    /// Of a new project. It stays when its dialog is closed.
     ProjectTitle
-    /// Of the repository that a project is shared in, or comes from.
-    ProjectAddress
     EntryTitle
     EntryTags
-    TerminalName
     FeedbackSearch
     SettingsFilter
     /// Of the entries to merge, or of what an entry can wait for.
     OtherSearch
-    /// Of the workspace, the project or the change that is renamed.
-    NewName
-    FileName
     FileFilter
     FileQuery
     ShelfName
@@ -95,8 +84,6 @@ pub enum Field {
     ReasonFilter
     /// What a workflow or a step of it is saved as.
     FlowId
-    IssueFilter
-    IssueTitle
     MonoFont
     FindText
     ReplaceText
@@ -112,15 +99,12 @@ pub enum Flag {
     AsForm
     /// A workflow is shown as its text, and not as its drawing.
     FlowAsText
-    /// Beside the new idea's plan are its repositories, and not its other fields.
-    IdeaRepositories
     HideDocs
     /// What the fields are for is beside a principle or a decision, in the place of the tree of reasons.
     FieldsBeside
     /// Leave the installed extensions as they are when the app is installed from a folder.
     LeaveExtensions
-    StartAgent
-    /// The same for a change that is made of feedback.
+    /// An agent starts on a change that is made of feedback.
     ConvertAgent
     /// The list beside a file is put away.
     HideList
@@ -169,7 +153,6 @@ pub enum Msg {
     /// Close the terminal the dialog asks about, with what runs in it.
     EndTerminal
     AskName(u64)
-    RenameTerminal
     /// A tab is dragged over the place of another, or not any more.
     CarryTab(Option<(u64, u64)>)
     /// Put the tab at a place of the open change's row in another place.
@@ -182,6 +165,7 @@ pub enum Msg {
     Opening(OpeningDeed)
     /// Show a terminal here that another window of Corvi shows.
     TakeBack
+    Idea(IdeaDeed)
     CreateIdea
     /// Leave the new idea, and what was written for it.
     DiscardIdea
@@ -193,6 +177,7 @@ pub enum Msg {
     NewIdeaOf(u64)
     CreateProject
     Project(ProjectDeed)
+    ProjectForm(ProjectFormDeed)
     Schedule(ScheduleDeed)
     Insight(InsightDeed)
     Talks(TalkDeed)
@@ -215,8 +200,9 @@ pub enum Msg {
     Bench(BenchDeed)
     Operate(corvi_api.FlowOperation)
     AttachFlow
-    /// Ask for another name of what is open.
+    /// Ask for another name of what is open, type it, and give it.
     AskRename
+    Name(str)
     Rename
     /// Say yes to a reason, or take it back.
     Agree(u64)
@@ -374,24 +360,13 @@ pub struct Model {
     bench: Bench = Bench.empty()
     /// Workflows of changes with edits on their way to the server.
     flow_drafts: Vec<FlowDraft> = []
-    /// What the dialog gives another name, and what that was called.
-    renaming: Option<Named> = Option.None
-    renamed_from: str = ""
     /// The change to go to once the server lists it.
     awaited: str = ""
     /// The key of the project that it is in; empty when that was not said.
     awaited_of: str = ""
     /// Changes that are being completed or cancelled now.
     at_work: Vec<str> = []
-    asking: Asking = Asking {}
-    /// The repositories picked for the new idea.
-    idea_repositories: Vec<corvi_api.CheckoutSpec> = []
-    /// The issues the new idea is about, one of a tracker; and the dialog they are picked in.
-    idea_issues: Vec<Linked> = []
-    tracking: Tracking = Tracking {}
-    is_making: bool = false
-    /// What a card's row does, while a dialog asks whether to.
-    card_deed: Option<CardDeed> = Option.None
+    idea: IdeaForm = IdeaForm {}
     /// The rows of cards that are folded otherwise than they start.
     folds: Vec<str> = []
     /// The change whose note was typed, and when it is kept.
@@ -419,8 +394,6 @@ pub struct Model {
     is_away: bool = false
     /// Addresses to open in the browser.
     opens: Vec<str> = []
-    /// The window a dialog asks about.
-    ending: str = ""
     /// In a narrow window: whether the column is there.
     drawer: bool = false
     reading: Reading = Reading {}
@@ -483,6 +456,10 @@ pub fn Model.picked(m: Model, c: Choice) -> u64 {
     match c {
         // What these are about is held by its id.
         .AzureWorkspace => m.azure_option()
+        .IdeaWorkspace => (try m.workspace_ids.index_of(m.idea_workspace())).ok() ?? 0
+        .IdeaHarness => profile_at(m.shelf.profiles.view_of(), m.idea.harness)
+        .IdeaSubagents => profile_at(m.shelf.profiles.view_of(), m.idea.subagents)
+        .IdeaWorkflow => m.idea.workflow_at(m.shelf.wizard)
         _ => m.picks.lookup(c) ?? 0
     }
 }
@@ -617,18 +594,13 @@ fn Model.pick(mut m: Model, choice: Choice, option: u64) {
         // Its items say themselves what they do.
         .Actions => {}
         .AzureWorkspace => m.pick_azure(option)
-        // The projects are those of the workspace.
         .IdeaWorkspace => {
-            m.picks.insert(choice, option)
-            m.picks.insert(.IdeaProject, 0)
-            m.office.idea_waits = ""
+            m.idea.move_to(m.workspace_id(option))
             m.recall_start()
         }
-        .IdeaProject => {
-            m.picks.insert(choice, option)
-            m.office.idea_waits = ""
-            if m.dialog() is .Some(.IdeaProject) { m.close_dialog() }
-        }
+        .IdeaHarness => m.idea.harness = profile_key(m.shelf.profiles.view_of(), option)
+        .IdeaSubagents => m.idea.subagents = profile_key(m.shelf.profiles.view_of(), option)
+        .IdeaWorkflow => m.idea.choose_workflow(m.shelf.wizard, option)
         .FeedbackTag => {
             let tags = m.entry_tags()
             m.triage.tag = if option > 0 && option <= tags.len() { tags[option - 1].clone() } else { "" }
@@ -695,7 +667,7 @@ priv fn Model.do_as_told(mut m: Model, move msg: Msg) {
         .Bar(deed) => m.bar_deed(deed)
         .Pick { choice, option } => {
             m.pick(choice, option)
-            if choice is .IdeaWorkspace | .IdeaProject { m.unfold_idea() }
+            if choice is .IdeaWorkspace { m.unfold_idea() }
         }
         .Carry(deed) => m.carry(deed)
         .CloseMenu => {
@@ -707,14 +679,8 @@ priv fn Model.do_as_told(mut m: Model, move msg: Msg) {
             m.open_dialog(dialog)
             if dialog is .NewTerminal { m.begin_terminal() }
             if dialog is .NewFeedback { m.begin_feedback() }
-            if dialog is .NewProject | .ImportProject {
-                m.write(.ProjectAddress, "")
-                m.office.problem = ""
-                m.office.is_busy = false
-                // It starts in the workspace that is worked in.
-                let workspace = m.workspace_here()
-                for i in 0..m.workspace_ids.len() { if m.workspace_ids[i] == workspace { m.picks.insert(.ProjectWorkspace, i) } }
-            }
+            // It starts in the workspace that is worked in.
+            if dialog is .NewProject | .ImportProject { m.over.project.workspace = m.workspace_here() }
         }
         // Escape closes the menu a dialog has open before the dialog.
         .CloseWindow => m.put_away()
@@ -735,7 +701,6 @@ priv fn Model.do_as_told(mut m: Model, move msg: Msg) {
         }
         .Flip(flag) => {
             m.flags.insert(flag, !m.has(flag))
-            if flag is .StartAgent { m.remember_start() }
             if flag is .ConvertAgent { m.remember_convert() }
             m.notice = ""
         }
@@ -750,14 +715,7 @@ priv fn Model.do_as_told(mut m: Model, move msg: Msg) {
             m.show_terminal()
             m.select_window(at)
         }
-        .AskName(at) => if at < m.terminals.len() {
-            m.settle()
-            m.ending = m.terminals[at].window.clone()
-            m.write(.TerminalName, m.terminals[at].name.clone())
-            m.open_dialog(.RenameTerminal)
-            m.field_clip = .Some(.All)
-        }
-        .RenameTerminal => m.rename_window()
+        .AskName(at) => m.ask_terminal_name(at)
         .CarryTab(over) => m.tab_carried = over
         .MoveTab { from, to } => m.move_tab(from, to)
         .Drawer(is_open) => m.drawer = is_open
@@ -766,7 +724,8 @@ priv fn Model.do_as_told(mut m: Model, move msg: Msg) {
         .CloseTerminal(at) => m.close_window(at)
         .StartTerminal => m.start_new()
         .Opening(deed) => m.opening_deed(deed)
-        .EndTerminal => m.end_window(m.ending.clone())
+        .EndTerminal => m.end_window(m.over.ending.clone())
+        .Idea(deed) => m.idea_deed(move deed)
         .CreateIdea => m.post_idea()
         .DiscardIdea => {
             let project = m.project_at(m.idea_workspace(), m.idea_project())
@@ -787,6 +746,11 @@ priv fn Model.do_as_told(mut m: Model, move msg: Msg) {
         }
         .CreateProject => m.post_project()
         .Project(deed) => m.project_deed(deed)
+        .ProjectForm(deed) => {
+            // A notice goes with a click, and not with what is typed.
+            if !(deed is .Address(_)) { m.notice = "" }
+            m.over.project.does(move deed)
+        }
         .Schedule(deed) => m.schedule_deed(move deed)
         .Insight(deed) => m.insight_deed(deed)
         .Talks(deed) => m.talk_deed(deed)
@@ -816,8 +780,9 @@ priv fn Model.do_as_told(mut m: Model, move msg: Msg) {
             m.operate(operation)
         }
         .AskRename => m.ask_name()
+        .Name(text) => m.over.name.text = move text
         .Rename => m.rename()
-        .Agree(at) => if at < m.asking.agreed.len() { m.asking.agreed[at] = !m.asking.agreed[at] }
+        .Agree(at) => m.over.asking.agree(at)
         .EndAnyway => m.end_anyway()
         .CompleteAgain => m.complete_again()
         .Reopen => m.reopen_change()
@@ -874,21 +839,15 @@ pub fn Model.idea_plan(m: Model) -> str { m.words("idea") }
 
 /// What the new idea is called: its title, else its plan's heading.
 pub fn Model.idea_name(m: Model) -> str {
-    let typed = m.text(.IdeaTitle).trim()
+    let typed = m.idea.title.trim()
     if typed.is_empty() { heading_of(m.idea_plan()) } else { typed }
 }
 
 fn Model.clear_idea(mut m: Model) {
-    m.idea_repositories = []
-    m.office.idea_given = FilledIn {}
-    m.idea_issues = []
-    m.office.idea_waits = ""
+    m.idea = IdeaForm { turn: m.idea.turn + 1 }
     // The form reads its template again.
     m.shelf.wizard = corvi_api.Wizard {}
     m.shelf.asked.retain({ one => !one.path.starts_with("/wizard") })
-    for f in [Field.IdeaTitle, .IdeaId, .IdeaBranch] { m.write(f, "") }
-    for c in [Choice.IdeaWorkspace, .IdeaProject, .IdeaHarness, .IdeaSubagents, .IdeaWorkflow] { m.picks.insert(c, 0) }
-    m.flags.insert(.IdeaRepositories, false)
     m.papers.retain({ one => one.pad.name != "idea" })
     m.recall_start()
 }

@@ -62,19 +62,19 @@ test "a file is made, renamed with what is open, copied into a checkout, and del
     let m = on_files()
     let _ = m.sent()
     m.update(.Files(.AskNew { dir: "web/src", is_folder: false }))
-    m.update(.Type { field: .FileName, text: "b.ts" })
+    m.update(.Files(.NameTyped("b.ts")))
     m.update(.Files(.Name))
     assert m.sent() == "POST /files/create {\"root\":{\"_tag\":\"checkout\",\"change\":\"a\",\"repo\":\"/r/web\"},\"file\":\"src/b.ts\",\"kind\":\"file\"}\n"
-    m.granted(.Placed { from: "", kind: .Made { mount: 0, is_folder: false } }, 409, "{\"error\":\"There is one.\"}")
-    assert m.dialog() == .Some(.NameFile) && m.cabinet.work.problem == "There is one."
-    m.granted(.Placed { from: "", kind: .Made { mount: 0, is_folder: false } }, 200, "{\"file\":\"src/b.ts\"}")
+    m.granted(.Placed { from: "", kind: .Made { mount: 0, is_folder: false }, turn: .Some(m.over.turn) }, 409, "{\"error\":\"There is one.\"}")
+    assert m.dialog() == .Some(.NameFile) && m.over.file.problem == "There is one."
+    m.granted(.Placed { from: "", kind: .Made { mount: 0, is_folder: false }, turn: .Some(m.over.turn) }, 200, "{\"file\":\"src/b.ts\"}")
     assert m.dialog() is .None && m.cabinet.browses[0].focus == .File { path: "web/src/b.ts" } && m.cabinet.browses[0].is_open("web/src")
     m.update(.Files(.AskRename("web/src")))
-    assert m.text(.FileName) == "src"
-    m.update(.Type { field: .FileName, text: "lib" })
+    assert m.over.file.text == "src"
+    m.update(.Files(.NameTyped("lib")))
     m.update(.Files(.Name))
     assert m.sent() == "POST /files/move {\"root\":{\"_tag\":\"checkout\",\"change\":\"a\",\"repo\":\"/r/web\"},\"from\":\"src\",\"to\":\"lib\"}\n"
-    m.granted(.Placed { from: "web/src", kind: .Moved { mount: 0 } }, 200, "{\"file\":\"lib\"}")
+    m.granted(.Placed { from: "web/src", kind: .Moved { mount: 0 }, turn: .Some(m.over.turn) }, 200, "{\"file\":\"lib\"}")
     assert m.cabinet.browses[0].focus == .File { path: "web/lib/b.ts" }
     m.update(.Files(.Take { path: "PLAN.md", is_cut: false }))
     m.update(.Files(.Paste("web")))
@@ -220,9 +220,9 @@ test "of a file that git ignores it is told that the tree has it not, and in a p
         let m = on_files()
         m.cabinet.browses[0].mounts[0].root = roots[i].clone()
         m.update(.Files(.AskNew { dir: "web", is_folder: false }))
-        m.update(.Type { field: .FileName, text: "b.log" })
+        m.update(.Files(.NameTyped("b.log")))
         m.update(.Files(.Name))
-        m.granted(.Placed { from: "", kind: .Made { mount: 0, is_folder: false } }, 200, "{\"file\":\"b.log\",\"ignored\":true}")
+        m.granted(.Placed { from: "", kind: .Made { mount: 0, is_folder: false }, turn: .Some(m.over.turn) }, 200, "{\"file\":\"b.log\",\"ignored\":true}")
         std.test.assert_eq(roots[i].tag, m.notice, told[i])
     }
 }
@@ -359,7 +359,7 @@ test "a file in a checkout's .corvi or docs starts as its kind, and only where C
         let m = on_files()
         m.update(.Files(.AskNew { dir: dir.clone(), is_folder: false }))
         m.update(.Pick { choice: .NewKind, option: kind_at(chosen) })
-        m.update(.Type { field: .FileName, text: name.clone() })
+        m.update(.Files(.NameTyped(name.clone())))
         let _ = m.sent()
         m.update(.Files(.Name))
         assert m.sent().contains(asked)
@@ -370,10 +370,10 @@ test "what was typed goes along with a file that moves, and is kept there" {
     let (m, name) = with_typing("web/src/a.ts", "old")
     assert m.is_keeping() && m.words(name) == "new old"
     m.update(.Files(.AskRename("web/src")))
-    m.update(.Type { field: .FileName, text: "lib" })
+    m.update(.Files(.NameTyped("lib")))
     m.update(.Files(.Name))
     let _ = m.sent()
-    m.granted(.Placed { from: "web/src", kind: .Moved { mount: 0 } }, 200, "{\"file\":\"lib\"}")
+    m.granted(.Placed { from: "web/src", kind: .Moved { mount: 0 }, turn: .Some(m.over.turn) }, 200, "{\"file\":\"lib\"}")
     assert m.paper(name) is .None && m.words(m.cabinet.browses[0].shown()) == "new old"
     m.keep_what_is_due()
     let sent = m.sent()
@@ -442,4 +442,26 @@ test "a file of a checkout can name those of its repository, its project and its
     assert m.names_seen() is .Some(_)
     m.config_heard(.Index { of: seen[0].clone() }, 200, std.json.encode(corvi_api.ConfigIndex { files: [shared], problems: ["cannot read a folder"] }))
     assert m.names_seen() is .None
+}
+
+test "an answer about one name leaves the dialog for the next one alone" {
+    let m = on_files()
+    m.update(.Files(.AskNew { dir: "web/src", is_folder: false }))
+    m.update(.Files(.NameTyped("b.ts")))
+    m.update(.Files(.Name))
+    let turn = m.over.turn
+    m.update(.CloseDialog)
+    m.update(.Files(.AskRename("web/src")))
+    m.update(.Files(.NameTyped("lib")))
+    m.update(.Files(.WithGit))
+    m.granted(.Placed { from: "", kind: .Made { mount: 0, is_folder: false }, turn: .Some(turn) }, 409, "{\"error\":\"There is one.\"}")
+    assert m.dialog() == .Some(.NameFile) && m.over.file.problem.is_empty() && m.notice == "There is one."
+    m.granted(.Placed { from: "", kind: .Made { mount: 0, is_folder: false }, turn: .Some(turn) }, 200, "{\"file\":\"src/b.ts\"}")
+    assert m.dialog() == .Some(.NameFile) && m.over.file.text == "lib" && m.over.file.with_git
+    // What was made is open behind it all the same.
+    assert m.cabinet.browses[0].focus == .File { path: "web/src/b.ts" }
+    // And the next one begins without what was chosen here.
+    m.update(.CloseDialog)
+    m.update(.Files(.AskRename("web/src")))
+    assert m.over.file.text == "src" && !m.over.file.with_git
 }

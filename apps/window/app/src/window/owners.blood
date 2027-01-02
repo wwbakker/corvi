@@ -27,8 +27,7 @@ fn Model.project_here(m: Model) -> Option<u64> {
 
 /// Whether the new idea has something in it that you wrote or chose.
 fn Model.has_idea_begun(m: Model) -> bool {
-    for field in [Field.IdeaTitle, .IdeaId, .IdeaBranch] { if !m.text(field).trim().is_empty() { return true } }
-    !m.has_given_plan() || !m.idea_issues.is_empty() || !m.has_given_repositories()
+    m.idea.is_begun() || !m.has_given_plan()
 }
 
 /// Start an idea in the project that was used last. One that was begun stays where it is.
@@ -47,7 +46,7 @@ fn Model.begin_idea_of(mut m: Model, workspace: u64) {
     let id = m.workspace_ids[workspace].clone()
     if m.has_idea_begun() && m.idea_workspace() == id { return m.open_idea() }
     m.start_idea(workspace, m.last_project_in(id))
-    if !m.office.read.contains(id) { m.office.idea_waits = move id }
+    m.idea.awaits_project = !m.office.read.contains(id)
 }
 
 // --- What a project is called

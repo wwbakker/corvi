@@ -11,11 +11,17 @@ const PARTS = [
   "files/disk.blood",
   "files/git.blood",
   "files/placing.blood",
+  "files/file_form.blood",
+  "changes/asking.blood",
+  "changes/idea_form.blood",
+  "changes/tracking.blood",
   "feedback/triage.blood",
   "configuration/moving.blood",
+  "pages/project_form.blood",
   "pages/schedule_form.blood",
   "terminal/terminal_form.blood",
   "window/filled_in.blood",
+  "window/name_form.blood",
 ];
 
 test.each(PARTS)("%s does not know the window", (part) => {

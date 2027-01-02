@@ -61,11 +61,11 @@ test "the window opens at the project that was used last, once that is known" {
 test "whether an idea starts an agent is remembered for its workspace" {
     let m = Model.empty()
     m.workspace_ids = ["work", "home"]
-    m.update(.Flip(.StartAgent))
+    m.update(.Idea(.StartAgent))
     m.update(.Pick { choice: .IdeaWorkspace, option: 1 })
-    assert !m.has(.StartAgent)
+    assert !m.idea.starts_agent
     m.update(.Pick { choice: .IdeaWorkspace, option: 0 })
-    assert m.has(.StartAgent)
+    assert m.idea.starts_agent
 }
 
 test "a change comes back on the view it had" {

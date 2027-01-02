@@ -2,10 +2,6 @@
 /// is several. It knows no window: what it wants done outside itself is a `WindowAsk`.
 namespace corvi_desktop
 
-/// What the dialog of a name is for.
-@derive(Eq, Show)
-pub enum Naming { NewFile { dir: str }, NewFolder { dir: str }, Rename { path: str } }
-
 /// How something came where it is, and in which root that is.
 @derive(Eq, Show)
 pub enum Placing { Made { mount: u64, is_folder: bool }, Moved { mount: u64 }, Copied { mount: u64 } }
@@ -19,8 +15,6 @@ pub enum Detour { Named { mount: u64, to: str }, Carried { mount: u64, file: str
 
 /// What is being done with files. A path is one of the tree it is done in.
 pub struct FileWork {
-    naming: Naming = Naming.NewFile { dir: "" }
-    with_git: bool = false
     /// What was cut or copied, and in which tree.
     clip: Vec<str> = []
     clip_of: str = ""
@@ -47,7 +41,6 @@ fn FileWork.start(mut w: FileWork, b: Browse) {
 fn FileWork.begin(mut w: FileWork) {
     w.problem = ""
     w.is_busy = false
-    w.with_git = false
 }
 
 // --- Names
@@ -55,20 +48,20 @@ fn FileWork.begin(mut w: FileWork) {
 /// Why this cannot be a name in a folder; empty when it can.
 fn name_problem(typed: str) -> str { if typed.starts_with("/") || is_within(typed, "..") || typed.contains("/../") || typed.ends_with("/..") { "$typed is not a path in this folder." } else { "" } }
 
-fn FileWork.make(mut w: FileWork, b: Browse, dir: str, name: str, kind: str, content: str, mut out: Vec<WindowAsk>) {
+fn FileWork.make(mut w: FileWork, b: Browse, dir: str, name: str, kind: str, content: str, turn: u64, mut out: Vec<WindowAsk>) {
     let Some((mount, at)) = b.spot(dir) else { return }
     let root = b.mounts[mount].root.clone()
     let body = std.json.encode(corvi_api.FileCreate { root: root.clone(), file: joined(at, name), kind: kind.clone(), content: content.clone() })
     w.start(b)
-    out.push(sent("POST", "/files/create${corvi_core.root_within(root)}", body, .Placed { from: "", kind: .Made { mount, is_folder: kind == "folder" } }))
+    out.push(sent("POST", "/files/create${corvi_core.root_within(root)}", body, .Placed { from: "", kind: .Made { mount, is_folder: kind == "folder" }, turn: .Some(turn) }))
 }
 
-fn FileWork.rename(mut w: FileWork, b: Browse, path: str, to: str, mut out: Vec<WindowAsk>) {
+fn FileWork.rename(mut w: FileWork, b: Browse, path: str, to: str, with_git: bool, turn: u64, mut out: Vec<WindowAsk>) {
     let Some((mount, file)) = b.spot(path) else { return }
     let root = b.mounts[mount].root.clone()
-    let body = std.json.encode(corvi_api.FileMove { root: root.clone(), from: file, to: to.clone(), git: if w.with_git { .Some(true) } else { .None } })
+    let body = std.json.encode(corvi_api.FileMove { root: root.clone(), from: file, to: to.clone(), git: if with_git { .Some(true) } else { .None } })
     w.start(b)
-    out.push(sent("POST", "/files/move${corvi_core.root_within(root)}", body, .Placed { from: path.clone(), kind: .Moved { mount } }))
+    out.push(sent("POST", "/files/move${corvi_core.root_within(root)}", body, .Placed { from: path.clone(), kind: .Moved { mount }, turn: .Some(turn) }))
 }
 
 // --- Cut, copy and paste
@@ -129,7 +122,7 @@ fn FileWork.put(mut w: FileWork, b: Browse, from: str, dir: str, is_cut: bool, i
     let source = b.mounts[mount].root.clone()
     let target = b.mounts[to_mount].root.clone()
     let body = std.json.encode(corvi_api.FileMove { root: source.clone(), from: file, to, to_root: if source == target { .None } else { .Some(target) } })
-    out.push(sent("POST", "/files/${if is_cut { "move" } else { "copy" }}${corvi_core.root_within(source)}", body, .Placed { from: from.clone(), kind: if is_cut { .Moved { mount: to_mount } } else { .Copied { mount: to_mount } } }))
+    out.push(sent("POST", "/files/${if is_cut { "move" } else { "copy" }}${corvi_core.root_within(source)}", body, .Placed { from: from.clone(), kind: if is_cut { .Moved { mount: to_mount } } else { .Copied { mount: to_mount } }, turn: .None }))
     .None
 }
 

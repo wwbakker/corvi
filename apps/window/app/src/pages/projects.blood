@@ -391,9 +391,9 @@ priv fn orchestrator(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
     v.row("state", ui.Box { gap: 10.0, align: .Center }) { mut v =>
         if m.office.statuses.get_view(key) is .Some(it) { clipped(mut v, "slots", corvi_core.slots_told(it.active, it.most_active, it.open, it.most_open, it.queue.len(), corvi_core.waiting_in(it.queue)), 13.0, ui.FACE_REGULAR, p.text) } else { clipped(mut v, "slots", "Reading…", 13.0, ui.FACE_REGULAR, p.muted) }
         if m.office.statuses.get_view(key) is .Some(it) && !it.prompt.is_empty() { button(mut v, p, "prompt", "Edit prompt", .Plain, .Project(.EditPrompt(it.prompt.clone()))) }
-        button(mut v, p, "start", if m.office.is_busy { "Starting…" } else { "Start" }, if m.office.is_busy { .Off } else { .Accent }, .Project(.StartAgent))
+        button(mut v, p, "start", if m.office.is_pickup_starting { "Starting…" } else { "Start" }, if m.office.is_pickup_starting { .Off } else { .Accent }, .Project(.StartAgent))
     }
-    trouble_with_it(m, p, mut v)
+    trouble(p, m.office.pickup_problems.get(key) ?? "", mut v)
     if m.office.statuses.get_view(key) is .Some(it) {
         for i in 0..it.changes.len() {
             let one = it.changes[i].clone()

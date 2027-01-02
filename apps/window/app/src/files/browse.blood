@@ -22,6 +22,7 @@ pub enum FileDeed {
     /// Ask for the name of something new in a folder, or for another name.
     AskNew { dir: str, is_folder: bool }
     AskRename(str)
+    NameTyped(str)
     WithGit
     Name
     Take { path: str, is_cut: bool }
@@ -225,7 +226,7 @@ fn Model.filed(mut m: Model, then: Then, status: u64, body: str) {
             let list = if (try std.json.decode<corvi_api.FileList>(body)) is .Ok(it) { it } else { corvi_api.FileList { files: [], truncated: false, problem: unread_because(status, body) } }
             m.cabinet.all.push((of.clone(), move list))
         }
-        .Placed { from, kind } => m.placed(from, kind, status, body)
+        .Placed { from, kind, turn } => m.placed(from, kind, turn, status, body)
         .Assessed { path } => {
             let Some(b) = m.browse() else { return }
             let asks: Vec<WindowAsk> = []
@@ -290,19 +291,18 @@ fn Model.file_deed(mut m: Model, move deed: FileDeed) {
             if first_match(rows, m.text(.FileFilter)) is .Some(at) { m.move_cursor(b, rows[at].path) }
         }
         .AskNew { dir, is_folder } => {
-            m.config.child_of = .None
-            m.cabinet.work.naming = if is_folder { .NewFolder { dir } } else { .NewFile { dir } }
-            m.write(.FileName, "")
             m.ask_about_files(.NameFile)
+            m.over.file.naming = if is_folder { .NewFolder { dir } } else { .NewFile { dir } }
         }
         .AskRename(path) => {
             if m.cabinet.browses[b].is_locked(path) { return }
             let Some((_, file)) = m.cabinet.browses[b].spot(path) else { return }
-            m.cabinet.work.naming = .Rename { path }
-            m.write(.FileName, move file)
             m.ask_about_files(.NameFile)
+            m.over.file.naming = .Rename { path }
+            m.over.file.text = move file
         }
-        .WithGit => m.cabinet.work.with_git = !m.cabinet.work.with_git
+        .NameTyped(text) => m.over.file.text = move text
+        .WithGit => m.over.file.with_git = !m.over.file.with_git
         .Name => m.name_file(b)
         .Take { path, is_cut } => {
             let paths = m.targets(b, path)
@@ -500,27 +500,27 @@ priv fn Model.tree_key(mut m: Model, b: u64, key: ui.KeyIn, mods: ui.Mods) {
 
 /// Make or rename what the dialog asked the name of.
 priv fn Model.name_file(mut m: Model, b: u64) {
-    let typed = m.text(.FileName).trim()
+    let typed = m.over.file.name()
     if typed.is_empty() || m.cabinet.work.is_busy { return }
-    let has_kind = m.config.child_of is .Some(_) || !KINDS_TO_MAKE[m.kind_asked()].kind.is_empty()
+    let has_kind = m.over.file.child_of is .Some(_) || !KINDS_TO_MAKE[m.kind_asked()].kind.is_empty()
     let is_config = m.cabinet.browses[b].is_config() || has_kind
-    m.cabinet.work.problem = name_problem(typed)
-    if m.cabinet.work.problem.is_empty() && is_config { m.cabinet.work.problem = corvi_core.config_path_problem(typed) }
-    if !m.cabinet.work.problem.is_empty() { return }
+    m.over.file.problem = name_problem(typed)
+    if m.over.file.problem.is_empty() && is_config { m.over.file.problem = corvi_core.config_path_problem(typed) }
+    if !m.over.file.problem.is_empty() { return }
     let asks: Vec<WindowAsk> = []
-    match m.cabinet.work.naming.clone() {
+    match m.over.file.naming.clone() {
         .NewFile { dir } => if is_config {
             let (file, content) = m.new_config(typed)
-            m.cabinet.work.make(m.cabinet.browses[b], dir, file, "file", content, mut asks)
-        } else { m.cabinet.work.make(m.cabinet.browses[b], dir, typed, "file", "", mut asks) }
-        .NewFolder { dir } => m.cabinet.work.make(m.cabinet.browses[b], dir, typed, "folder", "", mut asks)
+            m.cabinet.work.make(m.cabinet.browses[b], dir, file, "file", content, m.over.turn, mut asks)
+        } else { m.cabinet.work.make(m.cabinet.browses[b], dir, typed, "file", "", m.over.turn, mut asks) }
+        .NewFolder { dir } => m.cabinet.work.make(m.cabinet.browses[b], dir, typed, "folder", "", m.over.turn, mut asks)
         .Rename { path } => {
             let Some((i, file)) = m.cabinet.browses[b].spot(path) else { return }
             if file == typed { m.settle() }
             else if m.cabinet.browses[b].is_named(path) {
                 m.cabinet.work.is_busy = true
-                m.move_named(b, path, i, typed, m.cabinet.work.with_git)
-            } else { m.cabinet.work.rename(m.cabinet.browses[b], path, typed, mut asks) }
+                m.move_named(b, path, i, typed, m.over.file.with_git, .Some(m.over.turn))
+            } else { m.cabinet.work.rename(m.cabinet.browses[b], path, typed, m.over.file.with_git, m.over.turn, mut asks) }
         }
     }
     m.do_asked(move asks)
@@ -528,7 +528,7 @@ priv fn Model.name_file(mut m: Model, b: u64) {
 
 /// The file that the dialog is about, and what it starts with.
 priv fn Model.new_config(m: Model, name: str) -> (str, str) {
-    if m.config.child_of is .Some((reference, parent)) { return (if name.ends_with(".decision.md") { name.clone() } else { "$name.decision.md" }, child_text(reference, parent)) }
+    if m.over.file.child_of is .Some((reference, parent)) { return (if name.ends_with(".decision.md") { name.clone() } else { "$name.decision.md" }, child_text(reference, parent)) }
     m.new_of_kind(name)
 }
 
@@ -538,26 +538,29 @@ fn Model.bring_file(mut m: Model, b: u64, from: str, dir: str, is_cut: bool) {
     let detour = m.cabinet.work.put(m.cabinet.browses[b], from, dir, is_cut, m.cabinet.browses[b].is_config(), mut asks)
     m.do_asked(move asks)
     match detour {
-        .Some(.Named { mount, to }) => m.move_named(b, from, mount, to, false)
+        .Some(.Named { mount, to }) => m.move_named(b, from, mount, to, false, .None)
         .Some(.Carried { mount, file, to_mount, to }) => m.carry_file(b, from, mount, file, to_mount, to, is_cut)
         .None => {}
     }
 }
 
-/// Something was made, moved or copied, or was refused.
-fn Model.placed(mut m: Model, from: str, kind: Placing, status: u64, body: str) {
-    m.placed_one(from, kind, status, body)
+/// Whether the dialog in which a name was asked with this turn is still open.
+fn Model.awaits_name(m: Model, turn: Option<u64>) -> bool { m.dialog() == .Some(.NameFile) && turn == .Some(m.over.turn) }
+
+/// Something was made, moved or copied, or was refused. The `turn` is of the dialog that asked for it.
+fn Model.placed(mut m: Model, from: str, kind: Placing, turn: Option<u64>, status: u64, body: str) {
+    m.placed_one(from, kind, turn, status, body)
     m.bring_next()
 }
 
-priv fn Model.placed_one(mut m: Model, from: str, kind: Placing, status: u64, body: str) {
+priv fn Model.placed_one(mut m: Model, from: str, kind: Placing, turn: Option<u64>, status: u64, body: str) {
     m.cabinet.work.is_busy = false
     let Ok(it) = try std.json.decode<corvi_api.FilePlaced>(body) else {
         let why = corvi_core.refusal_of(status, body)
-        if m.dialog() == .Some(.NameFile) { m.cabinet.work.problem = why } else { m.notice = m.cabinet.work.bring_failed(why) }
+        if m.awaits_name(turn) { m.over.file.problem = why } else { m.notice = m.cabinet.work.bring_failed(why) }
         return
     }
-    if m.dialog() == .Some(.NameFile) { m.settle() }
+    if m.awaits_name(turn) { m.settle() }
     m.outdate(.Files)
     m.outdate(.Local)
     let Some(b) = m.tree_at_work() else { return }

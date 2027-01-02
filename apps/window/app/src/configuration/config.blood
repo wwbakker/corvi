@@ -34,8 +34,6 @@ pub struct Config {
     resolved: Vec<corvi_api.Profile> = []
     resolved_of: str = ""
     resolved_for: str = ""
-    /// The new file is a decision that follows from this one: how it is named, and what it is called.
-    child_of: Option<(str, str)> = Option.None
     /// A file of the page to open once it is known where it is, by its key.
     awaited: str = ""
     awaited_in: str = ""
@@ -93,7 +91,7 @@ pub enum ConfigErrand {
     Index { of: str }
     References
     Resolved { change: str }
-    Moved { from: str, mount: u64 }
+    Moved { from: str, mount: u64, turn: Option<u64> }
     /// A file was read to turn it on or off, or to give a skill the name of its folder; then it is written.
     TurnRead { path: str, on: bool }
     NameRead { path: str, name: str }
@@ -313,10 +311,10 @@ fn clash_in(picked: [corvi_api.SkillPick]) -> str {
 
 // --- Files that move
 
-/// Look for what names a file before it moves.
-fn Model.move_named(mut m: Model, b: u64, from: str, to_mount: u64, to: str, git: bool) {
+/// Look for what names a file before it moves. The `turn` is of the dialog that asked for its name.
+fn Model.move_named(mut m: Model, b: u64, from: str, to_mount: u64, to: str, git: bool, turn: Option<u64>) {
     let asks: Vec<WindowAsk> = []
-    m.config.moves.look(m.cabinet.browses[b], from, to_mount, to, git, mut asks)
+    m.config.moves.look(m.cabinet.browses[b], from, to_mount, to, git, turn, mut asks)
     m.do_asked(move asks)
 }
 
@@ -357,11 +355,11 @@ priv fn Model.leave_moves(mut m: Model) {
 priv fn Model.stepped(mut m: Model, step: Progress) {
     match step {
         .Going => {}
-        .Landed { from, mount, to, is_move } => m.placed(from, if is_move { .Moved { mount } } else { .Copied { mount } }, 200, std.json.encode(corvi_api.FilePlaced { file: to.clone() }))
+        .Landed { from, mount, to, is_move } => m.placed(from, if is_move { .Moved { mount } } else { .Copied { mount } }, .None, 200, std.json.encode(corvi_api.FilePlaced { file: to.clone() }))
         .Stopped(why) => {
             m.cabinet.work.is_busy = false
             m.outdate(.Files)
-            if m.dialog() == .Some(.NameFile) { m.cabinet.work.problem = why.clone() } else { m.notice = m.cabinet.work.bring_failed(why) }
+            m.notice = m.cabinet.work.bring_failed(why)
         }
     }
 }
@@ -394,12 +392,12 @@ fn Model.config_heard(mut m: Model, errand: ConfigErrand, status: u64, body: str
         }
         .References => {
             let .Some(at) = m.moving_in() else { return m.leave_moves() }
-            if m.config.moves.moving is .None { return }
+            let turn = if m.config.moves.moving is .Some(waiting) { waiting.turn } else { return }
             let Ok(it) = try std.json.decode<corvi_api.ConfigReferences>(body) else {
                 m.config.moves.moving = .None
                 m.cabinet.work.is_busy = false
                 let why = corvi_core.refusal_of(status, body)
-                if m.dialog() == .Some(.NameFile) { m.cabinet.work.problem = why } else { m.notice = why }
+                if m.awaits_name(turn) { m.over.file.problem = why } else { m.notice = why }
                 return
             }
             let is_free = it.references.is_empty()
@@ -408,11 +406,11 @@ fn Model.config_heard(mut m: Model, errand: ConfigErrand, status: u64, body: str
             m.cabinet.work.is_busy = false
             m.open_dialog(.MoveReferences)
         }
-        .Moved { from, mount } => {
+        .Moved { from, mount, turn } => {
             // A skill is called what its folder is called.
             let of = m.tree_at_work()
             let was_skill = of is .Some(at) && m.skill_entry(at, from) is .Some(_)
-            m.placed(from, .Moved { mount }, status, body)
+            m.placed(from, .Moved { mount }, turn, status, body)
             let Ok(it) = try std.json.decode<corvi_api.ConfigMoved>(body) else { return }
             if it.rewritten > 0 { m.notice = if it.rewritten == 1 { "1 reference is rewritten." } else { "${it.rewritten} references are rewritten." } }
             if !was_skill || last_part(from) == last_part(it.file) { return }
@@ -462,7 +460,7 @@ fn Model.config_heard(mut m: Model, errand: ConfigErrand, status: u64, body: str
                 m.outdate(.Local)
                 return
             }
-            m.placed("$BUILTIN/$file", .Copied { mount }, if is_good { 200 } else { status }, if is_good { std.json.encode(corvi_api.FilePlaced { file: file.clone() }) } else { body.clone() })
+            m.placed("$BUILTIN/$file", .Copied { mount }, .None, if is_good { 200 } else { status }, if is_good { std.json.encode(corvi_api.FilePlaced { file: file.clone() }) } else { body.clone() })
         }
         .LackingCopied { file } => {
             m.outdate(.Files)

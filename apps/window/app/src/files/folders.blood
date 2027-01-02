@@ -4,7 +4,7 @@ namespace corvi_desktop
 /// The page or the dialog that a tree of the disk would be opened in; empty where there is none.
 priv fn Model.disk_owner(m: Model, of: Layer) -> str {
     if of is .Dialog { return if m.dialog() is .Some(dialog) { "$dialog" } else { "" } }
-    if m.screen is .NewIdea { return if m.has(.IdeaRepositories) { "NewIdea" } else { "" } }
+    if m.screen is .NewIdea { return if m.idea.shows_repositories { "NewIdea" } else { "" } }
     "${m.screen} ${m.entry}"
 }
 
@@ -21,7 +21,7 @@ fn Model.is_looking(m: Model, of: Layer) -> bool { m.is_browsing(of) && !m.disk(
 
 /// Where the browser is open from the start: the workspace that repositories are picked in, on a page that is for nothing else.
 fn Model.always_looks(m: Model, of: Layer) -> Option<str> {
-    let is_for_that = if of is .Dialog { m.dialog() is .Some(.Repositories) } else { m.screen is .NewIdea && m.has(.IdeaRepositories) }
+    let is_for_that = if of is .Dialog { m.dialog() is .Some(.Repositories) } else { m.screen is .NewIdea && m.idea.shows_repositories }
     if is_for_that { m.recent_workspace(of) } else { .None }
 }
 

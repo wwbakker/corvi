@@ -8,7 +8,7 @@ priv fn Desk.rename_to(mut d: Desk, name: str) {
     let _ = d.m.clip_field(mut d.w)
     d.show()
     d.send(.Commit { text: name.clone() })
-    assert d.m.text(.NewName) == name
+    assert d.m.over.name.text == name
     d.stroke(.Enter)
     assert d.m.dialog() is .None
 }
@@ -30,8 +30,8 @@ priv fn asking_name() -> Model {
     m.update(.Go(.Workspace { at: 1, view: .Projects }))
     m.wishes = []
     m.update(.AskRename)
-    assert m.text(.NewName) == "Open source"
-    m.write(.NewName, "Ours")
+    assert m.over.name.text == "Open source"
+    m.update(.Name("Ours"))
     m
 }
 
@@ -57,11 +57,11 @@ test "the name of a workspace goes into the settings as they are now, and nothin
 
 test "the same name, or none, asks nothing of the server" {
     let m = asking_name()
-    m.write(.NewName, "Open source")
+    m.update(.Name("Open source"))
     m.update(.Rename)
     assert m.dialog() is .None && m.sent() == ""
     m.update(.AskRename)
-    m.write(.NewName, "  ")
+    m.update(.Name("  "))
     m.update(.Rename)
     assert m.dialog() == .Some(.Rename) && m.sent() == ""
 }

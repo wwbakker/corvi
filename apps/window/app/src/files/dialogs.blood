@@ -2,26 +2,26 @@
 namespace corvi_desktop
 
 /// Whether the dialog for a name asks what kind of file it is too.
-fn Model.asks_kind(m: Model) -> bool { m.config.child_of is .None && m.takes_new("") }
+fn Model.asks_kind(m: Model) -> bool { m.over.file.child_of is .None && m.takes_new("") }
 
 fn name_file_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
-    let (head, label, does) = match m.cabinet.work.naming {
+    let (head, label, does) = match m.over.file.naming {
         .NewFile { dir } => ("New file${in_folder(dir)}", "Name", "Create")
         .NewFolder { dir } => ("New folder${in_folder(dir)}", "Name", "Create")
         .Rename { path } => ("Rename or move ${last_part(path)}", "New path", "Rename")
     }
-    title(mut v, p, if m.config.child_of is .Some((_, parent)) { "New decision that follows from $parent" } else { head })
+    title(mut v, p, if m.over.file.child_of is .Some((_, parent)) { "New decision that follows from $parent" } else { head })
     let has_kinds = m.asks_kind()
     if has_kinds { kind_grid(m, p, mut v) }
-    labelled(mut v, p, "name", label, if m.cabinet.work.naming is .Rename { .. } { "Within the same repository or folder. Something already there is never overwritten." } else { "Folders on the way are made: notes/today.md" }) { mut v =>
+    labelled(mut v, p, "name", label, if m.over.file.naming is .Rename { .. } { "Within the same repository or folder. Something already there is never overwritten." } else { "Folders on the way are made: notes/today.md" }) { mut v =>
         let up: Vec<(ui.KeyIn, ui.Mods, Msg)> = if has_kinds { [(.Up, ui.Mods {}, .Config(.ToKinds))] } else { [] }
-        entry_with(mut v, p, "entry", label, "", .Fixed(34.0), false, m.text(.FileName), move up) { move text => Msg.Type { field: .FileName, text } }
+        entry_with(mut v, p, "entry", label, "", .Fixed(34.0), false, m.over.file.text, move up) { move text => Msg.Files(.NameTyped(text)) }
     }
-    if m.cabinet.work.naming is .Rename { path } && m.browse() is .Some(b) && m.cabinet.browses[b].spot(path) is .Some((i, _)) && !m.cabinet.browses[b].mounts[i].root.repo.is_empty() {
-        check(mut v, p, "git", "git mv: with the rename staged", m.cabinet.work.with_git, .Files(.WithGit))
+    if m.over.file.naming is .Rename { path } && m.browse() is .Some(b) && m.cabinet.browses[b].spot(path) is .Some((i, _)) && !m.cabinet.browses[b].mounts[i].root.repo.is_empty() {
+        check(mut v, p, "git", "git mv: with the rename staged", m.over.file.with_git, .Files(.WithGit))
     }
-    trouble(p, m.cabinet.work.problem, mut v)
-    actions(m, mut v, p, does, if m.text(.FileName).trim().is_empty() || m.cabinet.work.is_busy { .Off } else { .Primary }, .Files(.Name))
+    trouble(p, m.over.file.problem, mut v)
+    actions(m, mut v, p, does, if m.over.file.name().is_empty() || m.cabinet.work.is_busy { .Off } else { .Primary }, .Files(.Name))
 }
 
 priv fn in_folder(dir: str) -> str { if dir.is_empty() { "" } else { " in $dir" } }

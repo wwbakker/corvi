@@ -52,7 +52,7 @@ priv fn Desk.told(d: Desk) -> str { "${d.m.screen} ${d.m.menu_open()} ${d.m.dial
 priv fn led_scenes() -> Vec<Vec<Msg>> {
     // The scene of this tab has a menu open over it.
     let all: Vec<Vec<Msg>> = [
-        [.Go(.NewIdea), .Flip(.IdeaRepositories)]
+        [.Go(.NewIdea), .Idea(.Repositories(true))]
         // A view that is put away takes its keys along.
         [.Go(.Change { at: 2, view: .Files }), .Arrange(.TerminalOnly)], [.Go(.Project { at: 0, view: .Overview }), .Show(.NewTerminal), .StartTerminal, .Arrange(.TerminalOnly)]
     ]
@@ -280,7 +280,7 @@ test "a number types in a field, opens a menu, and goes to a tree" {
     let d = Desk.opened([.Go(.NewIdea)])
     d.lead_with("k2")
     d.send(.Commit { text: "MINE-1" })
-    assert d.m.text(.IdeaId) == "MINE-1" && !d.m.leader.is_on
+    assert d.m.idea.id == "MINE-1" && !d.m.leader.is_on
     d.lead_with("l1")
     assert d.m.menu_open() == .Some(.IdeaHarness) && d.m.leader.is_on
     let c = Desk.at_files()
@@ -366,11 +366,11 @@ test "a look before the next page is drawn does not end the mode" {
 test "what you typed in has the keyboard again when it is still there, and else what is on the page now" {
     let d = Desk.opened([.Go(.Workspace { at: 0, view: .Files }), .Go(.NewIdea), .Pick { choice: .IdeaWorkflow, option: 1 }])
     assert d.click("body/page/behind/sheet/form/plan/paper/pad")
-    let was = d.m.has(.StartAgent)
+    let was = d.m.idea.starts_agent
     d.lead_with("l")
     let items = d.m.numbered() ?? []
-    for i in 0..items.len() { if items[i].deed == .Press(.Flip(.StartAgent)) { d.keys("${i + 1}") } }
-    assert d.m.has(.StartAgent) != was && !d.m.leader.is_on
+    for i in 0..items.len() { if items[i].deed == .Press(.Idea(.StartAgent)) { d.keys("${i + 1}") } }
+    assert d.m.idea.starts_agent != was && !d.m.leader.is_on
     d.send(.Commit { text: "# One" })
     assert d.m.idea_name() == "One"
     // Back is pressed several times, so the keys stay; Escape then leaves you in the tree of that page.

@@ -194,12 +194,12 @@ test "a notice of another project asks about unsaved work first, also from the d
 test "a move that is answered when you are elsewhere is of the tree it was asked in" {
     let (m, name) = with_shared_edit()
     let b = m.browse() ?? 99
-    m.move_named(b, "Open/brief.prompt.md", 1, "short.prompt.md", false)
+    m.move_named(b, "Open/brief.prompt.md", 1, "short.prompt.md", false, .None)
     m.config_heard(.References, 200, "{\"references\":[{\"holder\":\"file\",\"where\":\"a.harness.md\",\"value\":\"brief\",\"rewritten\":\"short\"}]}")
     m.update(.Config(.Move { rewrite: true }))
     m.update(.Go(.Workspace { at: 1, view: .Files }))
     m.follow()
-    m.config_heard(.Moved { from: "Open/brief.prompt.md", mount: 1 }, 200, "{\"file\":\"short.prompt.md\",\"rewritten\":1}")
+    m.config_heard(.Moved { from: "Open/brief.prompt.md", mount: 1, turn: .None }, 200, "{\"file\":\"short.prompt.md\",\"rewritten\":1}")
     let moved = file_name(workspace_root("oss"), "short.prompt.md")
     assert m.is_unkept(moved) && !m.is_unkept(name) && m.words(moved) == "Now: Say it.\n"
     // The page that is open now keeps its own place in its tree, and the other one has the file.
@@ -281,7 +281,7 @@ test "the list of files in a project's settings says when they were not read, an
     d.m.follow()
     let _ = d.m.sent()
     d.m.update(.Config(.New("script")))
-    d.m.update(.Type { field: .FileName, text: "check" })
+    d.m.update(.Files(.NameTyped("check")))
     d.m.update(.Files(.Name))
     let sent = d.m.sent()
     assert sent.contains("POST /files/create?workspace=oss {\"root\":{\"_tag\":\"project\"") && sent.contains("\"file\":\"check.script.md\"")
@@ -377,9 +377,9 @@ test "what is picked in a menu of projects stays picked when another comes befor
     let n = on_web(.Overview)
     n.update(.Go(.Change { at: 0, view: .Plan }))
     n.ask_project(0)
-    assert n.picked(.ChangeProject) == 1
+    assert n.going_to(n.movable_to(0).view_of()) == 1
     n.office_heard(.Listed { workspace: "oss" }, 200, both)
-    assert n.picked(.ChangeProject) == 2
+    assert n.going_to(n.movable_to(0).view_of()) == 2
 }
 
 /// The prompt of a project that runs at night, open to edit.
@@ -645,15 +645,15 @@ test "Start without its prompt offers to copy it in, and says to press it again"
     let m = on_web(.Feedback)
     m.update(.Project(.StartAgent))
     std.test.assert_eq("asked", m.sent(), "POST /orchestrator/pickup?workspace=oss&project=web \n")
-    m.granted(.Office(.Started { workspace: "oss" }), 409, "{\"error\":\"no prompt\",\"lacks\":\"orchestrator.prompt.md\"}")
-    assert m.can_copy_in() && !m.office.is_busy && m.office.problem.is_empty()
+    m.granted(.Office(.Started { key: OF_WEB, workspace: "oss" }), 409, "{\"error\":\"no prompt\",\"lacks\":\"orchestrator.prompt.md\"}")
+    assert m.can_copy_in() && !m.office.is_pickup_starting && (m.office.pickup_problems.get(OF_WEB) ?? "").is_empty()
     m.update(.Config(.CopyLacking))
     std.test.assert_eq("copied", m.sent(), "POST /config/builtins?workspace=oss {\"root\":{\"_tag\":\"workspace\",\"workspace\":\"oss\"},\"file\":\"orchestrator.prompt.md\"}\n")
     m.config_heard(.LackingCopied { file: "orchestrator.prompt.md" }, 200, "{\"copied\":[\"orchestrator.prompt.md\"]}")
     assert m.notice.ends_with("Press Start again.")
     // Another reason is told where it was pressed.
-    m.granted(.Office(.Started { workspace: "oss" }), 400, "{\"error\":\"pi is not installed\"}")
-    assert m.office.problem == "pi is not installed" && !m.can_copy_in()
+    m.granted(.Office(.Started { key: OF_WEB, workspace: "oss" }), 400, "{\"error\":\"pi is not installed\"}")
+    assert (m.office.pickup_problems.get(OF_WEB) ?? "") == "pi is not installed" && !m.can_copy_in()
 }
 
 test "the prompt that Start sends is opened where it is, the project's own or the workspace's" {
@@ -689,12 +689,12 @@ test "a change goes to another project of its workspace, and out of one" {
     m.update(.Go(.Change { at: 0, view: .Plan }))
     m.ask_project(0)
     // Api comes first by its name; the change is in Web.
-    assert m.picked(.ChangeProject) == 2
+    assert m.going_to(m.movable_to(0).view_of()) == 2
     let _ = m.sent()
-    m.update(.Pick { choice: .ChangeProject, option: 1 })
+    m.update(.ProjectForm(.Into("api")))
     m.update(.Project(.Move))
     assert m.sent() == "PATCH /changes/a {\"project\":\"api\"}\n"
-    m.update(.Pick { choice: .ChangeProject, option: 0 })
+    m.update(.ProjectForm(.Into("")))
     m.update(.Project(.Move))
     assert m.sent() == "PATCH /changes/a {\"project\":null}\n"
 }
@@ -703,7 +703,7 @@ test "an idea that starts in a project has its workspace and repositories, and a
     let m = with_web()
     m.update(.NewIdeaIn(0))
     assert m.screen == .NewIdea && m.idea_workspace() == "oss" && m.idea_project() == "web"
-    assert m.idea_repositories.len() == 1 && m.idea_repositories[0].path == "/r/web"
+    assert m.idea.repositories.len() == 1 && m.idea.repositories[0].path == "/r/web"
     m.office_heard(.Listed { workspace: "oss" }, 200, "{\"projects\":[${record_of("web", "Web", "")},${record_of("api", "Api", "")}]}")
     assert m.idea_project() == "web"
     m.update(.Pick { choice: .IdeaWorkspace, option: 0 })
@@ -730,7 +730,7 @@ test "a project is made in the workspace that is open, and opens" {
     m.update(.ToggleRepository("/r/api"))
     m.update(.CreateProject)
     assert m.sent() == "POST /projects?workspace=oss {\"title\":\"Api\",\"repositories\":[\"/r/api\"]}\n"
-    m.granted(.Office(.Made), 201, record_of("api", "Api", ",\"history\":{\"uncommitted\":1}"))
+    m.granted(.Office(.Made { turn: m.over.turn }), 201, record_of("api", "Api", ",\"history\":{\"uncommitted\":1}"))
     assert m.open_project() == .Some(0) && m.projects[0].id == "api" && m.projects.len() == 2
 }
 
@@ -764,7 +764,7 @@ test "the projects that are used most this month have a button, and another is p
     // Old has the most changes, but not of late.
     std.test.assert_eq("at first", choices_of(m), "No project* Late New Old Other… ")
     m.update(.Show(.IdeaProject))
-    m.update(.Pick { choice: .IdeaProject, option: 2 })
+    m.update(.Idea(.Project("never")))
     assert m.dialog() is .None && m.idea_project() == "never"
     std.test.assert_eq("picked", choices_of(m), "No project Late New Never* Other… ")
     // With no more than three there is nothing else to pick from.
@@ -775,7 +775,7 @@ test "the projects that are used most this month have a button, and another is p
 test "the suggested repositories are those of the project that is picked, its own first" {
     let m = with_four()
     let _ = m.sent()
-    m.update(.Pick { choice: .IdeaProject, option: 1 })
+    m.update(.Idea(.Project("late")))
     m.follow()
     assert m.sent().contains("GET /repos/recent?workspace=oss&project=late \n")
     // What was asked for another project comes too late.
@@ -789,7 +789,7 @@ test "the suggested repositories are those of the project that is picked, its ow
     assert m.suggested(.Page).len() == 2 && m.suggested(.Page)[0].path == "/r/web"
     m.update(.ToggleRepository("/r/web"))
     assert m.suggested(.Page).len() == 1 && m.idea_tabs()[1] == "Repositories · 1"
-    m.update(.Pick { choice: .IdeaProject, option: 0 })
+    m.update(.Idea(.Project("")))
     m.follow()
     assert m.sent().contains("GET /repos/recent?workspace=oss \n") && m.suggested(.Page).is_empty()
 }
@@ -806,7 +806,7 @@ test "a repository that is not on the computer is cloned when asked, one at a ti
     assert m.notice == "in the way" && m.office.cloning.is_empty()
     // An idea in the project cannot start on a repository that is not there.
     m.update(.NewIdeaIn(0))
-    assert m.idea_repositories.is_empty()
+    assert m.idea.repositories.is_empty()
 }
 
 const SHARED: str = "{\"id\":\"web\",\"workspace\":\"oss\",\"path\":\"/p/web\",\"title\":\"Web\",\"repositories\":[],\"archived\":false,\"revision\":\"r1\",\"history\":{\"uncommitted\":0,\"remote\":{\"url\":\"file:///r/web.git\",\"shared\":true,\"ahead\":0,\"behind\":0}}}"
@@ -815,15 +815,15 @@ test "a project is shared where the user typed, and why not is told in the dialo
     let m = on_web(.Overview)
     let _ = m.sent()
     m.update(.Project(.AskShare))
-    assert m.dialog() == .Some(.ShareProject) && m.text(.ProjectAddress).is_empty()
+    assert m.dialog() == .Some(.ShareProject) && m.over.project.address.is_empty()
     // Without an address there is nothing to do.
     m.update(.Project(.Share))
-    m.update(.Type { field: .ProjectAddress, text: " /r/web.git " })
+    m.update(.ProjectForm(.Address(" /r/web.git ")))
     m.update(.Project(.Share))
     m.update(.Project(.Share))
     assert m.sent() == "PUT /projects/web/remote?workspace=oss {\"url\":\"/r/web.git\"}\n"
     m.granted(.Office(.Shared { key: "project/oss/web", turn: m.over.turn }), 409, "{\"error\":\"not of this project\"}")
-    assert m.dialog() == .Some(.ShareProject) && m.office.problem == "not of this project" && !m.office.is_busy
+    assert m.dialog() == .Some(.ShareProject) && m.over.project.problem == "not of this project" && !m.over.project.is_busy
     m.granted(.Office(.Shared { key: "project/oss/web", turn: m.over.turn }), 200, SHARED)
     assert m.dialog() is .None && (m.remote_of(0) is .Some(it) && it.shared)
     let _ = m.sent()
@@ -834,13 +834,13 @@ test "a project is shared where the user typed, and why not is told in the dialo
     assert !m.notice.is_empty()
     // What is known of it is what the dialog begins with.
     m.update(.Project(.AskShare))
-    assert m.text(.ProjectAddress) == "file:///r/web.git" && m.office.problem.is_empty()
+    assert m.over.project.address == "file:///r/web.git" && m.over.project.problem.is_empty()
 }
 
 test "an imported project is shown with what came with it" {
     let m = on_web(.Overview)
     m.update(.Show(.ImportProject))
-    m.update(.Type { field: .ProjectAddress, text: "git@host:me/api.git" })
+    m.update(.ProjectForm(.Address("git@host:me/api.git")))
     let _ = m.sent()
     m.update(.Project(.Import))
     m.update(.Project(.Import))
@@ -854,17 +854,17 @@ test "an imported project is shown with what came with it" {
     // The dialog of another one is not taken for the one that asked.
     let next = m.clone()
     next.update(.Show(.ImportProject))
-    next.update(.Type { field: .ProjectAddress, text: "git@host:me/shop.git" })
+    next.update(.ProjectForm(.Address("git@host:me/shop.git")))
     next.update(.Project(.Import))
     next.granted(.Office(.Imported { turn: m.over.turn }), 400, "{\"error\":\"no PROJECT.md\"}")
-    assert next.dialog() == .Some(.ImportProject) && next.office.problem.is_empty() && next.office.is_busy && next.notice.contains("no PROJECT.md")
+    assert next.dialog() == .Some(.ImportProject) && next.over.project.problem.is_empty() && next.over.project.is_busy && next.notice.contains("no PROJECT.md")
     m.granted(.Office(.Imported { turn: m.over.turn }), 400, "{\"error\":\"no PROJECT.md\"}")
-    assert m.dialog() == .Some(.ImportProject) && m.office.problem == "no PROJECT.md"
+    assert m.dialog() == .Some(.ImportProject) && m.over.project.problem == "no PROJECT.md"
     m.granted(.Office(.Imported { turn: m.over.turn }), 201, answer)
     assert m.dialog() == .Some(.ImportedProject) && m.projects.len() == 2
     let at = m.project_at("oss", "api") ?? 99
     assert m.screen == .Project { at, view: .Overview }
-    assert m.office.imported is .Some(it) && it.scripts == ["a.script.md"]
+    assert m.over.project.imported is .Some(it) && it.scripts == ["a.script.md"]
 }
 
 test "the terminal to merge in is of the project that is open" {
@@ -931,8 +931,8 @@ test "an idea that begins before the projects are read is for the one used last,
         m.recall(corvi_core.Habits { last_projects: .Some(used.clone()), ..corvi_core.Habits.nothing() })
         m.adopt(server(""))
         for at in 0..m.workspace_ids.len() { if m.workspace_ids[at] == "oss" { m.update(.NewIdeaOf(at)) } }
-        m.update(.Type { field: .IdeaTitle, text: "Search" })
-        if is_chosen { m.update(.Pick { choice: .IdeaProject, option: 0 }) }
+        m.update(.Idea(.Title("Search")))
+        if is_chosen { m.update(.Idea(.Project(""))) }
         m.office_heard(.Listed { workspace: "home" }, 200, "{\"projects\":[]}")
         assert m.idea_workspace() == "oss" && m.idea_project().is_empty()
         m.office_heard(.Listed { workspace: "oss" }, 200, projects)
@@ -957,4 +957,91 @@ test "a schedule that is refused after its dialog was closed says so, and one th
         std.test.assert_eq("told", m.notice, said)
         assert m.over.schedule.problem.is_empty()
     }
+}
+
+test "what a dialog of projects could not do is not told at Start, nor the other way around" {
+    let m = on_web(.Feedback)
+    m.update(.Project(.StartAgent))
+    m.granted(.Office(.Started { key: OF_WEB, workspace: "oss" }), 400, "{\"error\":\"pi is not installed\"}")
+    m.update(.Project(.AskShare))
+    assert m.over.project.problem.is_empty() && !m.over.project.is_busy
+    m.update(.ProjectForm(.Address("/r/web.git")))
+    m.update(.Project(.Share))
+    assert m.over.project.is_busy && !m.office.is_pickup_starting
+    m.granted(.Office(.Shared { key: "project/oss/web", turn: m.over.turn }), 409, "{\"error\":\"not of this project\"}")
+    assert m.over.project.problem == "not of this project" && (m.office.pickup_problems.get(OF_WEB) ?? "") == "pi is not installed"
+}
+
+test "a project that is there after its dialog was closed is told, and leaves what you went on with" {
+    for next in [Option<Dialog>.None, .Some(.NewProject), .Some(.ImportProject)] {
+        let m = on_web(.Overview)
+        m.update(.Show(.NewProject))
+        m.update(.Type { field: .ProjectTitle, text: "Api" })
+        m.update(.CreateProject)
+        let turn = m.over.turn
+        m.update(.CloseDialog)
+        if next is .Some(dialog) { m.update(.Show(dialog)) }
+        let screen = m.screen
+        let refused = m.clone()
+        refused.granted(.Office(.Made { turn }), 409, "{\"error\":\"there is one\"}")
+        assert refused.dialog() == next && refused.over.project.problem.is_empty() && refused.notice == "The project was not made: there is one"
+        // What was typed for it is still there to try again.
+        assert refused.text(.ProjectTitle) == "Api"
+        m.granted(.Office(.Made { turn }), 201, record_of("api", "Api", ""))
+        assert m.dialog() == next && m.screen == screen && m.notice == "Api is made." && m.text(.ProjectTitle).is_empty()
+    }
+}
+
+test "a change that is moved after its dialog was closed leaves the next dialog alone" {
+    let m = with_web()
+    m.update(.Go(.Change { at: 0, view: .Plan }))
+    m.ask_project(0)
+    m.update(.ProjectForm(.Into("")))
+    m.update(.Project(.Move))
+    let turn = m.over.turn
+    m.update(.CloseDialog)
+    m.ask_project(0)
+    m.granted(.Office(.Moved { turn }), 200, "{}")
+    assert m.dialog() == .Some(.ChangeProject) && m.notice.is_empty()
+    m.granted(.Office(.Moved { turn }), 400, "{\"error\":\"it is completed\"}")
+    assert m.dialog() == .Some(.ChangeProject) && m.over.project.problem.is_empty() && m.notice == "The change was not moved: it is completed"
+}
+
+test "the title of a new project is still there after Cancel, and the address of another is not" {
+    let m = on_web(.Overview)
+    m.update(.Show(.NewProject))
+    m.update(.Type { field: .ProjectTitle, text: "Api" })
+    m.update(.CloseDialog)
+    m.update(.Show(.ImportProject))
+    m.update(.ProjectForm(.Address("git@host:me/api.git")))
+    m.update(.CloseDialog)
+    m.update(.Show(.ImportProject))
+    assert m.over.project.address.is_empty() && m.new_project_workspace() == "oss"
+    m.update(.Show(.NewProject))
+    assert m.text(.ProjectTitle) == "Api"
+}
+
+test "why an agent did not start is told in its own project only, until it is tried again" {
+    let m = on_web(.Feedback)
+    m.office_heard(.Listed { workspace: "oss" }, 200, "{\"projects\":[${record_of("web", "Web", "")},${record_of("api", "Api", "")}]}")
+    m.update(.Project(.StartAgent))
+    let wish = m.wishes.pop()?
+    m.granted(wish.then, 400, "{\"error\":\"pi is not installed\"}")
+    for (at, said) in [(0u64, ""), (1, "pi is not installed")] { std.test.assert_eq(m.projects[at].id, m.office.pickup_problems.get(m.windows_key(.Project(at))) ?? "", said) }
+    m.update(.Project(.StartAgent))
+    assert (m.office.pickup_problems.get(OF_WEB) ?? "").is_empty()
+}
+
+test "a project that is picked while the idea's workspace is out of the list stays picked when that is back" {
+    let m = with_web()
+    m.office_heard(.Listed { workspace: "home" }, 200, "{\"projects\":[{\"id\":\"shop\",\"workspace\":\"home\",\"path\":\"/p/shop\",\"title\":\"Shop\",\"repositories\":[],\"archived\":false,\"revision\":\"r1\"}]}")
+    m.update(.NewIdeaIn(m.project_keyed("oss/web") ?? 0))
+    assert m.idea_workspace() == "oss"
+    let all = m.workspace_ids.clone()
+    m.workspace_ids.retain({ one => one != "oss" })
+    let shown = m.idea_workspace()
+    assert shown == "home"
+    m.update(.Idea(.Project("shop")))
+    m.workspace_ids = move all
+    assert m.idea_workspace() == shown && m.idea_project() == "shop"
 }
