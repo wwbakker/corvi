@@ -116,7 +116,7 @@ test("what agents ran in a change is recorded when a turn ends, and once", async
       asked(inner, "full", "cd ran && bun run test 2>&1 | tail -5", 10),
       began("full", 20),
       ended("full", 80, DONE),
-      asked(inner, "part", "TOKEN=hunter2x bun run test feedback --key hunter2x", 100),
+      asked(inner, "part", "TOKEN=hunter2x bun run test backlog --key hunter2x", 100),
       ended("part", 104, "Error: Exit code 1\nx"),
       asked(inner, "refused", "rm -rf x", 110),
       ended("refused", 111, "User rejected tool use"),

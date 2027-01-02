@@ -12,4 +12,4 @@ reviewed: 2027-01-02
 ---
 
 It is `apps/window/app/src/window/clipboard.blood`, for every field of one line at once, and for a page that does something with Ctrl+V,
-as feedback does with a picture; a text of more lines knows the keys itself (`Pad.press`). They are keys of the window, so a terminal that has the keyboard has them first.
+as a backlog entry does with a picture; a text of more lines knows the keys itself (`Pad.press`). They are keys of the window, so a terminal that has the keyboard has them first.

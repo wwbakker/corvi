@@ -8,26 +8,26 @@ fn guidance(tool: str, pane: Pane) -> str {
             .Project { .. } => [
                 "The Corvi changes on this server: list them, show one by its id as change, or make a new idea. Work on a"
                 "repository's code belongs in a change, not in this project's folder: create one with the work as its plan, the"
-                "repositories it needs, and startAgent true for an agent of its own to do it. A queued feedback entry becomes one"
+                "repositories it needs, and startAgent true for an agent of its own to do it. A queued backlog entry becomes one"
                 "through the orchestrator tool's start instead."
             ]
             .Change { id } => ["The Corvi change this pane works on ($id): its record and repositories.", OTHERS]
             .Nobody => ["The Corvi change this pane works on: its record and repositories.", OTHERS]
         }
         "orchestrator" => [
-            "Picking up feedback, which any agent of a project can do: do it only when you are asked to. Feedback entries the"
+            "Picking up the backlog, which any agent of a project can do: do it only when you are asked to. Backlog entries the"
             "user marked for automated pickup are in a queue: those of this project only. Each becomes a"
             "change of this project that follows its workflow, worked by an agent of its own. Only a few may be working at"
             "once (the cap, which the workspace's other projects share), and the server refuses a start beyond it. The loop:"
             "status (the cap, the free slots, the changes you started) and queue (which entries can start, and which wait for what);"
             "merge first, then start: when queued entries report the same thing or closely related ones that belong in one"
-            "change, merge them into one (the feedback tool's merge, into the oldest queued one), and look with the feedback"
+            "change, merge them into one (the backlog tool's merge, into the oldest queued one), and look with the backlog"
             "tool's list and its search for open entries that duplicate a queued one, to merge into it too. The entry merged"
             "into stays queued and is the one you start; the others are done. Then, while a slot is free and an entry can"
             "start, choose one and start it; await with the revision status gave you, and look again when it answers."
             "You choose which entry and when. Prefer the oldest unless there is a reason not to. Do not run two entries"
             "together that would edit the same code: they would conflict when merged. Have the second wait for the first: the"
-            "feedback tool's update with waitsFor, which takes the ids of entries and of changes, and replaces the whole list. It"
+            "backlog tool's update with waitsFor, which takes the ids of entries and of changes, and replaces the whole list. It"
             "is released by itself once the first is completed, await answers then, and until then start refuses it. Say why in a"
             "comment when the ids do not. An entry that is stuck waits for something that was cancelled, dismissed or"
             "is gone: when that was only about the order, take it off the list; when its work is needed, leave it and tell the"
@@ -128,10 +128,10 @@ fn guidance(tool: str, pane: Pane) -> str {
             if pane.has_subagents() { lines.push("A subagent's pane is easier by its id: the subagent tool's screen.") }
             lines
         }
-        "feedback" => {
+        "backlog" => {
             let lines: Vec<str> = [
                 "Issues, improvements and ideas for this workspace (about a repository, a tool, the process, a harness or Corvi"
-                "itself). Use when the user asks to log, inspect, edit, comment on, merge, triage or convert feedback. Context"
+                "itself). Use when the user asks to log, inspect, edit, comment on, merge, triage or convert backlog entries. Context"
                 "(workspace, machine, change, repositories, harness, agent, session) is filled in automatically by the server;"
                 "only description is required for create. Every entry is for one project, which decides who picks it up and where its"
                 "change goes: say which with project when it is about another one than this pane's, and when create asks for it. list"
@@ -139,7 +139,7 @@ fn guidance(tool: str, pane: Pane) -> str {
             ]
             if pane.role is .Project { .. } {
                 lines.append_cloned([
-                    "While you pick up feedback, read an entry in full before you start it, hold one back with waitsFor and not with a"
+                    "While you pick up the backlog, read an entry in full before you start it, hold one back with waitsFor and not with a"
                     "comment, and turn an entry into a change only through the orchestrator tool's start, which keeps to the cap: convert and delete are"
                     "for when the user asks for them."
                 ])
@@ -157,7 +157,7 @@ const OTHERS: str = "Operations act on this change unless given another's id as 
 fn instructions(pane: Pane) -> str {
     let has_subagents = pane.has_subagents()
     let lines: Vec<str> = match pane.role {
-        .Project { workspace, id } => return "This pane belongs to the Corvi project $id of the workspace $workspace, and to no change. Your working directory is the project's folder: read PROJECT.md in it first. What you write there is kept, and Corvi commits it by itself. The project tool says more; the change and feedback tools make changes and log feedback for the workspace, and the orchestrator tool picks up marked feedback when you are asked to."
+        .Project { workspace, id } => return "This pane belongs to the Corvi project $id of the workspace $workspace, and to no change. Your working directory is the project's folder: read PROJECT.md in it first. What you write there is kept, and Corvi commits it by itself. The project tool says more; the change and backlog tools make changes and log backlog entries for the workspace, and the orchestrator tool picks up marked backlog entries when you are asked to."
         .Change { id } => ["This pane belongs to Corvi change $id. These tools are its control plane: the change's record, ${if has_subagents { "subagents, " } else { "" }}scripts, prompts and configuration."]
         .Nobody => ["Corvi's control plane for a change: its record, subagents, scripts, prompts and configuration."]
     }

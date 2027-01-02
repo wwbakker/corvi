@@ -37,7 +37,7 @@ pub struct Config {
     unread: Vec<(str, str)> = []
 }
 
-/// The prompt of an agent that picks feedback up, which Start on the page of a project sends.
+/// The prompt of an agent that picks the backlog up, which Start on the page of a project sends.
 const ORCHESTRATOR_FILE: str = "orchestrator.prompt.md"
 
 /// A file that Corvi ships and that a workspace does not have, and the notice that says so.

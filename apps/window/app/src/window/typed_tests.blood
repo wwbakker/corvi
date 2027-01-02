@@ -170,8 +170,8 @@ test "a dialog over a page with a browser of the disk gives the keyboard back to
     let d = Desk.opened([.Go(.NewIdea), .Idea(.Repositories(true))])
     let plan = idea_field()
     assert d.click_slowly(plan) && d.w.focused() == plan
-    assert d.click("$FOOT/feedback")
-    assert d.m.dialog() == .Some(.NewFeedback) && d.w.focused() == scrolled_field("description")
+    assert d.click("$FOOT/backlog")
+    assert d.m.dialog() == .Some(.NewEntry) && d.w.focused() == scrolled_field("description")
     d.stroke(.Escape)
     assert d.m.dialog() is .None && d.m.is_looking(.Page) && d.w.focused() == plan
 }

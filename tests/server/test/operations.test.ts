@@ -71,7 +71,7 @@ const GROUPS = [
   "setup",
   "harness",
 ];
-const MORE = ["workspace", "feedback", "inbox", "orchestrator", "project", "events", "status"];
+const MORE = ["workspace", "backlog", "inbox", "orchestrator", "project", "events", "status"];
 /** The commands a group's help lists. */
 const commandsIn = (group: string, help: string): string[] =>
   group === "status"
@@ -234,32 +234,31 @@ test.concurrent("a subagent is made, asked, and answers", async () => {
   await said(["subagent", "close", id]);
 });
 
-test.concurrent("feedback is written down, sorted out, and becomes a change", async () => {
-  const one = (await json(["feedback", "create", "It is slow", "--kind", "issue", "--tags", "speed"])).id;
-  const two = (await json(["feedback", "create", "It is slow too"])).id;
-  await said(["feedback", "update", one, "--details", "Very.", "--project", "shop"]);
-  expect(await said(["feedback", "get", one])).toContain("project=shop");
-  const three = (await json(["feedback", "create", "It waits", "--waits-for", "OP-1", "--waits-for", two]))
-    .id;
-  expect(await said(["feedback", "get", three])).toContain(`waits for: ${two} "It is slow too" is open`);
-  expect(await said(["feedback", "list", "--search", "waits"])).toContain(`(waits for OP-1, ${two})`);
-  await said(["feedback", "update", three, "--waits-for", ""]);
-  expect(await said(["feedback", "get", three])).not.toContain("waits for:");
-  await said(["feedback", "comment", one, "Since when?"]);
-  await said(["feedback", "merge", one, two]);
-  expect(await said(["feedback", "get", one])).toContain("Since when?");
-  expect(await said(["feedback", "list", "--search", "slow", "--status", "open"])).toContain(one);
-  await said(["feedback", "set-status", two, "dismissed", "--note", "The same"]);
-  await said(["feedback", "delete", two]);
+test.concurrent("backlog is written down, sorted out, and becomes a change", async () => {
+  const one = (await json(["backlog", "create", "It is slow", "--kind", "issue", "--tags", "speed"])).id;
+  const two = (await json(["backlog", "create", "It is slow too"])).id;
+  await said(["backlog", "update", one, "--details", "Very.", "--project", "shop"]);
+  expect(await said(["backlog", "get", one])).toContain("project=shop");
+  const three = (await json(["backlog", "create", "It waits", "--waits-for", "OP-1", "--waits-for", two])).id;
+  expect(await said(["backlog", "get", three])).toContain(`waits for: ${two} "It is slow too" is open`);
+  expect(await said(["backlog", "list", "--search", "waits"])).toContain(`(waits for OP-1, ${two})`);
+  await said(["backlog", "update", three, "--waits-for", ""]);
+  expect(await said(["backlog", "get", three])).not.toContain("waits for:");
+  await said(["backlog", "comment", one, "Since when?"]);
+  await said(["backlog", "merge", one, two]);
+  expect(await said(["backlog", "get", one])).toContain("Since when?");
+  expect(await said(["backlog", "list", "--search", "slow", "--status", "open"])).toContain(one);
+  await said(["backlog", "set-status", two, "dismissed", "--note", "The same"]);
+  await said(["backlog", "delete", two]);
   // Who gives something up hears which entries wait for it.
-  const four = (await json(["feedback", "create", "To be given up"])).id;
-  expect(await said(["feedback", "set-status", four, "dismissed"])).not.toContain("stuck");
-  await said(["feedback", "set-status", four, "open"]);
-  await said(["feedback", "update", three, "--waits-for", four]);
+  const four = (await json(["backlog", "create", "To be given up"])).id;
+  expect(await said(["backlog", "set-status", four, "dismissed"])).not.toContain("stuck");
+  await said(["backlog", "set-status", four, "open"]);
+  await said(["backlog", "update", three, "--waits-for", four]);
   const stuck = `stuck now, for they wait for it: ${three}.`;
-  expect(await said(["feedback", "set-status", four, "dismissed"])).toContain(stuck);
-  expect(await said(["feedback", "delete", four])).toContain(stuck);
-  await said(["feedback", "convert", one]);
+  expect(await said(["backlog", "set-status", four, "dismissed"])).toContain(stuck);
+  expect(await said(["backlog", "delete", four])).toContain(stuck);
+  await said(["backlog", "convert", one]);
   expect(JSON.stringify((await api.get("/api/changes")).body)).toContain("It is slow");
 });
 
@@ -342,17 +341,17 @@ test.concurrent("a project has its schedules and its queue", async () => {
   expect(ofChange.out).not.toContain("project:");
 
   const repositories = [{ path: shop, location: "new", branch: { kind: "change" } }];
-  const { id } = (await api.post("/api/feedback", { description: "Pick me", repositories })).body;
-  await api.patch(`/api/feedback/${id}`, { pickup: { workflow: "feature" } });
+  const { id } = (await api.post("/api/backlog", { description: "Pick me", repositories })).body;
+  await api.patch(`/api/backlog/${id}`, { pickup: { workflow: "feature" } });
   const about = ["--project", "shop"];
   expect(await said(["orchestrator", "queue", ...about])).toMatch(/\tcan start\t.*Pick me/);
-  await api.patch(`/api/feedback/${id}`, { waitsFor: ["OP-1"] });
+  await api.patch(`/api/backlog/${id}`, { waitsFor: ["OP-1"] });
   expect(await said(["orchestrator", "queue", ...about])).toMatch(
     /\twaits for OP-1 "A day" is not comp.*Pick me/,
   );
   expect(await said(["orchestrator", "status", ...about])).toContain("1 queued, 1 of them waiting for other");
   expect((await run(["orchestrator", "start", id, ...about])).code).toBe(4);
-  await api.patch(`/api/feedback/${id}`, { waitsFor: [] });
+  await api.patch(`/api/backlog/${id}`, { waitsFor: [] });
   await said(["orchestrator", "start", id, ...about]);
   expect(await said(["orchestrator", "status", ...about])).toContain("Pick me");
   noted(["orchestrator", "await"]);
@@ -380,10 +379,10 @@ test("what happened is all in the events, and then the change ends", async () =>
   expect(await said(["change", "list"])).not.toContain("OP-2\t");
   expect(await said(["change", "list", "--state", "Inactive"])).toContain("OP-2\tInactive\t");
   expect((await run(["--change", "OP-2", "change", "activate"])).out).toStartWith("activated OP-2");
-  const waiting = (await json(["feedback", "create", "After that", "--waits-for", "OP-2"])).id;
+  const waiting = (await json(["backlog", "create", "After that", "--waits-for", "OP-2"])).id;
   await api.post("/api/projects?workspace=other", { title: "There" });
   const draft = { description: "There too", project: "there", waitsFor: ["OP-2"] };
-  const there = (await api.post("/api/feedback?workspace=other", draft)).body.id;
+  const there = (await api.post("/api/backlog?workspace=other", draft)).body.id;
   expect((await run(cancel)).out).toContain(`stuck now, for they wait for it: ${waiting}, ${there}.`);
   expect((await api.post("/api/changes/OP-2/reopen")).status).toBe(200);
   expect((await run(["--change", "OP-2", "change", "complete", "--force"])).code).toBe(0);
@@ -399,7 +398,7 @@ test("what happened is all in the events, and then the change ends", async () =>
     ...["script.ended", "change.created", "change.started", "change.completed", "change.cancelled"],
     ...["change.reopened", "change.deactivated", "change.activated", "workflow.step", "workflow.halted"],
     ...["question.asked", "question.answered"],
-    ...["feedback.created", "feedback.converted", "schedule.started", "server.started"],
+    ...["backlog.created", "backlog.converted", "schedule.started", "server.started"],
   ];
   // Of the terminals that were closed just now it is written a moment later.
   const missing = async (): Promise<string[]> => {

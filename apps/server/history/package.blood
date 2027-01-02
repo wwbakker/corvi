@@ -1,4 +1,4 @@
-/// The history of a workspace's records: its plans, answers, workflows, notes and feedback, and the copy of it elsewhere.
+/// The history of a workspace's records: its plans, answers, workflows, notes and backlogs, and the copy of it elsewhere.
 Package {
     name: "corvi_history"
     src: "src"
@@ -8,7 +8,7 @@ Package {
         Dep { name: "corvi_base", source: .Path { path: "../base" }, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }
         Dep { name: "corvi_changes", source: .Path { path: "../changes" }, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }
         Dep { name: "corvi_event_log", source: .Path { path: "../event-log" }, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }
-        Dep { name: "corvi_feedback", source: .Path { path: "../feedback" }, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }
+        Dep { name: "corvi_backlog", source: .Path { path: "../backlog" }, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }
         Dep { name: "corvi_git", source: .Path { path: "../git" }, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }
         Dep { name: "corvi_settings", source: .Path { path: "../settings" }, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }
     ]

@@ -1,4 +1,4 @@
-/// Feedback: what went wrong, or could be better, one entry each, until it is dealt with or becomes a change.
+/// The backlog: what went wrong, or could be better, one entry each, until it is dealt with or becomes a change.
 ///
 /// An entry has its kind, status and source as words, so that a client can read one with a word that it does not know. The
 /// enums are for who decides something by them, and for what is sent.
@@ -6,21 +6,21 @@ namespace corvi_api
 
 @derive(Copy, std.Json, Eq, Show)
 @std.Json(rename_all: "lowercase")
-pub enum FeedbackKind { Issue, Improvement, Idea }
+pub enum BacklogKind { Issue, Improvement, Idea }
 
 /// `Done` is fixed or turned into a change, `Dismissed` is looked at and put aside.
 @derive(Copy, std.Json, Eq, Show)
 @std.Json(rename_all: "lowercase")
-pub enum FeedbackStatus { Open, Done, Dismissed }
+pub enum BacklogStatus { Open, Done, Dismissed }
 
 @derive(Copy, std.Json, Eq, Show)
 @std.Json(rename_all: "lowercase")
-pub enum FeedbackSource { Agent, User }
+pub enum BacklogSource { Agent, User }
 
 @derive(std.Json, Eq, Show)
-pub struct FeedbackComment {
+pub struct BacklogComment {
     id: str
-    /// A `FeedbackSource`.
+    /// A `BacklogSource`.
     source: str
     /// The name of the agent that wrote it.
     @std.Json(omit_empty) agent: str = ""
@@ -32,7 +32,7 @@ pub struct FeedbackComment {
 
 /// Where an entry comes from. What could not be found out is left out.
 @derive(std.Json, Eq, Show)
-pub struct FeedbackOrigin {
+pub struct BacklogOrigin {
     workspace: str
     /// The name of the computer.
     @std.Json(omit_empty) machine: str = ""
@@ -47,11 +47,11 @@ pub struct FeedbackOrigin {
 
 /// The orchestrator may make a change of the entry, which follows this workflow.
 @derive(std.Json, Eq, Show)
-pub struct FeedbackPickup { workflow: str }
+pub struct BacklogPickup { workflow: str }
 
 /// How something stands that an entry waits for.
 @derive(std.Json, Eq, Show)
-pub struct FeedbackWait {
+pub struct BacklogWait {
     /// As the entry names it.
     id: str
     /// Empty when there is nothing of that name any more.
@@ -76,9 +76,9 @@ pub struct BecameChange {
 }
 
 @derive(std.Json, Eq, Show)
-pub struct FeedbackEntry {
+pub struct BacklogEntry {
     id: str
-    /// A `FeedbackKind`, a `FeedbackStatus` and a `FeedbackSource`.
+    /// A `BacklogKind`, a `BacklogStatus` and a `BacklogSource`.
     kind: str
     status: str
     source: str
@@ -88,31 +88,31 @@ pub struct FeedbackEntry {
     /// The names of its pictures.
     images: Vec<str>
     /// The oldest first.
-    comments: Vec<FeedbackComment> = []
-    metadata: FeedbackOrigin
+    comments: Vec<BacklogComment> = []
+    metadata: BacklogOrigin
     /// The project that it is for, by its id in the workspace. Empty for an entry of before they had one, and from an older server.
     @std.Json(omit_empty) project: str = ""
     /// The change it became, and the entry it was merged into.
     @std.Json(rename: "convertedTo", omit_empty) converted_to: str = ""
     /// How that change stands. An entry that is done is listed as open while this is inactive. Only in answers.
     @std.Json(omit_empty) became: Option<BecameChange> = .None
-    @std.Json(omit_empty) pickup: Option<FeedbackPickup> = .None
+    @std.Json(omit_empty) pickup: Option<BacklogPickup> = .None
     @std.Json(rename: "mergedInto", omit_empty) merged_into: str = ""
     /// The entries and changes that have to be finished before the orchestrator may start it, by their ids.
     @std.Json(rename: "waitsFor", omit_empty) waits_for: Vec<str> = []
     /// How each of those stands now. Only in answers.
-    @std.Json(omit_empty) waits: Vec<FeedbackWait> = []
+    @std.Json(omit_empty) waits: Vec<BacklogWait> = []
     @std.Json(rename: "createdAt") created_at: str
     @std.Json(rename: "updatedAt") updated_at: str
 }
 
 /// A new entry. Only the description is needed.
 @derive(std.Json, Eq, Show)
-pub struct NewFeedback {
+pub struct NewBacklogEntry {
     description: str
-    source: FeedbackSource = .User
+    source: BacklogSource = .User
     /// An issue of an agent, and an idea of the user, when it is not said.
-    @std.Json(omit_empty) kind: Option<FeedbackKind> = .None
+    @std.Json(omit_empty) kind: Option<BacklogKind> = .None
     @std.Json(omit_empty) details: str = ""
     @std.Json(omit_empty) tags: Vec<str> = []
     @std.Json(rename: "waitsFor", omit_empty) waits_for: Vec<str> = []
@@ -130,31 +130,31 @@ pub struct NewFeedback {
 }
 
 @derive(std.Json, Eq, Show)
-pub struct NewComment { text: str, source: FeedbackSource = .User, @std.Json(omit_empty) session: Option<Asker> = .None }
+pub struct NewComment { text: str, source: BacklogSource = .User, @std.Json(omit_empty) session: Option<Asker> = .None }
 
 /// The entries that go into another one, in this order.
 @derive(std.Json, Eq, Show)
-pub struct FeedbackMerge { sources: Vec<str> }
+pub struct BacklogMerge { sources: Vec<str> }
 
 @derive(std.Json, Eq, Show)
-pub struct FeedbackConversion { @std.Json(rename: "startAgent") starts_agent: bool = false }
+pub struct BacklogConversion { @std.Json(rename: "startAgent") starts_agent: bool = false }
 
 @derive(std.Json, Eq, Show)
-pub struct FeedbackMerged { entry: FeedbackEntry, merged: Vec<str> }
+pub struct BacklogMerged { entry: BacklogEntry, merged: Vec<str> }
 
 @derive(std.Json, Eq, Show)
-pub struct FeedbackDeleted { deleted: str }
+pub struct BacklogDeleted { deleted: str }
 
 @derive(std.Json, Eq, Show)
-pub struct FeedbackList {
-    entries: Vec<FeedbackEntry>
+pub struct BacklogList {
+    entries: Vec<BacklogEntry>
     /// How many more fit what was asked, and are left out because they are finished.
     @std.Json(rename: "leftOut", omit_empty) left_out: Option<u64> = .None
 }
 
 /// What is edited of an entry. A field that is not in it stays; one that is in it with nothing is taken out.
 @derive(std.Json, Eq, Show)
-pub struct FeedbackPatch {
+pub struct BacklogPatch {
     /// A comment that is added with it.
     @std.Json(omit_empty) note: Option<NewComment> = .None
     @std.Json(omit_empty) description: Option<str> = .None
@@ -162,16 +162,16 @@ pub struct FeedbackPatch {
     @std.Json(omit_empty) status: Option<str> = .None
     @std.Json(omit_empty) details: Option<Option<str>> = .None
     @std.Json(omit_empty) tags: Option<Vec<str>> = .None
-    @std.Json(omit_empty) metadata: Option<FeedbackOriginPatch> = .None
+    @std.Json(omit_empty) metadata: Option<BacklogOriginPatch> = .None
     /// Another project. An entry has one from then on: it cannot be taken out.
     @std.Json(omit_empty) project: Option<str> = .None
-    @std.Json(omit_empty) pickup: Option<Option<FeedbackPickup>> = .None
+    @std.Json(omit_empty) pickup: Option<Option<BacklogPickup>> = .None
     /// All that it waits for from now on; nothing with an empty list.
     @std.Json(rename: "waitsFor", omit_empty) waits_for: Option<Vec<str>> = .None
 }
 
 @derive(std.Json, Eq, Show)
-pub struct FeedbackOriginPatch {
+pub struct BacklogOriginPatch {
     @std.Json(omit_empty) machine: Option<Option<str>> = .None
     @std.Json(rename: "changeId", omit_empty) change: Option<Option<str>> = .None
     @std.Json(omit_empty) repositories: Option<Vec<CheckoutSpec>> = .None
@@ -181,8 +181,8 @@ pub struct FeedbackOriginPatch {
 }
 
 @derive(std.Json, Eq, Show)
-pub struct FeedbackConverted {
-    entry: FeedbackEntry
+pub struct BacklogConverted {
+    entry: BacklogEntry
     @std.Json(rename: "changeId") change: str
     @std.Json(rename: "workflowProblem", omit_empty) workflow_problem: str = ""
     @std.Json(rename: "agentStarted", omit_empty) agent_started: Option<bool> = .None
@@ -198,11 +198,11 @@ pub fn status_listed(status: str, became: Option<BecameChange>) -> str { if stat
 
 /// What `one` waits for, as far as it leads to the entry or change `id`: by its name, or over an entry that was merged into another
 /// or became a change. What is finished counts too, for that is stuck once it is deleted.
-pub fn waits_leading_to(one: FeedbackEntry, id: str) -> Vec<FeedbackWait> { one.waits.filter { it => it.id == id || it.leads_to.contains(id) } }
+pub fn waits_leading_to(one: BacklogEntry, id: str) -> Vec<BacklogWait> { one.waits.filter { it => it.id == id || it.leads_to.contains(id) } }
 
 /// The open ones of these entries that name the entry or change `id` as something they wait for, in the order that they have here.
-pub fn waiting_on(entries: [FeedbackEntry], id: str) -> Vec<FeedbackEntry> {
-    let out: Vec<FeedbackEntry> = []
+pub fn waiting_on(entries: [BacklogEntry], id: str) -> Vec<BacklogEntry> {
+    let out: Vec<BacklogEntry> = []
     for one in entries { if one.status == "open" && !waits_leading_to(one, id).is_empty() { out.push(one.clone()) } }
     out
 }

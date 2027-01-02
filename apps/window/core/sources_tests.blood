@@ -21,9 +21,9 @@ test "what a request says is in the words of its server" {
     let body = std.json.encode(corvi_api.NewChange { title: "A", workspace: marked("acme", "main"), plan: "one\u{1}two", workflow: .Some("") })
     let (sent, source) = Request { method: "POST", path: "/changes", body }.routed()
     assert source == "acme" && sent.body.contains("\"workspace\":\"main\"") && sent.body.contains("one\\u0001two")
-    let bytes = Request { method: "GET", path: asked_of("acme", "/feedback") }.bytes("h", false)
-    assert std.text.from_utf8_lossy(bytes.view_of()).starts_with("GET /remote/acme/api/feedback HTTP/1.1\r\n")
-    assert std.text.from_utf8_lossy(Request.read("/feedback").bytes("h", false).view_of()).starts_with("GET /api/feedback HTTP/1.1\r\n")
+    let bytes = Request { method: "GET", path: asked_of("acme", "/backlog") }.bytes("h", false)
+    assert std.text.from_utf8_lossy(bytes.view_of()).starts_with("GET /remote/acme/api/backlog HTTP/1.1\r\n")
+    assert std.text.from_utf8_lossy(Request.read("/backlog").bytes("h", false).view_of()).starts_with("GET /api/backlog HTTP/1.1\r\n")
 }
 
 const TWO_PLACES: str = "{\"workspaces\":[{\"id\":\"default\",\"name\":\"Home\"},{\"id\":\"acme\",\"name\":\"Acme\",\"remote\":{\"url\":\"https://x\",\"workspace\":\"main\",\"token\":\"\"}}]}"

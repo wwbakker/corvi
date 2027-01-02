@@ -68,7 +68,7 @@ test "what is typed over the tree is a repository only when it is added" {
     d.m.update(.Disk(.Path("/nowhere")))
     d.m.update(.Disk(.GoTyped))
     // Another form that asks for a repository by its path knows nothing of it.
-    for dialog in [Dialog.NewFeedback, .NewProject] {
+    for dialog in [Dialog.NewEntry, .NewProject] {
         d.m.update(.Show(dialog))
         d.show()
         assert d.m.finder(.Dialog).typed.is_empty()
@@ -295,7 +295,7 @@ test "a page and the dialog over it each have a browser, a path and repositories
     d.show()
     let was = d.disk_names()
     let suggested = d.m.suggested(.Page)
-    d.m.update(.Show(.NewFeedback))
+    d.m.update(.Show(.NewEntry))
     d.show()
     // The dialog has no browser yet, and the page behind it still has its own.
     assert !d.m.is_looking(.Dialog) && d.m.is_looking(.Page) && d.w.rect_of(tree_rows_in(d.m.disk_keys(.Page)).index(0)) is .Some(_)
@@ -315,13 +315,13 @@ test "a page and the dialog over it each have a browser, a path and repositories
     d.show()
     assert d.disk_names() == was && d.m.disk(.Page).path_shown() == "/typed" && d.m.is_looking(.Page)
     // Another time the dialog begins without what was in it.
-    d.m.update(.Show(.NewFeedback))
+    d.m.update(.Show(.NewEntry))
     assert !d.m.is_looking(.Dialog)
 }
 
 test "an entry and a project keep what they show behind a dialog too" {
     let look = Msg.Disk(.Open { destination: .Repository, from: "", workspace: "default" })
-    let pages: Vec<Vec<Msg>> = [[Msg.Go(.Feedback), .OpenEntry("halted-row")], [.Go(.Project { at: 1, view: .Overview })]]
+    let pages: Vec<Vec<Msg>> = [[Msg.Go(.Project { at: 1, view: .Backlog }), .OpenEntry("halted-row")], [.Go(.Project { at: 1, view: .Overview })]]
     for msgs in pages {
         let d = Desk.opened(msgs)
         d.m.update(.Disk(.Repository("/half")))
@@ -339,7 +339,7 @@ test "an entry and a project keep what they show behind a dialog too" {
         d.m.update(.Disk(.Press("/repositories/example-web")))
         d.m.update(.Disk(.Path("/typed")))
         let was = d.disk_names()
-        d.m.update(.Show(.NewFeedback))
+        d.m.update(.Show(.NewEntry))
         d.m.update(look.clone())
         d.m.update(.Disk(.Press("/repositories/tools")))
         d.show()
@@ -370,8 +370,8 @@ test "the tree is where its keys are looked for, wherever repositories are picke
     let look = Msg.Disk(.Open { destination: .Repository, from: "", workspace: "default" })
     let places: Vec<Vec<Msg>> = [
         [.Go(.NewIdea), .Idea(.Repositories(true))], [.Go(.Change { at: 2, view: .Dashboard }), .AskRepositories]
-        [.Go(.Workspace { at: 0, view: .Files }), .Show(.NewProject), look.clone()], [.Go(.Archive), .Show(.NewFeedback), look.clone()]
-        [.Go(.Project { at: 1, view: .Overview }), look.clone()], [.Go(.Feedback), .OpenEntry("halted-row"), look.clone()]
+        [.Go(.Workspace { at: 0, view: .Files }), .Show(.NewProject), look.clone()], [.Go(.Archive), .Show(.NewEntry), look.clone()]
+        [.Go(.Project { at: 1, view: .Overview }), look.clone()], [.Go(.Project { at: 1, view: .Backlog }), .OpenEntry("halted-row"), look.clone()]
         [.Go(.Settings { page: LOCATIONS }), .Disk(.Open { destination: .Setting(["archiveRoot"]), from: "", workspace: "" })]
     ]
     for msgs in places {
@@ -513,7 +513,7 @@ test "pages after each other share no browser, path or late answer, and a page k
     m.update(.Disk(.Repository("/half")))
     let round = m.disk(.Page).round
     // Two entries are one page to go to, and still each has its own.
-    for to in [Msg.Go(.Project { at: 1, view: .Overview }), .Go(.Feedback), .OpenEntry("halted-row"), .Go(.NewIdea)] {
+    for to in [Msg.Go(.Project { at: 1, view: .Overview }), .Go(.Project { at: 1, view: .Backlog }), .OpenEntry("halted-row"), .Go(.NewIdea)] {
         m.update(to.clone())
         assert m.finder(.Page).typed.is_empty() && !m.is_browsing(.Page)
         m.update(look.clone())
@@ -635,7 +635,7 @@ test "Escape in the name of a new repository leaves the dialog open" {
 }
 
 test "the line for a new repository, and why it was not made, come into sight in a dialog that scrolls" {
-    let d = Desk.opened([.Go(.Archive), .Show(.NewFeedback), .Disk(.Open { destination: .Repository, from: "", workspace: "default" })])
+    let d = Desk.opened([.Go(.Archive), .Show(.NewEntry), .Disk(.Open { destination: .Repository, from: "", workspace: "default" })])
     let place = d.m.disk_place(.Dialog)
     assert d.click("$place/tools/new")
     assert d.sees_all("$place/naming/name") && d.w.focused() == d.m.new_repository_field(.Dialog)
@@ -646,7 +646,7 @@ test "the line for a new repository, and why it was not made, come into sight in
 
 test "the line for a new repository comes into sight in a small window, where the dialog around it scrolls as well" {
     for (w, h) in [(1000.0f32, 600.0f32), (760.0, 500.0)] {
-        let d = Desk.opened([.Go(.Archive), .Show(.NewFeedback), .Disk(.Open { destination: .Repository, from: "", workspace: "default" })])
+        let d = Desk.opened([.Go(.Archive), .Show(.NewEntry), .Disk(.Open { destination: .Repository, from: "", workspace: "default" })])
         d.sized(w, h)
         d.m.update(.Disk(.AskNew(.None)))
         d.show()
@@ -715,9 +715,9 @@ test "a repository is made only where it can be picked at once" {
     let look = Msg.Disk(.Open { destination: .Repository, from: "", workspace: "default" })
     let places: Vec<(Vec<Msg>, bool)> = [
         ([.Go(.NewIdea), .Idea(.Repositories(true))], true), ([.Go(.Change { at: 2, view: .Dashboard }), .AskRepositories], true)
-        ([.Go(.Archive), .Show(.NewFeedback), look.clone()], true), ([.Go(.Feedback), .OpenEntry("halted-row"), look.clone()], true)
+        ([.Go(.Archive), .Show(.NewEntry), look.clone()], true), ([.Go(.Project { at: 1, view: .Backlog }), .OpenEntry("halted-row"), look.clone()], true)
         // A dialog over the page of a project is not about that project.
-        ([.Go(.Project { at: 1, view: .Overview }), .Show(.NewFeedback), look.clone()], true)
+        ([.Go(.Project { at: 1, view: .Overview }), .Show(.NewEntry), look.clone()], true)
         ([.Go(.Project { at: 1, view: .Overview }), look.clone()], false), ([.Go(.Archive), .Show(.NewProject), look.clone()], false)
         ([.Go(.Settings { page: LOCATIONS }), .Disk(.Open { destination: .Setting(["archiveRoot"]), from: "", workspace: "" })], false)
     ]
@@ -745,7 +745,7 @@ test "the keyboard goes from the name of a new repository to the tree, and stays
 }
 
 test "what you typed in before a dialog has the keyboard after it, also when a repository was made in it" {
-    let pages: Vec<(Vec<Msg>, Msg)> = [([.Go(.Change { at: 2, view: .Plan })], .AskRepositories), ([.Go(.NewIdea)], .Show(.NewFeedback))]
+    let pages: Vec<(Vec<Msg>, Msg)> = [([.Go(.Change { at: 2, view: .Plan })], .AskRepositories), ([.Go(.NewIdea)], .Show(.NewEntry))]
     for (msgs, opens) in pages {
         let d = Desk.opened(msgs)
         d.lead_with(if opens is .AskRepositories { "j" } else { "w" })

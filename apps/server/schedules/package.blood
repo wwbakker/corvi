@@ -10,7 +10,7 @@ Package {
         Dep { name: "corvi_changes", source: .Path { path: "../changes" }, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }
         Dep { name: "corvi_configuration", source: .Path { path: "../configuration" }, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }
         Dep { name: "corvi_event_log", source: .Path { path: "../event-log" }, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }
-        Dep { name: "corvi_feedback", source: .Path { path: "../feedback" }, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }
+        Dep { name: "corvi_backlog", source: .Path { path: "../backlog" }, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }
         Dep { name: "corvi_flow", source: .Path { path: "../../flow" } }
         Dep { name: "corvi_harnesses", source: .Path { path: "../harnesses" }, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }
         Dep { name: "corvi_orchestrator", source: .Path { path: "../orchestrator" }, caps: [.Clock, .Env, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }

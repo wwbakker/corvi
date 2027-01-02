@@ -16,7 +16,7 @@ export const guideText = (changeId: string, projectDirectory?: string): string =
 
 /** The guide text in the pane of a project's agent, which belongs to a workspace and no change. */
 export const projectGuideText = (workspace: string, project: string): string =>
-  `This pane belongs to the Corvi project ${project} of the workspace ${workspace}, and to no change. Its folder is the working directory: read PROJECT.md there first. What you write there is kept, and Corvi commits it. The \`corvi\` CLI is the control plane: \`corvi project\`, \`corvi change\`, \`corvi feedback\` and \`corvi orchestrator\` (its queue of marked feedback) each print their own usage.`;
+  `This pane belongs to the Corvi project ${project} of the workspace ${workspace}, and to no change. Its folder is the working directory: read PROJECT.md there first. What you write there is kept, and Corvi commits it. The \`corvi\` CLI is the control plane: \`corvi project\`, \`corvi change\`, \`corvi backlog\` and \`corvi orchestrator\` (its queue of marked backlog entries) each print their own usage.`;
 
 /** The system-prompt section the guide rides in. */
 export const GUIDE_SECTION = "corvi_cli";

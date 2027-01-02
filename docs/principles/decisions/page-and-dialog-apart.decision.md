@@ -6,7 +6,7 @@ from:
   - id: joy-and-craft
     because: "What you had found, typed and picked on a page is still there after a dialog over it."
 context: >
-  A page stays in sight behind a dialog, and both can pick repositories: New feedback opens over a new idea. They shared one browser of the
+  A page stays in sight behind a dialog, and both can pick repositories: the dialog of a new backlog entry opens over a new idea. They shared one browser of the
   disk, one list of what was picked and one field, so what you did in the dialog changed the page. Later each dialog had fields of its
   own in the window's `Model`, that each place which opened one had to empty: one that forgot it showed what the last dialog had left.
 reviewed: 2027-01-02
@@ -18,7 +18,7 @@ The dialog's part is `OpenDialog` in `apps/window/app/src/window/over.blood`. On
 open, and each puts a whole new `OpenDialog` in place, so nobody has to empty anything. Fill in what a dialog begins with after
 `open_dialog`. An answer that is for a dialog has its `turn`, and is not taken by a later one: what was refused is then told in a notice.
 
-Two texts are an exception, since what you wrote stays when their dialog closes: a new entry of feedback, which is kept with the page's state
+Two texts are an exception, since what you wrote stays when their dialog closes: a new backlog entry, which is kept with the page's state
 in `Triage`, and the title of a new project, which is `Field.ProjectTitle`.
 
 Give a new dialog its state in `OpenDialog`, as a structure that does not know `Model`, like `ScheduleForm` or `ProjectForm`. What is

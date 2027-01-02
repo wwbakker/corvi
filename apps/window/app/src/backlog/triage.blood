@@ -1,4 +1,4 @@
-/// The feedback entry that is open: the form over what it says on the server, what is saved of it, and the pictures that go
+/// The backlog entry that is open: the form over what it says on the server, what is saved of it, and the pictures that go
 /// with a new one. It knows no window: what it wants done outside itself is a `WindowAsk`.
 namespace corvi_desktop
 
@@ -28,8 +28,8 @@ pub enum TriageDeed {
     TakeTheirs
     /// Only the entries with this tag; empty for all.
     Tag(str)
-    /// The feedback page with only the entries of this project, by its `project_key`.
-    OfProject(str)
+    /// List the entries that are in no project, or the project's own again.
+    Projectless(bool)
     /// This entry, from another page.
     Show { entry: str, workspace: str }
     /// Choose what the entry waits for, and add or take out one of those.
@@ -66,9 +66,14 @@ pub struct Triage {
     workflow: str = ""
     problem: str = ""
     is_busy: bool = false
+    /// The open entry was not read yet, so it may be on the page of another project than its own; and whether that page was opened for it.
+    is_unplaced: bool = false
+    is_passing: bool = false
     tag: str = ""
-    /// Only the entries of this project, by its `project_key`, or with an empty one those without a project.
-    project: Option<str> = .None
+    /// The project whose list `tag` and the other filters are of, by its `project_key`.
+    listed: str = ""
+    /// The entries of its workspace that are in no project, in place of its own.
+    is_projectless: bool = false
     /// The repositories picked for the entry, and for a new one.
     repositories: Vec<corvi_api.CheckoutSpec> = []
     /// What the form of the open entry filled in from the project that was picked.
@@ -99,7 +104,7 @@ pub struct Triage {
 /// The papers its longer texts are on.
 pub const ENTRY_DETAILS: str = "entry details"
 pub const ENTRY_COMMENT: str = "entry comment"
-pub const NEW_DETAILS: str = "feedback details"
+pub const NEW_DETAILS: str = "backlog details"
 
 fn EntryState.name(s: EntryState) -> str { match s { .Open => "open", .Done => "done", .Dismissed => "dismissed" } }
 
@@ -110,12 +115,12 @@ fn entry_path(id: str, workspace: str, under: str, more: str) -> str {
     let asked: Vec<str> = []
     if !workspace.is_empty() { asked.push("workspace=${corvi_core.escaped(workspace)}") }
     if !more.is_empty() { asked.push(more.clone()) }
-    "/feedback/${corvi_core.escaped(id)}$under${if asked.is_empty() { "" } else { "?" }}${std.text.join(asked, "&")}"
+    "/backlog/${corvi_core.escaped(id)}$under${if asked.is_empty() { "" } else { "?" }}${std.text.join(asked, "&")}"
 }
 
-fn picture_path(e: corvi_api.FeedbackEntry, name: str) -> str { entry_path(e.id, e.metadata.workspace, "/images/${corvi_core.escaped(name)}", "") }
+fn picture_path(e: corvi_api.BacklogEntry, name: str) -> str { entry_path(e.id, e.metadata.workspace, "/images/${corvi_core.escaped(name)}", "") }
 
-fn Triage.ask(mut t: Triage, one: corvi_api.FeedbackEntry, method: str, under: str, move body: str, move then: Then, mut out: Vec<WindowAsk>) {
+fn Triage.ask(mut t: Triage, one: corvi_api.BacklogEntry, method: str, under: str, move body: str, move then: Then, mut out: Vec<WindowAsk>) {
     t.is_busy = true
     t.problem = ""
     out.push(sent(method, entry_path(one.id, one.metadata.workspace, under, ""), move body, move then))
@@ -123,7 +128,7 @@ fn Triage.ask(mut t: Triage, one: corvi_api.FeedbackEntry, method: str, under: s
 
 // --- The form over it
 
-fn value_of(e: corvi_api.FeedbackEntry, part: EntryPart) -> str {
+fn value_of(e: corvi_api.BacklogEntry, part: EntryPart) -> str {
     match part {
         .Description => e.description.clone()
         .Kind => e.kind.clone()
@@ -159,7 +164,7 @@ fn Triage.toggle_wait(mut t: Triage, id: str) {
 priv fn stored(part: EntryPart, text: str) -> str { if part is .Tags { std.text.join(corvi_core.tags_in(text), ", ") } else { text.trim() } }
 
 /// Start the form with what the entry says.
-fn Triage.begin(mut t: Triage, one: corvi_api.FeedbackEntry) {
+fn Triage.begin(mut t: Triage, one: corvi_api.BacklogEntry) {
     t.of = one.id.clone()
     t.form = Map.new()
     t.base = Map.new()
@@ -175,7 +180,7 @@ fn Triage.begin(mut t: Triage, one: corvi_api.FeedbackEntry) {
 
 /// Bring the form up to what the entry says now, but for what was edited in it. `typed` is every part as it is on screen; the
 /// answer is which parts say something else than the form knows.
-fn Triage.catch_up(mut t: Triage, one: corvi_api.FeedbackEntry, typed: Map<EntryPart, str>) -> Vec<EntryPart> {
+fn Triage.catch_up(mut t: Triage, one: corvi_api.BacklogEntry, typed: Map<EntryPart, str>) -> Vec<EntryPart> {
     let out: Vec<EntryPart> = []
     for part in ENTRY_PARTS {
         let now = value_of(one, part)
@@ -191,7 +196,7 @@ fn Triage.catch_up(mut t: Triage, one: corvi_api.FeedbackEntry, typed: Map<Entry
 }
 
 /// The parts a save writes: those that say something else than the entry does now.
-fn Triage.unsaved(t: Triage, one: corvi_api.FeedbackEntry, typed: Map<EntryPart, str>) -> Vec<EntryPart> {
+fn Triage.unsaved(t: Triage, one: corvi_api.BacklogEntry, typed: Map<EntryPart, str>) -> Vec<EntryPart> {
     let out: Vec<EntryPart> = []
     if t.of != one.id { return out }
     for part in ENTRY_PARTS {
@@ -204,7 +209,7 @@ fn Triage.unsaved(t: Triage, one: corvi_api.FeedbackEntry, typed: Map<EntryPart,
 }
 
 /// Those of them that changed elsewhere since you began.
-fn Triage.conflicts(t: Triage, one: corvi_api.FeedbackEntry, typed: Map<EntryPart, str>) -> Vec<EntryPart> {
+fn Triage.conflicts(t: Triage, one: corvi_api.BacklogEntry, typed: Map<EntryPart, str>) -> Vec<EntryPart> {
     let out: Vec<EntryPart> = []
     for part in t.unsaved(one, typed) { if part_in(t.base, part) != value_of(one, part) { out.push(part) } }
     out
@@ -250,13 +255,13 @@ priv fn save_problem(typed: Map<EntryPart, str>, unsaved: Vec<EntryPart>, has_re
 }
 
 /// Send what was edited.
-fn Triage.save(mut t: Triage, one: corvi_api.FeedbackEntry, typed: Map<EntryPart, str>, mut out: Vec<WindowAsk>) {
+fn Triage.save(mut t: Triage, one: corvi_api.BacklogEntry, typed: Map<EntryPart, str>, mut out: Vec<WindowAsk>) {
     let unsaved = t.unsaved(one, typed)
     if unsaved.is_empty() || t.is_busy { return }
     t.problem = save_problem(typed, unsaved, !t.repositories.is_empty())
     if !t.problem.is_empty() { return }
-    let edit = corvi_api.FeedbackPatch {}
-    let origin = corvi_api.FeedbackOriginPatch {}
+    let edit = corvi_api.BacklogPatch {}
+    let origin = corvi_api.BacklogOriginPatch {}
     let parts: Vec<(EntryPart, str)> = []
     for part in unsaved {
         let raw = part_in(typed, part).to_owned()
@@ -267,7 +272,7 @@ fn Triage.save(mut t: Triage, one: corvi_api.FeedbackEntry, typed: Map<EntryPart
             .Tags => edit.tags = .Some(corvi_core.tags_in(text))
             .Details => edit.details = or_out(text)
             .Project => edit.project = .Some(text.clone())
-            .Pickup => edit.pickup = if text.is_empty() { .Some(.None) } else { .Some(.Some(corvi_api.FeedbackPickup { workflow: text[1..text.len()].clone() })) }
+            .Pickup => edit.pickup = if text.is_empty() { .Some(.None) } else { .Some(.Some(corvi_api.BacklogPickup { workflow: text[1..text.len()].clone() })) }
             .Machine => origin.machine = or_out(text)
             .Change => origin.change = or_out(text)
             .Harness => origin.harness = or_out(text)
@@ -278,13 +283,13 @@ fn Triage.save(mut t: Triage, one: corvi_api.FeedbackEntry, typed: Map<EntryPart
         }
         parts.push((part, raw))
     }
-    if origin != (corvi_api.FeedbackOriginPatch {}) { edit.metadata = .Some(origin) }
+    if origin != (corvi_api.BacklogOriginPatch {}) { edit.metadata = .Some(origin) }
     t.sent = move parts
     t.ask(one, "PATCH", "", std.json.encode(edit), .EntrySaved, mut out)
 }
 
 /// It is saved. What you typed meanwhile starts from what was stored; the answer is which parts take that over.
-fn Triage.saved(mut t: Triage, one: corvi_api.FeedbackEntry, typed: Map<EntryPart, str>) -> Vec<EntryPart> {
+fn Triage.saved(mut t: Triage, one: corvi_api.BacklogEntry, typed: Map<EntryPart, str>) -> Vec<EntryPart> {
     let out: Vec<EntryPart> = []
     if t.of != one.id { return out }
     for (part, raw) in std.mem.take(mut t.sent) {
@@ -298,12 +303,12 @@ fn Triage.saved(mut t: Triage, one: corvi_api.FeedbackEntry, typed: Map<EntryPar
 // --- The pictures of a new entry
 
 /// What such a picture is called among those that are shown.
-priv const ENCLOSED: str = "feedback "
+priv const ENCLOSED: str = "backlog "
 
 fn enclosed_name(name: str) -> str { "$ENCLOSED$name" }
 
-/// Whether a picture belongs to feedback: those are shown several at once, and smaller.
-fn Picture.is_of_feedback(p: Picture) -> bool { p.name.starts_with("/feedback/") || p.name.starts_with(ENCLOSED) }
+/// Whether a picture belongs to a backlog entry: those are shown several at once, and smaller.
+fn Picture.is_of_backlog(p: Picture) -> bool { p.name.starts_with("/backlog/") || p.name.starts_with(ENCLOSED) }
 
 /// Have a picture go with it, and say what it is called there: two of the same second are two pictures.
 fn Triage.enclose(mut t: Triage, name: str, data: Vec<u8>) -> str {
@@ -328,7 +333,7 @@ fn Triage.send_enclosed(mut t: Triage, mut out: Vec<WindowAsk>) -> bool {
 fn Triage.send_mark(mut t: Triage, workflow: str, mut out: Vec<WindowAsk>) {
     t.is_busy = true
     t.problem = ""
-    let edit = corvi_api.FeedbackPatch { pickup: .Some(.Some(corvi_api.FeedbackPickup { workflow: workflow.clone() })) }
+    let edit = corvi_api.BacklogPatch { pickup: .Some(.Some(corvi_api.BacklogPickup { workflow: workflow.clone() })) }
     out.push(sent("PATCH", entry_path(t.made, t.made_in, "", ""), std.json.encode(edit), .EntryMarked))
 }
 

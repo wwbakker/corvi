@@ -164,9 +164,9 @@ test "a delete that is refused asks again in its own dialog, and is a notice whe
     assert m.dialog() == .Some(.DeleteFile) && m.over.turn > turn && m.over.deleting.problem == "It changed." && m.cabinet.work.removal is .None
     let (n, _) = on_removing()
     n.update(.CloseDialog)
-    n.update(.Show(.NewFeedback))
+    n.update(.Show(.NewEntry))
     n.granted(.Removed { path: "a" }, 409, "{\"error\":\"It changed.\"}")
-    assert n.dialog() == .Some(.NewFeedback) && n.notice == "Deleted 0 of 2. a failed: It changed." && n.cabinet.work.removal is .None
+    assert n.dialog() == .Some(.NewEntry) && n.notice == "Deleted 0 of 2. a failed: It changed." && n.cabinet.work.removal is .None
 }
 
 test "a file can be named while others are being deleted, and neither takes the other for its own" {

@@ -9,7 +9,7 @@ bun run format:check       # `bun run format` rewrites; Markdown and Blood are n
 bun run references         # what guides and comments point at is there
 bun run principles --check
 bun run test               # everything
-bun run test tests/server feedback   # only the files whose path has one of these in it
+bun run test tests/server backlog    # only the files whose path has one of these in it
 bun run test --not=apps/window       # all but the files whose path has this in it
 bun run test tests/server/test/devices -t "a revoked device" --repeat=10
 ```

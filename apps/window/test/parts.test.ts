@@ -19,7 +19,7 @@ const PARTS = [
   "changes/asking.blood",
   "changes/idea_form.blood",
   "changes/tracking.blood",
-  "feedback/triage.blood",
+  "backlog/triage.blood",
   "configuration/moving.blood",
   "configuration/skills_form.blood",
   "pages/deploy_form.blood",

@@ -8,7 +8,7 @@ fn Model.foot(m: Model, p: Palette) -> Vec<FootButton> {
     let plain = p.nav_muted
     let out: Vec<FootButton> = [
         FootButton { key: "settings", icon: .Gear, label: "Settings", color: plain, is_on: m.screen is .Settings { .. }, is_right: false, cap: "Z", chord: "", msg: .Go(.Settings { page: APPEARANCE }) }
-        FootButton { key: "feedback", icon: .Feedback, label: "New feedback", color: plain, is_on: false, is_right: false, cap: "X", chord: "", msg: .Show(.NewFeedback) }
+        FootButton { key: "backlog", icon: .Backlog, label: "New backlog entry", color: plain, is_on: false, is_right: false, cap: "X", chord: "", msg: .Show(.NewEntry) }
         FootButton { key: "power", icon: .Power, label: "Power", color: if m.machine.power is .Some(it) && corvi_core.is_power_armed(it) { p.warn } else { plain }, is_on: false, is_right: false, cap: "C", chord: "", msg: .Show(.Power) }
     ]
     if m.has_update_icon() {

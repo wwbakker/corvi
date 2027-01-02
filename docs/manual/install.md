@@ -48,7 +48,7 @@ there when you open it again. A server that crashes is started again.
 An installed Corvi runs by itself, but [updates](#updates) itself from the repository that it was installed from: leave
 that where it is, or install again after moving it. On macOS, `app:install` quits an app that
 runs and opens the new one. On Linux one that runs goes on, and the next start makes it the new one, on the page that you were on. With
-unsaved edits, an open dialog, or an idea or feedback that you began, the window comes to the front as it was, and the
+unsaved edits, an open dialog, or an idea or backlog entry that you began, the window comes to the front as it was, and the
 start after that is the new one. The terminal host is left running, so your shells survive it.
 
 The app takes its environment from your login shell, so it finds the tools and variables that you have there. If an integration
@@ -210,12 +210,12 @@ on failure. The exit code says what happened without reading the text: `0` succe
 `5` an await ended because a window was lost, a turn was interrupted or failed, or checks cannot become green by waiting, `6` an
 await waited its whole `--wait-seconds` with nothing settled — it lists how each subagent or pull request stands; await again.
 
-`corvi change list` and `corvi feedback list` give what is still open, newest first: changes that are not inactive, completed or
+`corvi change list` and `corvi backlog list` give what is still open, newest first: changes that are not inactive, completed or
 cancelled, and open entries, with those whose change is inactive. `--all` gives the others too, `--limit <n>` only the first `n`, and `--state`,
-`--project` and `--workspace` (changes) or `--project`, `--status`, `--kind`, `--tag`, `--source` and `--search` (feedback) narrow
+`--project` and `--workspace` (changes) or `--project`, `--status`, `--kind`, `--tag`, `--source` and `--search` (backlog) narrow
 the list. A list that left something out says so in its last line, with the flag that gives it. With `--json` that
 line goes to stderr, and the value has only what is listed: a script that wants the finished ones too passes `--all`.
-The tools for agents do the same. The changes and the feedback of a closed project are in no list, and `--project`
+The tools for agents do the same. The changes and the backlog of a closed project are in no list, and `--project`
 refuses a closed one.
 
 A flag that takes a list, which the help shows with `…` behind it, can be there more than once: `--tags ui --tags git`. Of any other the
@@ -277,11 +277,11 @@ same checks, each tool with an `operation` field:
   `corvi terminal <list|screen>` on the command line.
 - `setup`: the script, prompt, subagent and harness profile files, the workflow template and workflow step
   files, the harnesses and the workspaces.
-- `feedback`: create, list, inspect, update, comment on, set status (with an optional `note` saying
-  why), merge, delete and convert workspace feedback entries (also on the command line as
-  `corvi feedback <create|list|get|update|comment|set-status|merge|delete|convert>`). An entry can
+- `backlog`: create, list, inspect, update, comment on, set status (with an optional `note` saying
+  why), merge, delete and convert workspace backlog entries (also on the command line as
+  `corvi backlog <create|list|get|update|comment|set-status|merge|delete|convert>`). An entry can
   [wait for](interface.md#entries-that-wait) other entries and changes (`waitsFor`, `--waits-for`).
-  It is for a [project](interface.md#feedback) (`project`, `--project`), which is that of the pane or the change when it is not named.
+  It is for a [project](interface.md#backlog) (`project`, `--project`), which is that of the pane or the change when it is not named.
   Requires a change context (`CORVI_CHANGE_ID`, `--change` or a `change.json`); context metadata
   (workspace, machine, change, repositories, harness, agent, session) is filled in by the server,
   and local image paths are copied into the entry.
@@ -302,7 +302,7 @@ same checks, each tool with an `operation` field:
 
 The panes of a [project](interface.md#projects)'s agents are no change's, and are offered a different,
 smaller set: `project`, `orchestrator` (`queue`, `status`, `start`, `await`; its description carries the loop
-that [picks up feedback](interface.md#automated-pickup-and-the-orchestrator)), the workspace's `feedback`,
+that [picks up the backlog](interface.md#automated-pickup-and-the-orchestrator)), the workspace's `backlog`,
 `script` and `prompt` for the project's own, and `change` to list, show and create. The pane's environment says which it is:
 `CORVI_PROJECT_WORKSPACE` and `CORVI_PROJECT_ID` in a project's terminal, `CORVI_CHANGE_ID`
 in a change's pane, where `CORVI_CHANGE_PROJECT_DIR` is the folder of the change's project. On the

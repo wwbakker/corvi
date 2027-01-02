@@ -81,9 +81,9 @@ test "a menu opens, closes, and gives way to another" {
 }
 
 test "escape closes a dialog's menu before the dialog" {
-    let m = after([.Show(.NewFeedback), .Hang(Hung { key: "kind", from: .Pointer { x: 0.0, y: 0.0 }, items: [item("Issue", .CloseMenu)] }), .CloseDialog])
+    let m = after([.Show(.NewEntry), .Hang(Hung { key: "kind", from: .Pointer { x: 0.0, y: 0.0 }, items: [item("Issue", .CloseMenu)] }), .CloseDialog])
     assert m.hung is .None
-    assert m.dialog() == .Some(.NewFeedback)
+    assert m.dialog() == .Some(.NewEntry)
     m.update(.CloseDialog)
     assert m.dialog() is .None
 }
@@ -170,15 +170,15 @@ test "an idea without a name is not created" {
     assert m.screen == .NewIdea
 }
 
-test "a new project opens, and new feedback leads the list" {
+test "a new project opens, and a new backlog entry leads the list" {
     let m = after([.Type { field: .ProjectTitle, text: "Search" }, .CreateProject])
     assert m.screen == .Project { at: 1, view: .Overview } && m.projects[1].title == "Search"
-    m.update(.Go(.Feedback))
-    m.update(.Show(.NewFeedback))
+    m.update(.Go(.Project { at: 1, view: .Backlog }))
+    m.update(.Show(.NewEntry))
     m.update(.Pick { choice: .EntryKind, option: 2 })
     m.update(.Triage(.TakeUp(false)))
     m.update(.Type { field: .EntryTitle, text: "It blinks" })
-    m.update(.AddFeedback)
+    m.update(.AddEntry)
     assert m.shelf.entries[0].description == "It blinks"
     assert m.shelf.entries[0].kind == "issue"
     assert m.shows_entry(m.shelf.entries[0])
@@ -193,8 +193,8 @@ test "answers count as open until they are sent" {
     for q in m.questions { assert q.sent == (q.answered.chosen == 1) }
 }
 
-test "the feedback list follows its filters" {
-    let m = after([.Go(.Feedback), .Type { field: .FeedbackSearch, text: "BRANCH" }])
+test "the backlog follows its filters" {
+    let m = after([.Go(.Project { at: 1, view: .Backlog }), .Type { field: .BacklogSearch, text: "BRANCH" }])
     let shown: u64 = 0
     for e in m.shelf.entries { if m.shows_entry(e) { shown += 1 } }
     assert shown == 1

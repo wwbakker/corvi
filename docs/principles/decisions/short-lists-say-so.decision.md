@@ -7,7 +7,7 @@ from:
     because: "A short list that does not say that it is short is taken for the whole one."
 context: >
   In one workspace on 2026-12-31 `corvi change list` printed 37 KB, nearly all of it completed changes, and
-  `corvi feedback list` 77 KB, for 409 entries of which 19 were open.
+  `corvi backlog list` 77 KB, for 409 entries of which 19 were open.
 reviewed: 2026-12-31
 ---
 
@@ -17,4 +17,4 @@ reads one value.
 
 The command leaves them out itself, as it has to count what it hides by state, by status and by `--limit`. The window asks the
 server to ([finished-when-shown](finished-when-shown.decision.md)).
-What the server leaves out itself, the changes and feedback of closed projects, is not counted.
+What the server leaves out itself, the changes and backlogs of closed projects, is not counted.

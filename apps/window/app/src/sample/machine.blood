@@ -48,7 +48,7 @@ fn sample_offers() -> Vec<corvi_api.ScheduleOffer> {
         sample_offer("prompt", "project:update-dependencies", "Update dependencies", "update-dependencies.prompt.md", deps, false, true)
         sample_offer("script", "project:monthly/licences", "Audit the licences", "monthly/licences.script.md", SAMPLE_AUDIT.replace("./licences.sh", "./fetch.sh\n./licences.sh --all"), false, false)
         sample_offer("workflow", "workspace:tidy-up", "Tidy up", "tidy-up.workflow.yaml", tidy, true, false)
-        corvi_api.ScheduleOffer { needs_project: .Some(true), ..sample_offer("prompt", "workspace:prompts/orchestrator", "Pick up feedback as orchestrator", "prompts/orchestrator.prompt.md", SAMPLE_PICKUP, false, true) }
+        corvi_api.ScheduleOffer { needs_project: .Some(true), ..sample_offer("prompt", "workspace:prompts/orchestrator", "Pick up the backlog as orchestrator", "prompts/orchestrator.prompt.md", SAMPLE_PICKUP, false, true) }
         corvi_api.ScheduleOffer { needs_project: .Some(true), ..sample_offer("prompt", SAMPLE_IMPROVE, "Improve development speed and quality", "improve-development.prompt.md", "---\nlabel: Improve development speed and quality\ntarget: new\nusableIn: [project]\n---\nFind out what would make work on {project_title} faster, better and simpler, and have the best five improvements made.\n", false, false) }
     ]
 }

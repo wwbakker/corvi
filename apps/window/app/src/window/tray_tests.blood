@@ -305,7 +305,7 @@ test "a window begins again as another version only when nothing in it is lost" 
     let m = at_rest()
     assert m.loses_nothing()
     let asks = m.clone()
-    asks.update(.Show(.NewFeedback))
+    asks.update(.Show(.NewEntry))
     assert !asks.loses_nothing()
     let thinks = m.clone()
     thinks.update(.Go(.NewIdea))
@@ -313,11 +313,11 @@ test "a window begins again as another version only when nothing in it is lost" 
     thinks.update(.Idea(.Title("A plan")))
     thinks.update(.Go(.Events))
     assert !thinks.loses_nothing()
-    // Feedback: a new entry whose dialog was closed, and of one that is open a comment and an edit.
+    // The backlog: a new entry whose dialog was closed, and of one that is open a comment and an edit.
     asks.update(.Type { field: .EntryTitle, text: "It hangs" })
     asks.update(.CloseDialog)
     assert asks.dialog() is .None && !asks.loses_nothing()
-    let comments = at_feedback(entry_json("e1", ",\"description\":\"It hangs\"$PLAIN_ORIGIN"))
+    let comments = at_backlog(entry_json("e1", ",\"description\":\"It hangs\"$PLAIN_ORIGIN"))
     comments.update(.OpenEntry("e1"))
     assert comments.loses_nothing()
     let edits = comments.clone()

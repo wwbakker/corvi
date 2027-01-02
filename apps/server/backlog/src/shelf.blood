@@ -1,6 +1,6 @@
 /// Entries on disk, a file each, in a folder of their workspace. The pictures of one are in a folder beside it with its
 /// name. So agents that write at the same moment never write one file, and a file that does not read costs one entry.
-namespace corvi_feedback
+namespace corvi_backlog
 
 pub shareable service Entries {
     /// All that read, the newest first.
@@ -10,7 +10,7 @@ pub shareable service Entries {
     /// Writes what `edit` makes of an entry as it is at that moment.
     fn edit(workspace: str, id: str, edit: |Entry| -> Result<std.json.Value, corvi_base.Refusal>) -> Entry fails { corvi_base.Refusal };
     /// Adds what somebody says. With a status, `edit` gives the entry that at the same time.
-    fn remark(workspace: str, id: str, remark: Remark, status: Option<corvi_api.FeedbackStatus>, edit: |Entry| -> Result<std.json.Value, corvi_base.Refusal>) -> Entry fails { corvi_base.Refusal };
+    fn remark(workspace: str, id: str, remark: Remark, status: Option<corvi_api.BacklogStatus>, edit: |Entry| -> Result<std.json.Value, corvi_base.Refusal>) -> Entry fails { corvi_base.Refusal };
     /// Keeps a picture with an entry, under its name or one with a number: bytes, or a copy of a file.
     fn add_image(workspace: str, id: str, name: str, image: Image) -> Entry fails { corvi_base.Refusal };
     fn remove_image(workspace: str, id: str, name: str) -> Entry fails { corvi_base.Refusal };
@@ -46,20 +46,20 @@ pub fn Shelf.release(move shelf: Shelf) {
 /// Where the entries of a workspace are.
 pub fn folder_of(workspace: str) -> str needs { corvi_settings.Settings } fails { corvi_base.Refusal } {
     if !corvi_base.is_path_segment(workspace) { fail corvi_base.wrong("not a workspace id: $workspace") }
-    "${corvi_settings.Settings.places().workspaces_data}/$workspace/feedback"
+    "${corvi_settings.Settings.places().workspaces_data}/$workspace/backlog"
 }
 
-fn no_entry(id: str) -> corvi_base.Refusal { corvi_base.missing("no feedback entry $id") }
+fn no_entry(id: str) -> corvi_base.Refusal { corvi_base.missing("no backlog entry $id") }
 
 fn read_at(folder: str, id: str) -> Entry needs { std.sys.Fs } fails { corvi_base.Refusal } {
     if !is_id(id) { fail no_entry(id) }
     let text = match (try corvi_base.read_if_there("$folder/$id.json")) {
         .Ok(it) => it ?? fail no_entry(id)
-        .Err(error) => fail corvi_base.broken("could not read feedback $id: ${corvi_base.io_failure(error)}")
+        .Err(error) => fail corvi_base.broken("could not read backlog entry $id: ${corvi_base.io_failure(error)}")
     }
-    let entry = (try read_entry(std.json.Value.parse(text) ?? .Null)).ok() ?? fail corvi_base.broken("feedback $id is not a readable entry")
+    let entry = (try read_entry(std.json.Value.parse(text) ?? .Null)).ok() ?? fail corvi_base.broken("backlog entry $id is not a readable entry")
     // The file says which entry it is, or an edit would write into another one.
-    if entry.it.id != id { fail corvi_base.broken("feedback $id is not a readable entry") }
+    if entry.it.id != id { fail corvi_base.broken("backlog entry $id is not a readable entry") }
     entry
 }
 
@@ -69,7 +69,7 @@ fn save(folder: str, record: std.json.Value) -> Entry needs { std.sys.Fs } fails
         std.sys.Fs.make_dir_all(folder)?
         corvi_base.write_with("$folder/${entry.it.id}.json", corvi_base.pretty(record), 0o644)?
     }
-    if done is .Err(error) { fail corvi_base.broken("could not save feedback ${entry.it.id}: ${corvi_base.io_failure(error)}") }
+    if done is .Err(error) { fail corvi_base.broken("could not save backlog entry ${entry.it.id}: ${corvi_base.io_failure(error)}") }
     entry
 }
 
@@ -89,7 +89,7 @@ fn save_over(folder: str, before: Entry, record: std.json.Value) -> Entry needs 
     let added = waits_for.filter { it => !before.it.waits_for.contains(it) }
     if !added.is_empty() {
         if leads_back(added, [id.clone()], { it => (try read_at(folder, it)).ok() }) is .Some(first) {
-            fail corvi_base.wrong(if first == id { "feedback $id cannot wait for itself" } else { "feedback $id cannot wait for $first: that waits for $id already, itself or through others" })
+            fail corvi_base.wrong(if first == id { "backlog entry $id cannot wait for itself" } else { "backlog entry $id cannot wait for $first: that waits for $id already, itself or through others" })
         }
     }
     save_edited(folder, record)?
@@ -99,7 +99,7 @@ fn now() -> std.time.Timestamp needs { std.sys.Clock } { std.time.Timestamp { ns
 
 /// Where a picture of an entry is. A name that somebody wrote into the file by hand is never a path.
 pub fn image_path(workspace: str, entry: Entry, name: str) -> str needs { corvi_settings.Settings } fails { corvi_base.Refusal } {
-    if !entry.it.images.contains(name) || !corvi_base.is_path_segment(name) { fail corvi_base.missing("feedback ${entry.it.id} has no image $name") }
+    if !entry.it.images.contains(name) || !corvi_base.is_path_segment(name) { fail corvi_base.missing("backlog entry ${entry.it.id} has no image $name") }
     "${folder_of(workspace)?}/${entry.it.id}/$name"
 }
 
@@ -110,7 +110,7 @@ pub layer OnShelf(shelf: Shelf): Entries needs { corvi_settings.Settings, std.sy
         let folder = folder_of(workspace)?
         let names = match (try corvi_base.names_in(folder)) {
             .Ok(it) => it
-            .Err(error) => fail corvi_base.broken("could not list feedback: ${corvi_base.io_failure(error)}")
+            .Err(error) => fail corvi_base.broken("could not list the backlog: ${corvi_base.io_failure(error)}")
         }
         let all: Vec<Entry> = []
         for name in names {
@@ -144,7 +144,7 @@ pub layer OnShelf(shelf: Shelf): Entries needs { corvi_settings.Settings, std.sy
         }
     }
 
-    fn remark(workspace: str, id: str, remark: Remark, status: Option<corvi_api.FeedbackStatus>, edit: |Entry| -> Result<std.json.Value, corvi_base.Refusal>) -> Entry fails { corvi_base.Refusal } {
+    fn remark(workspace: str, id: str, remark: Remark, status: Option<corvi_api.BacklogStatus>, edit: |Entry| -> Result<std.json.Value, corvi_base.Refusal>) -> Entry fails { corvi_base.Refusal } {
         let folder = folder_of(workspace)?
         shelf.held.with_mutex { _ =>
             let entry = read_at(folder, id)?
@@ -181,7 +181,7 @@ pub layer OnShelf(shelf: Shelf): Entries needs { corvi_settings.Settings, std.sy
     fn merge(workspace: str, id: str, sources: [str]) -> Entry fails { corvi_base.Refusal } {
         if sources.is_empty() { fail corvi_base.wrong("a merge needs at least one entry to merge in") }
         for i in 0..sources.len() {
-            if sources[i] == id { fail corvi_base.wrong("feedback $id cannot be merged into itself") }
+            if sources[i] == id { fail corvi_base.wrong("backlog entry $id cannot be merged into itself") }
             for j in 0..i { if sources[i] == sources[j] { fail corvi_base.wrong("an entry is named twice in the merge") } }
         }
         let folder = folder_of(workspace)?
@@ -200,7 +200,7 @@ pub layer OnShelf(shelf: Shelf): Entries needs { corvi_settings.Settings, std.sy
             // What they wait for of each other is in the one that is left.
             let waits_for = clean_words(named).filter { it => !both.contains(followed(it, { it => (try read_at(folder, it)).ok() })) }
             if leads_back(waits_for, both, { it => (try read_at(folder, it)).ok() }) is .Some(first) {
-                fail corvi_base.wrong("merged, feedback $id would wait for itself: it would wait for $first, which waits for one of these. Take that off first")
+                fail corvi_base.wrong("merged, backlog entry $id would wait for itself: it would wait for $first, which waits for one of these. Take that off first")
             }
             // What is refused is refused before a picture is copied.
             let _ = merged(target, all, [], waits_for)?
@@ -210,7 +210,7 @@ pub layer OnShelf(shelf: Shelf): Entries needs { corvi_settings.Settings, std.sy
             // nothing is lost.
             let entry = save_edited(folder, merged(target, all, images, waits_for)?)?
             for one in all {
-                let record = corvi_base.with_field(with_waits(corvi_base.without_field(one.record, "pickup"), []), "status", value_of(corvi_api.FeedbackStatus.Done))
+                let record = corvi_base.with_field(with_waits(corvi_base.without_field(one.record, "pickup"), []), "status", value_of(corvi_api.BacklogStatus.Done))
                 let _ = save_edited(folder, corvi_base.with_field(record, "mergedInto", corvi_base.text_value(id)))?
             }
             entry
@@ -221,12 +221,12 @@ pub layer OnShelf(shelf: Shelf): Entries needs { corvi_settings.Settings, std.sy
         let folder = folder_of(workspace)?
         shelf.held.with_mutex { mut held =>
             let _ = read_at(folder, id)?
-            if held.taken.contains("$workspace/$id") { fail corvi_base.conflict("feedback $id is being turned into a change") }
+            if held.taken.contains("$workspace/$id") { fail corvi_base.conflict("backlog entry $id is being turned into a change") }
             let gone: Result<(), std.sys.IoError> = try {
                 if (try corvi_base.stat_of("$folder/$id")) is .Ok(_) { std.sys.Fs.remove_tree("$folder/$id")? }
                 std.sys.Fs.remove("$folder/$id.json")?
             }
-            if gone is .Err(error) { fail corvi_base.broken("could not delete feedback $id: ${corvi_base.io_failure(error)}") }
+            if gone is .Err(error) { fail corvi_base.broken("could not delete backlog entry $id: ${corvi_base.io_failure(error)}") }
         }
     }
 
@@ -235,8 +235,8 @@ pub layer OnShelf(shelf: Shelf): Entries needs { corvi_settings.Settings, std.sy
         shelf.held.with_mutex { mut held =>
             let entry = read_at(folder, id)?
             if !entry.it.converted_to.is_empty() { fail corvi_base.conflict(already_change(entry)) }
-            if !entry.it.merged_into.is_empty() { fail corvi_base.conflict("feedback $id was merged into ${entry.it.merged_into}: convert that one instead") }
-            if held.taken.contains("$workspace/$id") { fail corvi_base.conflict("feedback $id is being turned into a change already") }
+            if !entry.it.merged_into.is_empty() { fail corvi_base.conflict("backlog entry $id was merged into ${entry.it.merged_into}: convert that one instead") }
+            if held.taken.contains("$workspace/$id") { fail corvi_base.conflict("backlog entry $id is being turned into a change already") }
             held.taken.push("$workspace/$id")
             entry
         }
@@ -246,7 +246,7 @@ pub layer OnShelf(shelf: Shelf): Entries needs { corvi_settings.Settings, std.sy
 }
 
 fn can_merge(entry: Entry, is_taken: bool) fails { corvi_base.Refusal } {
-    if is_taken { fail corvi_base.wrong("feedback ${entry.it.id} is being turned into a change") }
+    if is_taken { fail corvi_base.wrong("backlog entry ${entry.it.id} is being turned into a change") }
     if !entry.it.converted_to.is_empty() { fail corvi_base.wrong(already_change(entry)) }
-    if !entry.it.merged_into.is_empty() { fail corvi_base.wrong("feedback ${entry.it.id} was already merged into ${entry.it.merged_into}") }
+    if !entry.it.merged_into.is_empty() { fail corvi_base.wrong("backlog entry ${entry.it.id} was already merged into ${entry.it.merged_into}") }
 }

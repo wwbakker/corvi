@@ -45,7 +45,7 @@ pub enum Paperwork {
     /// It is not used any more, or asked once more.
     Remote { key: str }
     Times { path: str }
-    /// An agent was started to pick feedback up in the project with this key, or not.
+    /// An agent was started to pick the backlog up in the project with this key, or not.
     Started { key: str, workspace: str }
     Status { key: str }
     Overview { workspace: str }
@@ -116,7 +116,7 @@ pub struct Office {
     statuses: Map<str, corvi_api.OrchestratorStatus> = Map.new()
     overviews: Map<str, corvi_api.OrchestratorOverview> = Map.new()
     settings: Map<str, corvi_api.OrchestratorSettings> = Map.new()
-    /// An agent is being started to pick feedback up, and why the last try failed, by the key of its project.
+    /// An agent is being started to pick the backlog up, and why the last try failed, by the key of its project.
     is_pickup_starting: bool = false
     pickup_problems: Map<str, str> = Map.new()
     /// The schedule that is being started by hand.
@@ -186,12 +186,12 @@ fn Model.workspace_name(m: Model, id: str) -> str {
     id.clone()
 }
 
-/// The project of the new idea or the feedback that repositories are picked for.
+/// The project of the new idea or the backlog entry that repositories are picked for.
 priv fn Model.project_picked_for(m: Model, of: Layer) -> Option<u64> {
-    if of is .Dialog { return if m.dialog() is .Some(.NewFeedback) { m.entry_project() } else { .None } }
+    if of is .Dialog { return if m.dialog() is .Some(.NewEntry) { m.entry_project() } else { .None } }
     match m.screen {
         .NewIdea => m.project_at(m.idea_workspace(), m.idea_project())
-        .Feedback => if m.open_entry() is .Some(one) { m.project_at(one.metadata.workspace, m.form_project()) } else { .None }
+        .Project { view: .Backlog, .. } => if m.is_entry_shown() && m.open_entry() is .Some(one) { m.project_at(one.metadata.workspace, m.form_project()) } else { .None }
         _ => .None
     }
 }
@@ -270,7 +270,7 @@ priv fn Model.follow_project(mut m: Model, at: u64, view: ProjectView) {
         .Schedules => m.want("$of/schedules?$whose", .Projects, .Office(.Schedules { key }))
         .Insights => m.follow_insights(at)
         .Changes | .Files | .Settings => {}
-        .Feedback => m.want(orchestrator_path("status", one), .Orchestrators, .Office(.Status { key }))
+        .Backlog => m.want(orchestrator_path("status", one), .Orchestrators, .Office(.Status { key }))
     }
 }
 

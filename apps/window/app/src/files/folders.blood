@@ -61,7 +61,7 @@ fn Model.repository_made(mut m: Model, of: Layer, number: u64, status: u64, body
 
 /// Whether a repository can be made where one is looked for. A project names one by where others clone it from, which a new one does not have.
 fn Model.makes_repositories(m: Model, of: Layer) -> bool {
-    m.is_looking(of) && !(if of is .Dialog { m.dialog() is .Some(.NewProject) } else { m.open_project().is_some() })
+    m.is_looking(of) && !m.picks_for_project(of)
 }
 
 fn Model.disk_deed(mut m: Model, move deed: DiskDeed) {
@@ -129,14 +129,14 @@ fn Model.disk_place(m: Model, of: Layer) -> str {
         return match m.dialog() {
             .Some(.Repositories) => "dialog/middle/panel/fields/inside/repositories/walk"
             .Some(.NewProject) => "dialog/middle/panel/fields/inside/about/repositories/walk"
-            .Some(.NewFeedback) => "dialog/middle/panel/fields/inside/rest/inside/repositories/walk"
+            .Some(.NewEntry) => "dialog/middle/panel/fields/inside/rest/inside/repositories/walk"
             _ => "dialog/middle/panel/fields/inside/walk"
         }
     }
     match m.screen {
         .NewIdea => "$FIELDS_OF_IDEA/repositories/walk"
-        .Project { .. } => "$SHOWN_PLACE/overview/facts/inside/repositories/walk"
-        _ => "body/page/behind/sheet/scroll/content/repositories/walk"
+        .Project { view: .Backlog, .. } => "$ENTRIES_PLACE/repositories/walk"
+        _ => "$SHOWN_PLACE/overview/facts/inside/repositories/walk"
     }
 }
 

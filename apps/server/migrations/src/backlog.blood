@@ -1,0 +1,122 @@
+/// Feedback is called the backlog: its folder in a workspace, the pictures that went with a change, and the names of its events.
+namespace corvi_migrations
+
+const WAS: str = "feedback"
+/// The pictures of an entry, in the folder of the change that it became, and how its plan refers to them.
+const PICTURES_WERE: str = "feedback-images"
+const PICTURES: str = "backlog-images"
+const KINDS: [(str, str); 2] = [("feedback.created", "backlog.created"), ("feedback.converted", "backlog.converted")]
+
+/// Moves a folder to its new name. Where both are there, as after an older Corvi ran again, what is missing goes over, and what the
+/// new one has too stays where it is.
+fn move_folder(from: str, to: str, mut left: Vec<str>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let kind = kind_at(from)? ?? return
+    let there = kind_at(to)?
+    if there.is_none() { return std.sys.Fs.rename(from, to)? }
+    if kind != .Dir || there != .Some(.Dir) {
+        left.push(from.clone())
+        return
+    }
+    for name in corvi_base.names_in(from)? { move_folder("$from/$name", "$to/$name", mut left)? }
+    remove_if_empty(from)
+}
+
+/// The kind of an event, as it is called now.
+fn kind_now(kind: str) -> Option<str> {
+    for (old, new) in KINDS { if old == kind { return .Some(new.clone()) } }
+    .None
+}
+
+fn event_now(event: std.json.Value) -> Option<std.json.Value> {
+    let kind = kind_now(corvi_base.text_field(event, "kind") ?? "")?
+    .Some(corvi_base.with_field(event, "kind", corvi_base.text_value(kind)))
+}
+
+/// How the events tell of themselves, by their new names. One that was set by its new name already keeps that.
+fn levels_now(levels: std.json.Value) -> std.json.Value {
+    let next = levels.clone()
+    for (old, new) in KINDS {
+        let level = corvi_base.field(next, old) ?? continue
+        next = without(next, [old.clone()])
+        if corvi_base.field(next, new).is_none() { next = corvi_base.with_field(next, new, level) }
+    }
+    next
+}
+
+fn with_levels_now(settings: std.json.Value) -> std.json.Value { with_inner(settings, "notifications", { it => levels_now(it) }) }
+
+/// The config file, and the settings of each workspace in it.
+fn with_backlog_kinds(file: std.json.Value) -> std.json.Value {
+    with_items(with_levels_now(file), "workspaces", { one => with_inner(one, "settings", { it => with_levels_now(it) }) })
+}
+
+/// The pictures of a change, and the links to them in its plan.
+fn move_pictures(folder: str, mut left: Vec<str>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    move_folder("$folder/$PICTURES_WERE", "$folder/$PICTURES", mut left)?
+    if kind_at("$folder/$PICTURES")?.is_none() { return }
+    // The links to those that stayed are right.
+    let stays: Vec<str> = []
+    if kind_at("$folder/$PICTURES_WERE")?.is_some() {
+        for name in corvi_base.names_in("$folder/$PICTURES_WERE")? {
+            let link = ""
+            std.url.encode_component(mut link, name)
+            stays.push("$link)")
+        }
+    }
+    let plan = "$folder/PLAN.md"
+    if !is_file(plan)? { return }
+    let bytes = std.sys.Fs.read(plan)?
+    let Ok(text) = try std.text.from_utf8(bytes) else {
+        left.push(plan)
+        return
+    }
+    let next = ""
+    let is_first = true
+    for part in text.split("]($PICTURES_WERE/") {
+        if !is_first { next.push(if stays.any({ link => part.starts_with(link) }) { "]($PICTURES_WERE/" } else { "]($PICTURES/" }) }
+        is_first = false
+        next.push(part)
+    }
+    if next == text { return }
+    let real = std.sys.Fs.resolve(plan)?
+    corvi_base.write_with(real, next, std.sys.Fs.lstat(real)?.mode.to_u32() & 0o777)?
+}
+
+/// The files of the workspaces and projects on this computer that have the old word in them.
+fn files_that_say_it(config: corvi_settings.Config, places: corvi_places.Places) -> Vec<str> needs { std.sys.Fs } {
+    let found: Vec<str> = []
+    for workspace in config.workspaces {
+        if workspace.remote.is_some() { continue }
+        let folders: Vec<corvi_configuration.Folder> = [folder_of(workspace, places)]
+        for project in corvi_base.names_in("${places.projects}/${workspace.id}") ?? [] {
+            folders.push(corvi_configuration.Folder { source: .Project, origin: project.clone(), origin_label: project.clone(), path: "${places.projects}/${workspace.id}/$project" })
+        }
+        for folder in folders {
+            let there = corvi_configuration.read_folder(folder)
+            for file in there.files { if file.text.lower().contains(WAS) { found.push(file.path.clone()) } }
+            for skill in there.skills { if (skill.text ?? "").lower().contains(WAS) { found.push("${skill.path}/${corvi_configuration.SKILL}") } }
+        }
+    }
+    found
+}
+
+/// Gives what Corvi keeps its new names. What the user wrote is not changed: there the word can mean something else, so it is told.
+fn feedback_into_backlog(config: corvi_settings.Config, places: corvi_places.Places, mut reports: Vec<Report>) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let left: Vec<str> = []
+    for workspace in corvi_base.names_in(places.workspaces_data)? {
+        let folder = "${places.workspaces_data}/$workspace"
+        move_folder("$folder/$WAS", "$folder/backlog", mut left)?
+    }
+    for folder in change_folders(config)? { move_pictures(folder, mut left)? }
+    for path in days_of(places.state, "events")? { edit_lines(path, { it => event_now(it) })? }
+    if !left.is_empty() {
+        reports.push(Report { title: "Something of the backlog was left under its old name", detail: "${std.text.join(left, ", ")}: there is another of that name in the backlog, or it is not all text. Compare them, and keep what you need." })
+    }
+    let old = files_that_say_it(config, places)
+    if !old.is_empty() {
+        reports.push(Report {
+            title: if old.len() == 1 { "A file of yours says \"feedback\", which Corvi calls the backlog now" } else { "${old.len()} files of yours say \"feedback\", which Corvi calls the backlog now" }
+            detail: "${std.text.join(old, ", ")}: where the command corvi feedback or the tool feedback is meant, write backlog. The old names are gone."
+        })
+    }
+}

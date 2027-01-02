@@ -1,8 +1,8 @@
 /// Making a change of an entry: an idea whose plan is what the entry says, with its pictures and its repositories.
 /// Then the entry is done, and names the change.
-namespace corvi_feedback
+namespace corvi_backlog
 
-const IMAGES: str = "feedback-images"
+const IMAGES: str = "backlog-images"
 const LONGEST_TITLE: u64 = 80
 
 /// What others do for a change that is made here.
@@ -41,7 +41,7 @@ fn plan_of(entry: Entry) -> str {
     text.push("## Context\n\n")
     for (name, value) in [
         ("Kind", it.kind.clone()), ("Reported by", it.source.clone()), ("Reported at", it.created_at.clone()), ("Workspace", from.workspace), ("Project", it.project.clone()), ("Machine", from.machine), ("Change", from.change)
-        ("Repositories", std.text.join(paths, ", ")), ("Harness", from.harness), ("Agent", from.agent), ("Session", from.session), ("Tags", std.text.join(it.tags, ", ")), ("Waited for", std.text.join(it.waits_for, ", ")), ("Feedback entry", it.id.clone())
+        ("Repositories", std.text.join(paths, ", ")), ("Harness", from.harness), ("Agent", from.agent), ("Session", from.session), ("Tags", std.text.join(it.tags, ", ")), ("Waited for", std.text.join(it.waits_for, ", ")), ("Backlog entry", it.id.clone())
     ] { if !value.is_empty() { text.push("- $name: $value\n") } }
     if !it.comments.is_empty() {
         text.push("\n## Comments\n\n")
@@ -80,7 +80,7 @@ fn create_change(entry: Entry, repositories: [std.json.Value], workspace: str) -
     needs { corvi_base.Commands, corvi_changes.Changes, corvi_changes.Projects, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock } fails { corvi_base.Refusal } {
     let title = title_of(entry)
     let slug = corvi_changes.slug(title, 60)
-    let suggested = corvi_api.SuggestedNames { id: if slug.is_empty() { "feedback" } else { slug } }
+    let suggested = corvi_api.SuggestedNames { id: if slug.is_empty() { "backlog" } else { slug } }
     corvi_changes.create(corvi_api.NewChange { title, suggested: .Some(suggested), workspace: workspace.clone(), project: entry.it.project.clone() }, repositories)?
 }
 
@@ -103,7 +103,7 @@ pub fn convert(workspace: str, id: str, by: Converter) -> Converted
         Entries, Starts, corvi_base.Commands, corvi_base.News, corvi_changes.Changes, corvi_changes.Projects, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Stdio
     } fails { corvi_base.Refusal } {
     if Entries.find(workspace, id)?.became() is .Some(change) {
-        if change.state == "inactive" { fail corvi_base.conflict("feedback $id is already the change ${change.id}, which is inactive: activate that instead") }
+        if change.state == "inactive" { fail corvi_base.conflict("backlog entry $id is already the change ${change.id}, which is inactive: activate that instead") }
     }
     let entry = Entries.take(workspace, id)?
     defer Entries.let_go(workspace, id)
@@ -129,15 +129,15 @@ pub fn convert(workspace: str, id: str, by: Converter) -> Converted
     corvi_base.News.announce("changes")
     let marked = try Entries.edit(workspace, id, { now =>
         let record = if by == .User { corvi_base.without_field(now.record, "pickup") } else { now.record.clone() }
-        .Ok(with_text(corvi_base.with_field(record, "status", value_of(corvi_api.FeedbackStatus.Done)), "convertedTo", change.id))
+        .Ok(with_text(corvi_base.with_field(record, "status", value_of(corvi_api.BacklogStatus.Done)), "convertedTo", change.id))
     })
     let done = match marked {
         .Ok(it) => it
-        .Err(refusal) => fail corvi_base.broken("feedback $id became the change ${change.id}, but could not be marked as converted: ${refusal.message()}")
+        .Err(refusal) => fail corvi_base.broken("backlog entry $id became the change ${change.id}, but could not be marked as converted: ${refusal.message()}")
     }
-    corvi_base.News.announce("feedback")
-    corvi_event_log.EventLog.record(corvi_event_log.Happening { kind: "feedback.converted", title: "Feedback became the change ${title_of(entry)}", workspace: workspace.clone(), project: entry.it.project.clone(), change: change.id.clone() })
+    corvi_base.News.announce("backlog")
+    corvi_event_log.EventLog.record(corvi_event_log.Happening { kind: "backlog.converted", title: "A backlog entry became the change ${title_of(entry)}", workspace: workspace.clone(), project: entry.it.project.clone(), change: change.id.clone() })
     Converted { entry: done, change, problem }
 }
 
-fn complain(entry: Entry, change: corvi_changes.Change, why: str) needs { std.sys.Clock, std.sys.Stdio } { corvi_base.complain("feedback ${entry.it.id} → ${change.id}: $why") }
+fn complain(entry: Entry, change: corvi_changes.Change, why: str) needs { std.sys.Clock, std.sys.Stdio } { corvi_base.complain("backlog entry ${entry.it.id} → ${change.id}: $why") }

@@ -37,7 +37,7 @@ test "a paste in a terminal that finds nothing says so at once, and not before t
     assert d.m.paste_found([], true) == DRAW && d.m.notice == NOTHING_TO_PASTE && d.sent().is_empty()
 }
 
-test "text pasted in feedback stays text when no picture's file was copied" {
+test "text pasted in a backlog entry stays text when no picture's file was copied" {
     let m = Model.opened()
     m.lay_out(NEW_DETAILS, "markdown", "")
     m.triage.unsure = "/usr/bin"

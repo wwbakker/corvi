@@ -1,4 +1,4 @@
-/// The made-up work: changes with their workflows, terminals and dashboards, projects, questions, events and feedback.
+/// The made-up work: changes with their workflows, terminals and dashboards, projects, questions, events and backlog.
 namespace corvi_desktop
 
 /// The moment at which it is as it is.
@@ -270,42 +270,42 @@ fn sample_events() -> Vec<corvi_api.LoggedEvent> {
     out
 }
 
-fn sample_entries() -> Vec<corvi_api.FeedbackEntry> {
+fn sample_entries() -> Vec<corvi_api.BacklogEntry> {
     let api = corvi_api.CheckoutSpec { path: "/home/you/code/example-api", repository: "github.com/example/example-api" }
     [
         sample_entry("terminal-button", "improvement", "open", "The new terminal button is far from the tabs", "2026-11-20T12:30:00Z")
-        corvi_api.FeedbackEntry {
-            source: "agent", tags: ["workflow", "changes list"], pickup: .Some(corvi_api.FeedbackPickup { workflow: "workspace:feature" }), details: "`corvi workflow step` says why it halted, and the row only that it did.\n\n- **Now:** a dot\n- **Better:** the reason, shortened"
+        corvi_api.BacklogEntry {
+            source: "agent", tags: ["workflow", "changes list"], pickup: .Some(corvi_api.BacklogPickup { workflow: "workspace:feature" }), details: "`corvi workflow step` says why it halted, and the row only that it did.\n\n- **Now:** a dot\n- **Better:** the reason, shortened"
             comments: [
-                corvi_api.FeedbackComment { id: "c1", source: "user", agent: "", text: "Also when a person has to do the step.", status: "", created_at: "2026-11-20T11:05:00Z" }
-                corvi_api.FeedbackComment { id: "c2", source: "agent", agent: "claude", text: "The pointer has the label already, so this is only the row.", status: "", created_at: "2026-11-20T13:12:00Z" }
+                corvi_api.BacklogComment { id: "c1", source: "user", agent: "", text: "Also when a person has to do the step.", status: "", created_at: "2026-11-20T11:05:00Z" }
+                corvi_api.BacklogComment { id: "c2", source: "agent", agent: "claude", text: "The pointer has the label already, so this is only the row.", status: "", created_at: "2026-11-20T13:12:00Z" }
             ]
-            metadata: corvi_api.FeedbackOrigin { workspace: "default", machine: "workstation", change: "PROJ-128", repositories: [api], harness: "harness:claude", agent: "claude", session: "Retry the webhook" }
+            metadata: corvi_api.BacklogOrigin { workspace: "default", machine: "workstation", change: "PROJ-128", repositories: [api], harness: "harness:claude", agent: "claude", session: "Retry the webhook" }
             ..sample_entry("halted-row", "idea", "open", "Say why a step is halted in the change's row", "2026-11-20T09:20:00Z")
         }
-        corvi_api.FeedbackEntry {
-            pickup: .Some(corvi_api.FeedbackPickup { workflow: "workspace:feature" }), tags: ["git"], waits_for: ["PROJ-117", "halted-row", "done-sound"]
+        corvi_api.BacklogEntry {
+            pickup: .Some(corvi_api.BacklogPickup { workflow: "workspace:feature" }), tags: ["git"], waits_for: ["PROJ-117", "halted-row", "done-sound"]
             waits: [
-                corvi_api.FeedbackWait { id: "PROJ-117", title: "Keep the scroll of a long list", state: "finished", why: "is completed", kind: "change" }
-                corvi_api.FeedbackWait { id: "halted-row", title: "Say why a step is halted in the change's row", state: "waiting", why: "is open", kind: "entry" }
-                corvi_api.FeedbackWait { id: "done-sound", title: "A sound when an agent is done", state: "stuck", why: "was dismissed", kind: "entry" }
+                corvi_api.BacklogWait { id: "PROJ-117", title: "Keep the scroll of a long list", state: "finished", why: "is completed", kind: "change" }
+                corvi_api.BacklogWait { id: "halted-row", title: "Say why a step is halted in the change's row", state: "waiting", why: "is open", kind: "entry" }
+                corvi_api.BacklogWait { id: "done-sound", title: "A sound when an agent is done", state: "stuck", why: "was dismissed", kind: "entry" }
             ]
             ..sample_entry("renamed-branch", "issue", "open", "A renamed branch keeps its old name in the header", "2026-11-19T10:00:00Z")
         }
-        corvi_api.FeedbackEntry {
+        corvi_api.BacklogEntry {
             // From before entries had a project.
-            project: "", source: "agent", waits_for: ["halted-row"], waits: [corvi_api.FeedbackWait { id: "halted-row", title: "Say why a step is halted in the change's row", state: "waiting", why: "is open", kind: "entry" }]
+            project: "", source: "agent", waits_for: ["halted-row"], waits: [corvi_api.BacklogWait { id: "halted-row", title: "Say why a step is halted in the change's row", state: "waiting", why: "is open", kind: "entry" }]
             ..sample_entry("diff-plus", "issue", "open", "Copying from the diff takes the plus signs along", "2026-11-18T10:00:00Z")
         }
-        corvi_api.FeedbackEntry { converted_to: "PROJ-131", ..sample_entry("remember-view", "idea", "done", "Remember which view was open for each change", "2026-11-13T10:00:00Z") }
-        corvi_api.FeedbackEntry { converted_to: "PROJ-122", ..sample_entry("keys-help", "idea", "done", "I forget which keys a page has", "2026-11-12T16:00:00Z") }
-        corvi_api.FeedbackEntry { merged_into: "keys-help", ..sample_entry("keys-list", "idea", "done", "One list of every key", "2026-11-12T15:00:00Z") }
+        corvi_api.BacklogEntry { converted_to: "PROJ-131", ..sample_entry("remember-view", "idea", "done", "Remember which view was open for each change", "2026-11-13T10:00:00Z") }
+        corvi_api.BacklogEntry { converted_to: "PROJ-122", ..sample_entry("keys-help", "idea", "done", "I forget which keys a page has", "2026-11-12T16:00:00Z") }
+        corvi_api.BacklogEntry { merged_into: "keys-help", ..sample_entry("keys-list", "idea", "done", "One list of every key", "2026-11-12T15:00:00Z") }
         sample_entry("done-sound", "idea", "dismissed", "A sound when an agent is done", "2026-11-12T10:00:00Z")
     ]
 }
 
-priv fn sample_entry(id: str, kind: str, status: str, description: str, created_at: str) -> corvi_api.FeedbackEntry {
-    corvi_api.FeedbackEntry { id: id.clone(), kind: kind.clone(), status: status.clone(), source: "user", description: description.clone(), tags: [], images: [], created_at: created_at.clone(), updated_at: created_at.clone(), project: "the-interface", metadata: corvi_api.FeedbackOrigin { workspace: "default", repositories: [] } }
+priv fn sample_entry(id: str, kind: str, status: str, description: str, created_at: str) -> corvi_api.BacklogEntry {
+    corvi_api.BacklogEntry { id: id.clone(), kind: kind.clone(), status: status.clone(), source: "user", description: description.clone(), tags: [], images: [], created_at: created_at.clone(), updated_at: created_at.clone(), project: "the-interface", metadata: corvi_api.BacklogOrigin { workspace: "default", repositories: [] } }
 }
 
 // --- The cards of a dashboard

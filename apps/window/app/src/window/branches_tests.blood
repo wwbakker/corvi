@@ -469,7 +469,7 @@ test "a project that is closed is nowhere, and nothing leads to its page" {
     m.update(.Back)
     assert m.screen == .Workspace { at: 0, view: .Projects } && m.listed() == [1, 3]
     // Nor does it start there the next time.
-    assert m.home() == .Project { at: 0, view: .Overview }
+    assert m.home() == .Project { at: 0, view: .Backlog }
 }
 
 test "closing a project asks first when that ends terminals" {

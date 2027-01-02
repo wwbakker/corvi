@@ -234,7 +234,7 @@ fn Model.reopen_change(mut m: Model) {
     m.wishes.push(Wish { request: corvi_core.Request { method: "POST", path: "${change_path(id)}/reopen", body: "{}" }, then: .Provisioned { idea: .None } })
 }
 
-/// Go on with an inactive change; one that is activated from an entry of feedback can get an agent at once.
+/// Go on with an inactive change; one that is activated from a backlog entry can get an agent at once.
 fn Model.activate_change(mut m: Model, id: str, starts_agent: bool, entry: str) {
     if m.at_work.contains(id) { return }
     m.at_work.push(id.clone())
@@ -252,7 +252,7 @@ fn Model.activated(mut m: Model, change: str, entry: str, status: u64, body: str
         if !entry.is_empty() && m.entry == entry { m.triage.problem = why } else { m.notice = why }
         return
     }
-    for what in [corvi_core.Topic.Changes, .Feedback, .Questions] { m.outdate(what) }
+    for what in [corvi_core.Topic.Changes, .Backlog, .Questions] { m.outdate(what) }
     let Ok(it) = try std.json.decode<corvi_api.ChangeActivated>(body) else { return }
     let name = corvi_core.plain(change)
     let has_started = it.agent_started == .Some(true)
@@ -330,19 +330,19 @@ fn Model.provisioned(mut m: Model, idea: Option<u64>, status: u64, body: str) {
 
 // --- The repositories picked for an idea or a change
 
-/// The repositories that are being picked: for the new idea or the open feedback entry, for a new entry, or for the change or project
+/// The repositories that are being picked: for the new idea or the open backlog entry, for a new entry, or for the change or project
 /// that a dialog is about.
 fn Model.repositories_in(m: Model, of: Layer) -> view Vec<corvi_api.CheckoutSpec> from m {
     match of {
-        .Dialog => if m.dialog() is .Some(.NewFeedback) { m.triage.new_repositories } else { m.over.picked }
-        .Page => if m.screen is .Feedback { m.triage.repositories } else { m.idea.repositories }
+        .Dialog => if m.dialog() is .Some(.NewEntry) { m.triage.new_repositories } else { m.over.picked }
+        .Page => if m.is_entry_shown() { m.triage.repositories } else { m.idea.repositories }
     }
 }
 
 priv fn Model.edit_repositories(mut m: Model, of: Layer, edit: (mut Vec<corvi_api.CheckoutSpec>) -> ()) {
     match of {
-        .Dialog => if m.dialog() is .Some(.NewFeedback) { edit(mut m.triage.new_repositories) } else { edit(mut m.over.picked) }
-        .Page => if m.screen is .Feedback { edit(mut m.triage.repositories) } else { edit(mut m.idea.repositories) }
+        .Dialog => if m.dialog() is .Some(.NewEntry) { edit(mut m.triage.new_repositories) } else { edit(mut m.over.picked) }
+        .Page => if m.is_entry_shown() { edit(mut m.triage.repositories) } else { edit(mut m.idea.repositories) }
     }
 }
 
@@ -358,13 +358,13 @@ fn Model.recent_workspace(m: Model, of: Layer) -> Option<str> {
         return match m.dialog() {
             .Some(.Repositories) => if m.open_change() is .Some(at) { .Some(m.workspace_id(m.changes[at].workspace)) } else { .None }
             .Some(.NewProject) => .Some(m.new_project_workspace())
-            .Some(.NewFeedback) => .Some(m.new_entry_workspace())
+            .Some(.NewEntry) => .Some(m.new_entry_workspace())
             _ => .None
         }
     }
     match m.screen {
         .NewIdea => .Some(m.idea_workspace())
-        .Feedback => if m.open_entry() is .Some(one) { .Some(one.metadata.workspace.clone()) } else { .None }
+        .Project { view: .Backlog, .. } => if m.is_entry_shown() && m.open_entry() is .Some(one) { .Some(one.metadata.workspace.clone()) } else { .None }
         .Project { at, view: .Overview } => if at < m.projects.len() { .Some(m.projects[at].workspace.clone()) } else { .None }
         _ => .None
     }

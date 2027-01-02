@@ -8,7 +8,7 @@ test "what is pasted into a text is drawn at once, and with nothing to paste the
     assert m.paste_into("plan", "") && m.words("plan") == "two" && m.notice == NOTHING_TO_PASTE && !m.triage.wants_picture
 }
 
-test "in feedback a paste is drawn too, unless it may be a picture, which is looked for" {
+test "in a backlog entry a paste is drawn too, unless it may be a picture, which is looked for" {
     let m = Model.opened()
     m.lay_out(NEW_DETAILS, "markdown", "")
     if !std.os.macos() { assert m.paste_into(NEW_DETAILS, "two") && m.words(NEW_DETAILS) == "two" && !m.triage.wants_picture }
@@ -33,8 +33,8 @@ test "the keys of a terminal copy, cut and paste in a field of one line, on a pa
     let both = ui.Mods { cmd: true, shift: true }
     let all: ui.Input = .Key { key: .Char { ch: 'a' }, mods: ui.Mods { cmd: true } }
     let places = [
-        (Msg.Go(.Feedback), Field.FeedbackSearch, place_of("body/page/behind/sheet/scroll/content/filters/search/field"))
-        (Msg.Show(.NewFeedback), Field.EntryTitle, scrolled_field("description"))
+        (Msg.Go(.Project { at: 1, view: .Backlog }), Field.BacklogSearch, place_of("$ENTRIES_PLACE/filters/search/field"))
+        (Msg.Show(.NewEntry), Field.EntryTitle, scrolled_field("description"))
     ]
     for (open, field, id) in places {
         let d = Desk.opened([open.clone(), .Type { field, text: "one" }])
@@ -59,10 +59,10 @@ test "the keys of a terminal copy, cut and paste in a field of one line, on a pa
     }
 }
 
-test "with nothing to type in, those keys paste a picture in feedback, and do nothing on another page" {
+test "with nothing to type in, those keys paste a picture in a backlog entry, and do nothing on another page" {
     if std.os.macos() { return }
     for (key, mods) in [(ui.KeyIn.Char { ch: 'v' }, ui.Mods { cmd: true, shift: true }), (ui.KeyIn.Insert, ui.Mods { shift: true })] {
-        for (open, has_pictures) in [(Msg.Show(.NewFeedback), true), (Msg.Go(.Archive), false)] {
+        for (open, has_pictures) in [(Msg.Show(.NewEntry), true), (Msg.Go(.Archive), false)] {
             let d = Desk.opened([open.clone()])
             assert d.w.focused().is_none()
             let _ = d.clip(key, mods)
@@ -72,7 +72,7 @@ test "with nothing to type in, those keys paste a picture in feedback, and do no
 }
 
 test "a text that got the keyboard after one of those keys does not get the key" {
-    let d = Desk.opened([.Show(.NewFeedback)])
+    let d = Desk.opened([.Show(.NewEntry)])
     let Some(r) = d.w.rect_of(d.m.pads_on_screen()[0].1.child("pad")) else { assert false; return }
     d.click_at(r.x + 20.0, r.y + 15.0)
     for clip in [FieldClip.Copy, FieldClip.Cut, FieldClip.Paste] {
@@ -85,7 +85,7 @@ test "a text that got the keyboard after one of those keys does not get the key"
 test "those keys leave the leader's keys up, and the opening as it is" {
     if std.os.macos() { return }
     let both = ui.Mods { cmd: true, shift: true }
-    let d = Desk.opened([.Go(.Feedback)])
+    let d = Desk.opened([.Go(.Project { at: 1, view: .Backlog })])
     d.lead_with("")
     assert d.m.leader.is_on
     for (key, mods) in [(ui.KeyIn.Char { ch: 'c' }, both), (ui.KeyIn.Char { ch: 'v' }, both), (ui.KeyIn.Insert, ui.Mods { cmd: true })] {
@@ -102,7 +102,7 @@ test "those keys leave the leader's keys up, and the opening as it is" {
 test "a text of more lines in a dialog keeps those keys to itself" {
     if std.os.macos() { return }
     let both = ui.Mods { cmd: true, shift: true }
-    let d = Desk.opened([.Show(.NewFeedback)])
+    let d = Desk.opened([.Show(.NewEntry)])
     let _ = d.m.paste_into(NEW_DETAILS, "two")
     d.show()
     let Some(r) = d.w.rect_of(d.m.pads_on_screen()[0].1.child("pad")) else { assert false; return }

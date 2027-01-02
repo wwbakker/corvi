@@ -1,4 +1,4 @@
-namespace corvi_feedback
+namespace corvi_backlog
 
 /// Everything an entry needs, in a folder of the test's own.
 struct Bench {
@@ -52,7 +52,7 @@ fn json(text: str) -> std.json.Value { std.json.Value.parse(text) ?? .Null }
 
 /// An edit as a client sends it.
 fn sent_edit(workspace: str, id: str, body: str, note: Option<Remark>) -> Entry needs { Entries, corvi_changes.Changes, corvi_changes.Projects } fails { corvi_base.Refusal } {
-    edit(workspace, id, corvi_base.read_sent<corvi_api.FeedbackPatch>(body, ["details", "pickup"])?, json(body), note)?
+    edit(workspace, id, corvi_base.read_sent<corvi_api.BacklogPatch>(body, ["details", "pickup"])?, json(body), note)?
 }
 
 fn why<T>(result: Result<T, corvi_base.Refusal>) -> str { match result { .Ok(_) => "", .Err(it) => it.message() } }
@@ -81,7 +81,7 @@ test "tags and repositories are kept once, and what no change could have is refu
 
 test "entries list in the order they were written, and each write is kept" {
     provide { std.sys.Host } {
-        let folder = std.r#test.TempDir.with_prefix("corvi-feedback")?
+        let folder = std.r#test.TempDir.with_prefix("corvi-backlog")?
         defer folder.close_quiet()
         let bench = Bench.open(folder.path())?
         defer Bench.close(move bench)
@@ -91,11 +91,11 @@ test "entries list in the order they were written, and each write is kept" {
             made.reverse()
             assert ids(Entries.all("alpha")?) == made
             assert Entries.all("beta")?.is_empty() && !why(try Entries.all("../alpha")).is_empty()
-            std.test.assert_eq("empty", why(try Entries.create(said("  "))), "feedback needs a description")
+            std.test.assert_eq("empty", why(try Entries.create(said("  "))), "a backlog entry needs a description")
 
             // An entry from before there were comments, with something of the user's own.
             let id = "20200102-030405-abcd"
-            let file = "${folder.path()}/data/alpha/feedback/$id.json"
+            let file = "${folder.path()}/data/alpha/backlog/$id.json"
             write(file, "{\"id\":\"$id\",\"kind\":\"idea\",\"status\":\"open\",\"source\":\"user\",\"description\":\"Old\",\"tags\":[],\"images\":[],\"metadata\":{\"workspace\":\"alpha\",\"repositories\":[],\"mine\":1},\"createdAt\":\"2020-01-02T03:04:05.000Z\",\"updatedAt\":\"2020-01-02T03:04:05.000Z\",\"own\":true}")?
             let one = comment("alpha", id, Remark { text: " First " })?
             let two = comment("alpha", id, Remark { text: "Second", source: .Agent, agent: "pi" })?
@@ -108,17 +108,17 @@ test "entries list in the order they were written, and each write is kept" {
             assert corvi_base.flag_field(kept, "own") == .Some(true) && corvi_base.field(corvi_base.field(kept, "metadata") ?? .Null, "mine").is_some()
 
             // One that does not read is no entry, and stays as it is.
-            write("${folder.path()}/data/alpha/feedback/20200102-030405-dddd.json", "{ no")?
+            write("${folder.path()}/data/alpha/backlog/20200102-030405-dddd.json", "{ no")?
             assert Entries.all("alpha")?.len() == 6
-            std.test.assert_eq("unreadable", why(try comment("alpha", "20200102-030405-dddd", Remark { text: "x" })), "feedback 20200102-030405-dddd is not a readable entry")
-            std.test.assert_eq("none", why(try Entries.find("alpha", "../secret")), "no feedback entry ../secret")
+            std.test.assert_eq("unreadable", why(try comment("alpha", "20200102-030405-dddd", Remark { text: "x" })), "backlog entry 20200102-030405-dddd is not a readable entry")
+            std.test.assert_eq("none", why(try Entries.find("alpha", "../secret")), "no backlog entry ../secret")
         }
     }
 }
 
 test "an edit changes what it names, and a mark for the orchestrator needs what an agent needs" {
     provide { std.sys.Host } {
-        let folder = std.r#test.TempDir.with_prefix("corvi-feedback")?
+        let folder = std.r#test.TempDir.with_prefix("corvi-backlog")?
         defer folder.close_quiet()
         let bench = Bench.open(folder.path())?
         defer Bench.close(move bench)
@@ -127,13 +127,13 @@ test "an edit changes what it names, and a mark for the orchestrator needs what 
             let after = sent_edit("alpha", id, "{\"description\":\" After \",\"details\":null,\"tags\":[\"b\",\"b\"],\"metadata\":{\"agent\":\" \",\"machine\":\"other\",\"workspace\":\"beta\"}}", .None)?
             assert after.it.description == "After" && after.it.details.is_empty() && corvi_base.field(after.record, "details") is .None
             assert after.it.tags == ["b"] && after.it.kind == "issue"
-            assert after.it.metadata == corvi_api.FeedbackOrigin { workspace: "alpha", machine: "other", repositories: [] }
+            assert after.it.metadata == corvi_api.BacklogOrigin { workspace: "alpha", machine: "other", repositories: [] }
             for key in ["machine", "changeId", "harness", "agent", "sessionName"] {
                 assert corvi_base.field(corvi_base.field(sent_edit("alpha", id, "{\"metadata\":{\"$key\":\"x\"}}", .None)?.record, "metadata") ?? .Null, key) == .Some(corvi_base.text_value("x"))
                 assert corvi_base.field(corvi_base.field(sent_edit("alpha", id, "{\"metadata\":{\"$key\":null}}", .None)?.record, "metadata") ?? .Null, key) is .None
             }
             for (body, message) in [
-                ("{\"description\":\" \"}", "feedback needs a description"), ("{\"status\":\"later\"}", "unknown status: later"), ("{\"kind\":\"wish\"}", "unknown kind: wish")
+                ("{\"description\":\" \"}", "a backlog entry needs a description"), ("{\"status\":\"later\"}", "unknown status: later"), ("{\"kind\":\"wish\"}", "unknown kind: wish")
                 ("{\"tags\":\"a\"}", "\"tags\" has to be a list"), ("{\"pickup\":{\"workflow\":\"feature\"}}", "automated pickup needs a repository"), ("{\"pickup\":{\"workflow\":\" \"}}", "automated pickup needs a workflow")
             ] { std.test.assert_eq(body, why(try sent_edit("alpha", id, body, .None)), message) }
             // A note comes with the status that it explains, or neither is kept.
@@ -144,10 +144,10 @@ test "an edit changes what it names, and a mark for the orchestrator needs what 
             assert done.it.status == DONE && done.it.comments[0].status == DONE && done.it.comments[0].text == "Fixed"
 
             let marked = sent_edit("alpha", id, "{\"metadata\":{\"repositories\":[{\"path\":\"/a\",\"location\":\"new\",\"branch\":{\"kind\":\"change\"}}]},\"pickup\":{\"workflow\":\" feature \"}}", .None)?
-            assert marked.it.pickup == .Some(corvi_api.FeedbackPickup { workflow: "feature" })
+            assert marked.it.pickup == .Some(corvi_api.BacklogPickup { workflow: "feature" })
             std.test.assert_eq("the last one", why(try sent_edit("alpha", id, "{\"metadata\":{\"repositories\":[]}}", .None)), "automated pickup needs a repository")
             assert sent_edit("alpha", id, "{\"pickup\":null}", .None)?.it.pickup is .None
-            std.test.assert_eq("no project", why(try sent_edit("alpha", id, "{\"project\":\" \"}", .None)), "feedback needs a project")
+            std.test.assert_eq("no project", why(try sent_edit("alpha", id, "{\"project\":\" \"}", .None)), "a backlog entry needs a project")
             let moved = sent_edit("alpha", id, "{\"project\":\" other \"}", .None)?
             assert moved.it.project == "other" && corvi_base.text_field(moved.record, "project") == .Some("other")
 
@@ -163,7 +163,7 @@ test "an edit changes what it names, and a mark for the orchestrator needs what 
 
 test "a merge gathers what the others say, and writes nothing when it is refused" {
     provide { std.sys.Host } {
-        let folder = std.r#test.TempDir.with_prefix("corvi-feedback")?
+        let folder = std.r#test.TempDir.with_prefix("corvi-backlog")?
         defer folder.close_quiet()
         let bench = Bench.open(folder.path())?
         defer Bench.close(move bench)
@@ -173,7 +173,7 @@ test "a merge gathers what the others say, and writes nothing when it is refused
             for id in [target.clone(), source.clone()] { let _ = Entries.add_image("alpha", id, "x/shot.png", .Bytes { bytes: std.slice.to_vec(std.bytes.of_str(id)) })? }
             let _ = sent_edit("alpha", source, "{\"status\":\"open\",\"pickup\":{\"workflow\":\"feature\"}}", .Some(Remark { text: "Me too" }))?
             let _ = Entries.take("alpha", source)?
-            std.test.assert_eq("taken", why(try Entries.merge("alpha", target, [source.clone()])), "feedback $source is being turned into a change")
+            std.test.assert_eq("taken", why(try Entries.merge("alpha", target, [source.clone()])), "backlog entry $source is being turned into a change")
             assert why(try Entries.delete("alpha", source)).contains("is being turned into a change")
             Entries.let_go("alpha", source)
             assert Entries.find("alpha", target)?.it.images == ["shot.png"]
@@ -181,11 +181,11 @@ test "a merge gathers what the others say, and writes nothing when it is refused
             let entry = Entries.merge("alpha", target, [source.clone()])?
             std.test.assert_eq("details", entry.it.details, "### Merged from $source\n\nAlso slow\n\nIn the list.")
             assert entry.it.project == "shop" && entry.it.tags == ["speed", "list"] && entry.it.images == ["shot.png", "shot-1.png"] && entry.it.metadata.repositories.len() == 1
-            assert entry.it.comments[0].status.is_empty() && entry.it.pickup == .Some(corvi_api.FeedbackPickup { workflow: "feature" })
+            assert entry.it.comments[0].status.is_empty() && entry.it.pickup == .Some(corvi_api.BacklogPickup { workflow: "feature" })
             assert corvi_base.read_if_there(image_path("alpha", entry, "shot-1.png")?)? == .Some(source.clone())
             let left = Entries.find("alpha", source)?
             assert left.it.status == DONE && left.it.merged_into == target && left.it.pickup is .None
-            std.test.assert_eq("again", why(try Entries.merge("alpha", target, [source.clone()])), "feedback $source was already merged into $target")
+            std.test.assert_eq("again", why(try Entries.merge("alpha", target, [source.clone()])), "backlog entry $source was already merged into $target")
             assert why(try sent_edit("alpha", source, "{\"pickup\":{\"workflow\":\"x\"}}", .None)).contains("mark that one instead")
 
             assert Entries.remove_image("alpha", target, "shot.png")?.it.images == ["shot-1.png"]
@@ -193,7 +193,7 @@ test "a merge gathers what the others say, and writes nothing when it is refused
             let own = Entries.edit("alpha", target, { it => .Ok(with_images(it, ["../$source.json"])) })?
             assert (try image_path("alpha", own, "../$source.json")) is .Err(_)
             Entries.delete("alpha", target)?
-            assert !is_at("${folder.path()}/data/alpha/feedback/$target") && !is_at("${folder.path()}/data/alpha/feedback/$target.json")
+            assert !is_at("${folder.path()}/data/alpha/backlog/$target") && !is_at("${folder.path()}/data/alpha/backlog/$target.json")
         }
     }
 }
@@ -216,7 +216,7 @@ test "a file whose words are none of ours, or whose repository is none, is refus
 
 test "a title is the first line, and a plan says all that the entry said" {
     let entry = read_entry(json("{\"id\":\"i\",\"kind\":\"idea\",\"status\":\"open\",\"source\":\"user\",\"description\":\"Darker\\nAt night.\",\"details\":\"More.\",\"tags\":[\"a\",\"b\"],\"images\":[\"a b.png\"],\"comments\":[{\"id\":\"c\",\"source\":\"agent\",\"agent\":\"pi\",\"text\":\"one\\ntwo\",\"status\":\"done\",\"createdAt\":\"T2\"}],\"metadata\":{\"workspace\":\"w\",\"repositories\":[]},\"createdAt\":\"T1\",\"updatedAt\":\"T1\"}"))?
-    std.test.assert_eq("plan", plan_of(entry), "# Darker\n\nDarker\nAt night.\n\n## Details\n\nMore.\n\n## Context\n\n- Kind: idea\n- Reported by: user\n- Reported at: T1\n- Workspace: w\n- Tags: a, b\n- Feedback entry: i\n\n## Comments\n\n- pi, T2, marked done: one\n  two\n\n## Images\n\n![a b.png](feedback-images/a%20b.png)\n")
+    std.test.assert_eq("plan", plan_of(entry), "# Darker\n\nDarker\nAt night.\n\n## Details\n\nMore.\n\n## Context\n\n- Kind: idea\n- Reported by: user\n- Reported at: T1\n- Workspace: w\n- Tags: a, b\n- Backlog entry: i\n\n## Comments\n\n- pi, T2, marked done: one\n  two\n\n## Images\n\n![a b.png](backlog-images/a%20b.png)\n")
     let long = entry.clone()
     long.it.description = std.text.repeat("é", 81)
     assert title_of(long) == "${std.text.repeat("é", 79)}…"
@@ -232,7 +232,7 @@ fn marked(text: str) -> str needs { Entries } fails { corvi_base.Refusal } {
 
 test "an entry becomes one change, which has its workflow, and only the orchestrator leaves the mark" {
     provide { std.sys.Host } {
-        let folder = std.r#test.TempDir.with_prefix("corvi-feedback")?
+        let folder = std.r#test.TempDir.with_prefix("corvi-backlog")?
         defer folder.close_quiet()
         let root = folder.path().clone()
         let bench = Bench.open(root)?
@@ -246,13 +246,13 @@ test "an entry becomes one change, which has its workflow, and only the orchestr
             assert entry.it.images == ["shot.png"]
             assert !why(try create(said("x"), ["$root/nothing.png"])).is_empty() && Entries.all("alpha")?.len() == 1
             // A picture that is gone leaves no change behind.
-            std.sys.Fs.rename("$root/data/alpha/feedback/${entry.it.id}/shot.png", "$root/away.png")?
+            std.sys.Fs.rename("$root/data/alpha/backlog/${entry.it.id}/shot.png", "$root/away.png")?
             assert (try convert("alpha", entry.it.id, .User)) is .Err(.Broken { .. })
             assert corvi_changes.Changes.find("fix-it")?.is_none() && !is_at("$root/changes/fix-it")
-            std.sys.Fs.rename("$root/away.png", "$root/data/alpha/feedback/${entry.it.id}/shot.png")?
+            std.sys.Fs.rename("$root/away.png", "$root/data/alpha/backlog/${entry.it.id}/shot.png")?
             let done = convert("alpha", entry.it.id, .User)?
             assert done.change.id == "fix-it" && done.change.project == "shop" && done.problem is .None && done.entry.it.status == DONE && done.entry.it.converted_to == "fix-it"
-            assert is_at("$root/changes/fix-it/feedback-images/shot.png") && corvi_changes.read_file(done.change, corvi_changes.PLAN).starts_with("# Fix it\n")
+            assert is_at("$root/changes/fix-it/backlog-images/shot.png") && corvi_changes.read_file(done.change, corvi_changes.PLAN).starts_with("# Fix it\n")
             assert (try convert("alpha", entry.it.id, .User)) is .Err(.Conflict { .. })
 
             let second = marked("Fix it")?
@@ -260,9 +260,9 @@ test "an entry becomes one change, which has its workflow, and only the orchestr
             assert again.change.id == "fix-it-2" && again.problem == .Some("no workflow \"gone\"") && again.entry.it.pickup is .None
             let third = marked("!!")?
             let picked = convert("alpha", third, .Orchestrator)?
-            assert picked.change.id == "feedback" && picked.change.project == "shop" && picked.entry.it.pickup.is_some()
+            assert picked.change.id == "backlog" && picked.change.project == "shop" && picked.entry.it.pickup.is_some()
             assert bench.asked.with_mutex { mut all => all.clone() } == ["fix-it:", "fix-it-2:gone"]
-            assert why(try sent_edit("alpha", third, "{\"pickup\":null}", .None)).contains("is already the change feedback")
+            assert why(try sent_edit("alpha", third, "{\"pickup\":null}", .None)).contains("is already the change backlog")
         }
     }
 }
@@ -299,7 +299,7 @@ fn put_change(root: str, id: str, state: str) needs { std.sys.Fs } fails { std.s
 
 test "what an entry waits for is finished, still to be done, or stuck, and never finished because it cannot be read" {
     provide { std.sys.Host } {
-        let folder = std.r#test.TempDir.with_prefix("corvi-feedback")?
+        let folder = std.r#test.TempDir.with_prefix("corvi-backlog")?
         defer folder.close_quiet()
         let root = folder.path().clone()
         let bench = Bench.open(root)?
@@ -315,7 +315,7 @@ test "what an entry waits for is finished, still to be done, or stuck, and never
             }
 
             put_change(root, "SHOP-1", "")?
-            std.test.assert_eq("a change", sent_edit("alpha", id, "{\"waitsFor\":[\"SHOP-1\"]}", .None)?.waits(), [corvi_api.FeedbackWait { id: "SHOP-1", title: "About SHOP-1", state: WAITING, why: "is not completed", kind: "change" }])
+            std.test.assert_eq("a change", sent_edit("alpha", id, "{\"waitsFor\":[\"SHOP-1\"]}", .None)?.waits(), [corvi_api.BacklogWait { id: "SHOP-1", title: "About SHOP-1", state: WAITING, why: "is not completed", kind: "change" }])
             for (state, told) in [("Completed", "finished: is completed"), ("Cancelled", "stuck: was cancelled"), ("", "waiting: is not completed"), ("Inactive", "waiting: is inactive"), ("Nonsense", "stuck: cannot be read")] {
                 put_change(root, "SHOP-1", state)?
                 std.test.assert_eq(state, waits(id)?, [told.clone()])
@@ -331,7 +331,7 @@ test "what an entry waits for is finished, still to be done, or stuck, and never
                 std.test.assert_eq(state, waits(id)?[1], told)
             }
             assert Entries.find("alpha", other)?.waits().is_empty()
-            write("$root/data/alpha/feedback/$other.json", "{ no")?
+            write("$root/data/alpha/backlog/$other.json", "{ no")?
             std.test.assert_eq("no entry that reads", waits(id)?[1], "stuck: cannot be read")
         }
     }
@@ -339,7 +339,7 @@ test "what an entry waits for is finished, still to be done, or stuck, and never
 
 test "an entry is listed by how its change stands, and a change knows all the entries that it came from" {
     provide { std.sys.Host } {
-        let folder = std.r#test.TempDir.with_prefix("corvi-feedback")?
+        let folder = std.r#test.TempDir.with_prefix("corvi-backlog")?
         defer folder.close_quiet()
         let root = folder.path().clone()
         let bench = Bench.open(root)?
@@ -372,7 +372,7 @@ test "an entry is listed by how its change stands, and a change knows all the en
 
 test "a wait that cannot be is refused, and a merge takes all of them along" {
     provide { std.sys.Host } {
-        let folder = std.r#test.TempDir.with_prefix("corvi-feedback")?
+        let folder = std.r#test.TempDir.with_prefix("corvi-backlog")?
         defer folder.close_quiet()
         let bench = Bench.open(folder.path())?
         defer Bench.close(move bench)
@@ -382,10 +382,10 @@ test "a wait that cannot be is refused, and a merge takes all of them along" {
             let (a, b, c, d, e) = (all[0].clone(), all[1].clone(), all[2].clone(), all[3].clone(), all[4].clone())
             assert why(try create(Draft { waits_for: ["NOTHING"], ..said("x") }, [])).starts_with("nothing to wait for is called NOTHING") && Entries.all("alpha")?.len() == 5
             assert why(try sent_edit("alpha", a, "{\"waitsFor\":[\"NOTHING\"]}", .None)).starts_with("nothing to wait for is called NOTHING")
-            std.test.assert_eq("itself", why(try sent_edit("alpha", a, "{\"waitsFor\":[\"$a\"]}", .None)), "feedback $a cannot wait for itself")
+            std.test.assert_eq("itself", why(try sent_edit("alpha", a, "{\"waitsFor\":[\"$a\"]}", .None)), "backlog entry $a cannot wait for itself")
             let _ = sent_edit("alpha", a, "{\"waitsFor\":[\"$b\"]}", .None)?
             let _ = sent_edit("alpha", b, "{\"waitsFor\":[\"$c\"]}", .None)?
-            std.test.assert_eq("a circle", why(try sent_edit("alpha", c, "{\"waitsFor\":[\"$d\",\"$a\"]}", .None)), "feedback $c cannot wait for $a: that waits for $c already, itself or through others")
+            std.test.assert_eq("a circle", why(try sent_edit("alpha", c, "{\"waitsFor\":[\"$d\",\"$a\"]}", .None)), "backlog entry $c cannot wait for $a: that waits for $c already, itself or through others")
             // With a note too, which is another way to write it.
             assert (try sent_edit("alpha", c, "{\"status\":\"open\",\"waitsFor\":[\"$a\"]}", .Some(Remark { text: "x" }))) is .Err(_)
             assert Entries.find("alpha", c)?.it.waits_for.is_empty()
@@ -398,8 +398,8 @@ test "a wait that cannot be is refused, and a merge takes all of them along" {
             let _ = sent_edit("alpha", e, "{\"waitsFor\":[\"$b\"]}", .None)?
             assert Entries.merge("alpha", a, [b.clone()])?.it.waits_for == [d.clone(), c.clone()] && Entries.find("alpha", b)?.it.waits_for.is_empty()
             std.test.assert_eq("who waited for it", waits(e)?, ["waiting: was merged into $a, which is open"])
-            std.test.assert_eq("a circle by it", why(try sent_edit("alpha", a, "{\"waitsFor\":[\"$e\"]}", .None)), "feedback $a cannot wait for $e: that waits for $a already, itself or through others")
-            std.test.assert_eq("merged", why(try sent_edit("alpha", b, "{\"waitsFor\":[\"$d\"]}", .None)), "feedback $b was merged into $a: have that one wait instead")
+            std.test.assert_eq("a circle by it", why(try sent_edit("alpha", a, "{\"waitsFor\":[\"$e\"]}", .None)), "backlog entry $a cannot wait for $e: that waits for $a already, itself or through others")
+            std.test.assert_eq("merged", why(try sent_edit("alpha", b, "{\"waitsFor\":[\"$d\"]}", .None)), "backlog entry $b was merged into $a: have that one wait instead")
 
             // One that is gone can stay in the list while the rest of it is changed, and is taken out like any other.
             Entries.delete("alpha", d)?
@@ -412,7 +412,7 @@ test "a wait that cannot be is refused, and a merge takes all of them along" {
             let (x, y) = (Entries.create(said("x"))?.it.id.clone(), Entries.create(said("y"))?.it.id.clone())
             let _ = sent_edit("alpha", x, "{\"waitsFor\":[\"$y\",\"$a\"]}", .None)?
             let written = corvi_base.with_field(Entries.find("alpha", y)?.record, "waitsFor", corvi_base.texts_value([x.clone()]))
-            write("${folder.path()}/data/alpha/feedback/$y.json", std.json.encode(written))?
+            write("${folder.path()}/data/alpha/backlog/$y.json", std.json.encode(written))?
             std.test.assert_eq("the rest of it", sent_edit("alpha", x, "{\"waitsFor\":[\"$y\"]}", .None)?.it.waits_for, [y.clone()])
             assert (try sent_edit("alpha", x, "{\"waitsFor\":[\"$y\",\"$e\"]}", .None)) is .Ok(_)
             assert sent_edit("alpha", x, "{\"waitsFor\":[]}", .None)?.it.waits_for.is_empty()

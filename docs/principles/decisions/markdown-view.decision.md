@@ -4,7 +4,7 @@ from:
   - id: joy-and-craft
     because: "A plan is read far more often than it is typed, and prose reads better without its marks."
   - id: simplicity
-    because: "One small reader of the Markdown that agents write, in `core`, for documents, plans and feedback alike."
+    because: "One small reader of the Markdown that agents write, in `core`, for documents, plans and backlog entries alike."
 context: >
   Agents write most of the documents Corvi shows. Blood's toolkit has no text of several styles, so the words are laid in lines
   by the window.

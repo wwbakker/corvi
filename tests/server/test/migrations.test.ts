@@ -132,6 +132,9 @@ const LATIN = new Uint8Array(Buffer.from("---\ntitle: Caf\u00e9\ncron: 0 9 * * 1
 /** A project of when its own file said that it was put away. */
 const ARCHIVED = "---\ntitle: Old # done\narchived: true\n---\nWas.\n";
 
+/** The event log forgets what is older than a month. */
+const createdToday = new Date().toISOString();
+
 const corvi = suite("suite-migrations", {
   config: {
     harnessDefaults: { user: "builtin:claude" },
@@ -145,6 +148,7 @@ const corvi = suite("suite-migrations", {
           defaultWorkflow: "builtin:feature",
           harnessProfileDefaults: { subagents: "builtin:pi-bare" },
           orchestratorHarnessProfile: "workspace:mine",
+          notifications: { "feedback.created": "toast" },
         },
       },
       { id: "away", name: "Away" },
@@ -230,6 +234,24 @@ const corvi = suite("suite-migrations", {
     await Bun.write(`${root}/projects/home/old/PROJECT.md`, ARCHIVED);
     await Bun.write(`${root}/projects/home/undone/PROJECT.md`, "---\ntitle: Undone\narchived: false\n---\n");
     await Bun.write(`${root}/changes/OLD-1/notes.md`, "remember\n");
+    // Of when the backlog was called feedback.
+    await Bun.write(`${root}/changes/OLD-1/feedback-images/shot.png`, "picture");
+    await Bun.write(`${root}/changes/OLD-1/PLAN.md`, "# Old\n\n![shot.png](feedback-images/shot.png)\n");
+    await Bun.write(
+      `${root}/state/corvi/events/${createdToday.slice(0, 10)}.jsonl`,
+      lined({
+        id: "e-1",
+        at: createdToday,
+        kind: "feedback.created",
+        workspace: "home",
+        title: "From before",
+      }),
+    );
+    await Bun.write(
+      `${own}/skills/sort/SKILL.md`,
+      "---\nname: sort\ndescription: Sorts.\n---\ncorvi feedback list\n",
+    );
+    await Bun.write(`${own}/triage.prompt.md`, "---\nlabel: Triage\n---\nRun corvi feedback list.\n");
     const shop = await repositoryWithRemote(root, "shop");
     const bare = await repository(root, "bare");
     // Another clone of the first.
@@ -273,8 +295,8 @@ const FILES = [
   "secrets.json",
   "changes/OLD-1/change.json",
   "changes/OLD-1/extensions/notes/notes.md",
-  `workspaces-data/home/feedback/${ENTRY}.json`,
-  "workspaces-data/home/feedback/20250101-120000-aaaa.json",
+  `workspaces-data/home/backlog/${ENTRY}.json`,
+  "workspaces-data/home/backlog/20250101-120000-aaaa.json",
   "workspaces/home/scripts/lint.script.md",
   "workspaces/home/deep.harness.md",
   "workspaces/home/ours.workflow.yaml",
@@ -296,7 +318,7 @@ test("a server serves what an earlier one left in today's shape", async () => {
     mine: "kept",
   });
   expect((await api.get("/api/ext/notes/changes/OLD-1/notes")).body).toEqual({ text: "remember\n" });
-  const entry = (await api.get(`/api/feedback/${ENTRY}?workspace=home`)).body;
+  const entry = (await api.get(`/api/backlog/${ENTRY}?workspace=home`)).body;
   expect(entry.description).toBe("Old entry");
   expect(entry.metadata.repositories[0]).toMatchObject({ path: "/repo", location: "new" });
   expect(await corvi.file("workspaces", "home", "scripts", "lint.script.md")).toBe(
@@ -360,12 +382,13 @@ test("each workspace has what Corvi ships as files of its own, and nothing names
   expect(home.settings).toEqual({
     defaultWorkflow: "workspace:feature",
     harnessProfileDefaults: { subagents: "workspace:pi-bare" },
+    notifications: { "backlog.created": "toast" },
   });
   expect(await corvi.json("changes/OLD-1/subagents/r-1/session.json")).toMatchObject({
     profile: "workspace:reviewer",
     harnessProfileKey: "harness:pi",
   });
-  expect((await corvi.json(`workspaces-data/home/feedback/${ENTRY}.json`)).pickup).toEqual({
+  expect((await corvi.json(`workspaces-data/home/backlog/${ENTRY}.json`)).pickup).toEqual({
     workflow: "workspace:feature",
   });
 });
@@ -385,12 +408,13 @@ test("the secrets of the config file are in a file of their own, and in no copy 
 test("what could not be converted is told, once", async () => {
   const told = async (): Promise<{ title: string }[]> =>
     (await api.get("/api/event-log?kind=migration.failed")).body.events;
-  await until(async () => (await told()).length, 13);
+  await until(async () => (await told()).length, 14);
   expect((await told()).map(({ title }) => title).sort()).toEqual([
+    '2 files of yours say "feedback", which Corvi calls the backlog now',
     "A project's repository is still a folder",
     "A project's repository is still a folder",
     "A workflow no longer moves the ticket of its change",
-    "An open entry of feedback is in no project",
+    "An open entry of the backlog is in no project",
     "Homes of sandboxes or containers of an older Corvi were deleted",
     "Images of when Corvi ran work in containers can still be on this computer",
     'The harness profile "claude" of Away runs only where it is chosen',
@@ -420,9 +444,9 @@ test("a project names its repositories by their address, and one without any sta
   expect(told).toContain("/srv/gone is not a repository");
 });
 
-test("an entry of feedback is for the project that picked it up, or for that of its change", async () => {
+test("a backlog entry is for the project that picked it up, or for that of its change", async () => {
   const projectOf = async (name: string): Promise<unknown> =>
-    (await corvi.json(`workspaces-data/home/feedback/20250101-120000-${name}.json`)).project;
+    (await corvi.json(`workspaces-data/home/backlog/20250101-120000-${name}.json`)).project;
   expect(await Promise.all(["aaaa", "bbbb", "cccc", "dddd", "abcd"].map(projectOf))).toEqual([
     "store",
     "undone",
@@ -431,8 +455,20 @@ test("an entry of feedback is for the project that picked it up, or for that of 
     undefined,
   ]);
   // When it was last edited stays what it was.
-  const moved = await corvi.json("workspaces-data/home/feedback/20250101-120000-aaaa.json");
+  const moved = await corvi.json("workspaces-data/home/backlog/20250101-120000-aaaa.json");
   expect(moved.updatedAt).toBe(createdAt);
+});
+
+test("what was called feedback is the backlog, with its pictures, its events and how those are told", async () => {
+  expect(await corvi.file("changes/OLD-1/backlog-images/shot.png")).toBe("picture");
+  expect(await corvi.file("changes/OLD-1/PLAN.md")).toContain("](backlog-images/shot.png)");
+  const { events } = (await api.get("/api/event-log?kind=backlog.created")).body;
+  expect(events).toMatchObject([{ id: "e-1", title: "From before" }]);
+  const { file } = (await api.get("/api/settings")).body;
+  expect(file.workspaces[0].settings.notifications).toEqual({ "backlog.created": "toast" });
+  // What the user wrote is told, and stays.
+  expect(await corvi.file("workspaces/home/triage.prompt.md")).toContain("corvi feedback list");
+  expect(await Bun.file(`${corvi.root()}/workspaces-data/home/feedback`).exists()).toBe(false);
 });
 
 test("an archived project is closed in its workspace, and its file stays as it was", async () => {
@@ -532,6 +568,7 @@ test("each conversion is written down, so that a second start changes nothing", 
     "2027-01-01-state-of-older-versions",
     "2027-01-01-feedback-projects",
     "2027-01-01-without-phases",
+    "2027-01-02-backlog",
   ]);
   const read = (): Promise<string[]> => Promise.all(FILES.map((path) => corvi.file(path)));
   // The first look at the schedules can still be to come. It turns off what nobody approved, once.
@@ -541,7 +578,7 @@ test("each conversion is written down, so that a second start changes nothing", 
   expect(await read()).toEqual(converted);
   const { events } = (await api.get("/api/event-log?limit=100")).body;
   const kinds = events.map(({ kind }: { kind: string }) => kind);
-  expect(kinds.filter((kind: string) => kind === "migration.failed")).toHaveLength(13);
+  expect(kinds.filter((kind: string) => kind === "migration.failed")).toHaveLength(14);
 });
 
 test("notes are the change's own file", async () => {

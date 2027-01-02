@@ -17,7 +17,7 @@ the cards that bear on the change, and say in the approach which principles and 
 choice follows from. A new choice that is not obvious from them gets a proposed decision: its
 `from`, each with its `because`, and its `context` when something true now led to it.
 
-When the plan comes from a report (a feedback entry gives its "Reported at"), check what has landed
+When the plan comes from a report (a backlog entry gives its "Reported at"), check what has landed
 since: read the log of the files it names from that date on. Part of it may already be done; say
 so in the plan and plan only what is left.
 

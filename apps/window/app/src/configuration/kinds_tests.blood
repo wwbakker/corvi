@@ -14,7 +14,7 @@ priv fn choosing() -> Desk {
 }
 
 test "each kind of file has an icon of its own, that no page, terminal or branch has" {
-    let taken: Vec<Icon> = [.Questions, .Insights, .Plan, .Terminal, .Branch, .Agent, .Folder, .Feedback, .Review]
+    let taken: Vec<Icon> = [.Questions, .Insights, .Plan, .Terminal, .Branch, .Agent, .Folder, .Backlog, .Review]
     for one in KINDS_TO_MAKE {
         let icon = kind_icon(one.kind)
         assert !taken.contains(icon)

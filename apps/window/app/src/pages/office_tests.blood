@@ -642,7 +642,7 @@ test "what Corvi suggests opens at once when it is there, and not over what some
 }
 
 test "Start without its prompt offers to copy it in, and says to press it again" {
-    let m = on_web(.Feedback)
+    let m = on_web(.Backlog)
     m.update(.Project(.StartAgent))
     std.test.assert_eq("asked", m.sent(), "POST /orchestrator/pickup?workspace=oss&project=web \n")
     m.granted(.Office(.Started { key: OF_WEB, workspace: "oss" }), 409, "{\"error\":\"no prompt\",\"lacks\":\"orchestrator.prompt.md\"}")
@@ -659,7 +659,7 @@ test "Start without its prompt offers to copy it in, and says to press it again"
 test "the prompt that Start sends is opened where it is, the project's own or the workspace's" {
     let places: Vec<(str, corvi_api.FileRoot)> = [("workspace:orchestrator", workspace_root("oss")), ("project:orchestrator", corvi_api.FileRoot { tag: "project", workspace: "oss", project: "web" })]
     for (key, root) in places {
-        let m = on_web(.Feedback)
+        let m = on_web(.Backlog)
         m.config = Config {}
         m.update(.Project(.EditPrompt(key.clone())))
         assert m.open_project() == .Some(0) && m.screen is .Project { view: .Files, .. }
@@ -960,7 +960,7 @@ test "a schedule that is refused after its dialog was closed says so, and one th
 }
 
 test "what a dialog of projects could not do is not told at Start, nor the other way around" {
-    let m = on_web(.Feedback)
+    let m = on_web(.Backlog)
     m.update(.Project(.StartAgent))
     m.granted(.Office(.Started { key: OF_WEB, workspace: "oss" }), 400, "{\"error\":\"pi is not installed\"}")
     m.update(.Project(.AskShare))
@@ -1022,7 +1022,7 @@ test "the title of a new project is still there after Cancel, and the address of
 }
 
 test "why an agent did not start is told in its own project only, until it is tried again" {
-    let m = on_web(.Feedback)
+    let m = on_web(.Backlog)
     m.office_heard(.Listed { workspace: "oss" }, 200, "{\"projects\":[${record_of("web", "Web", "")},${record_of("api", "Api", "")}]}")
     m.update(.Project(.StartAgent))
     let wish = m.wishes.pop()?

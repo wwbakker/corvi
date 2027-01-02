@@ -3,20 +3,20 @@ namespace corvi_desktop
 
 /// A window with each kind of work that can be begun, and what it is called.
 priv fn begun() -> Vec<(Model, str)> {
-    let idea = at_feedback("")
+    let idea = at_backlog("")
     idea.update(.Go(.NewIdea))
     idea.update(.Idea(.Title("Faster search")))
     idea.update(.Go(.Events))
-    let entry = at_feedback("")
-    entry.update(.Show(.NewFeedback))
+    let entry = at_backlog("")
+    entry.update(.Show(.NewEntry))
     entry.update(.Type { field: .EntryTitle, text: "It hangs" })
     entry.update(.CloseDialog)
-    let edits = at_feedback(entry_json("e1", ",\"description\":\"It hangs\"$PLAIN_ORIGIN"))
+    let edits = at_backlog(entry_json("e1", ",\"description\":\"It hangs\"$PLAIN_ORIGIN"))
     edits.update(.OpenEntry("e1"))
     let comment = edits.clone()
     edits.triage.form.insert(.Description, "It hangs at once")
     if comment.paper(ENTRY_COMMENT) is .Some(at) { comment.papers[at].pad.put("I saw it too") }
-    [(idea, "a new idea"), (entry, "new feedback"), (edits, "changes to a feedback entry"), (comment, "a comment")]
+    [(idea, "a new idea"), (entry, "a new backlog entry"), (edits, "changes to a backlog entry"), (comment, "a comment")]
 }
 
 priv fn ends() -> Vec<Msg> { [.CloseWindow, .Quit, .Machine(.Exit), .Machine(.BeginAgain)] }
@@ -89,7 +89,7 @@ test "settings are asked about first, and what was begun after that" {
 
 test "a window in which nothing was begun ends at once" {
     for end in ends() {
-        let m = at_feedback("")
+        let m = at_backlog("")
         m.update(end.clone())
         assert m.drafts().is_empty() && m.dialog() is .None && (m.wants_close || m.wants_restart)
     }

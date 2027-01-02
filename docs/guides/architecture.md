@@ -37,7 +37,7 @@ the window and the phone app are in one: `apps/workspace.blood`.
 | Knows nothing of Corvi | `web` (HTTP and WebSockets), `tls`, and `apps/text` (`corvi_text`), JSON and YAML as text |
 | What all of it uses | `base`, `settings`, `calls`, and `apps/api` (`corvi_api`), the types of the API |
 | Shared with the window | `apps/places` (`corvi_places`), where Corvi's folders are and which servers run, and `apps/flow` (`corvi_flow`), the rules and the files of a workflow, and how one file names another |
-| Subjects | `changes`, `git`, `projects`, `configuration`, `files`, `terminals`, `harnesses`, `questions`, `feedback`, `trackers`, `event-log`, `devices`, `remotes`, `tailscale`, `power`, `voice`, `updates`, `migrations` |
+| Subjects | `changes`, `git`, `projects`, `configuration`, `files`, `terminals`, `harnesses`, `questions`, `backlog`, `trackers`, `event-log`, `devices`, `remotes`, `tailscale`, `power`, `voice`, `updates`, `migrations` |
 | Subjects made of others | `scripts`, `change-workflow`, `subagents`, `orchestrator`, `schedules`, `insights`, `history` |
 | Other ways in | `command-line`, `hooks` |
 | The program | `server`: every address and who answers it, and what starts and stops with the server |

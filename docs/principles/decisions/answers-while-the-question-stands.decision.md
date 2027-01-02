@@ -7,7 +7,7 @@ from:
     because: "It is one rule where the questions are kept, instead of a guard at each page, which some had and others forgot."
 context: >
   Each request of the window has a connection of its own, so answers come in any order, and news has a question asked again while the
-  first is still out. An answer was known only by what was asked, so an older one could take the place of a newer: an entry of feedback that
+  first is still out. An answer was known only by what was asked, so an older one could take the place of a newer: a backlog entry that
   was finished came back as open.
 reviewed: 2027-01-01
 ---

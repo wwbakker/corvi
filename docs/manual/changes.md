@@ -440,9 +440,9 @@ reason to ask, since their branch stays, also when the change had nothing of its
 
 The change is not archived. It is in the column behind "1 inactive" under its project, its title, plan and project can be edited, and its
 questions can be answered. Nothing runs in it: no terminal, script or agent, and its workflow stands where it was. It is in no count, its cards
-are not refreshed by themselves, and the orchestrator does not go on with it. The [feedback](interface.md#feedback) that it was made of is open again, and leads back to it.
+are not refreshed by themselves, and the orchestrator does not go on with it. The [backlog entry](interface.md#backlog) that it was made from is open again, and leads back to it.
 
-**Activate**, on its page or on that of its feedback, puts everything back as [reopening](#reopening-a-change) does. To complete an inactive change, activate it
+**Activate**, on its page or on that of its backlog entry, puts everything back as [reopening](#reopening-a-change) does. To complete an inactive change, activate it
 first; to cancel it, you need not. On the command line that is `corvi change deactivate` and `corvi change activate`, with `--start-agent` for an agent on its
 workflow. `corvi change list --state Inactive` lists them.
 
@@ -494,7 +494,8 @@ repository in `~/.local/share/corvi/workspaces/<workspace-id>/history/`, on the 
 
 - `changes/<change-id>/` has the record, `PLAN.md`, `questions.json`, `workflow.yaml` and your notes, in the same place when the
   change is finished.
-- `feedback/` has the entries, without their pictures.
+- `backlog/` has the entries, without their pictures. Until 2027-01-02 the backlog was called feedback: the copies from before that are in
+  `feedback/`, and stay there.
 
 Once a minute Corvi copies what is different there, and commits it. What is overwritten within that minute is not kept. Nor are
 transcripts, the messages of subagents, and checkouts: those have a git of their own.
@@ -510,11 +511,11 @@ git show <commit>:changes/<change-id>/PLAN.md > ~/corvi/changes/<change-id>/PLAN
 
 Edit nothing in that folder: Corvi puts its copies back, and commits anything else it finds there. While you have an older
 commit checked out, it waits, and says so in [Events](interface.md#events). Nothing is ever taken out of the folder, so a
-feedback entry you deleted is still there, and so is a password that was in a plan once. A change stays in the history of its
+backlog entry you deleted is still there, and so is a password that was in a plan once. A change stays in the history of its
 workspace when you remove that, or give it another id. Its history then goes on in the same folder, and is pushed nowhere. The
 same holds for the changes from before you added your first workspace: they stay in the history of `default`.
 
-**A backup.** Set **Backup of plans, answers and feedback** under **Settings → Locations** on the page of the workspace
+**A backup.** Set **Backup of plans, answers and the backlog** under **Settings → Locations** on the page of the workspace
 (`historyRemote`) to the address of an empty repository. Corvi pushes every commit there, and takes nothing in.
 
 - Use a private repository: all of the history goes out, also what you deleted since.
@@ -525,7 +526,7 @@ same holds for the changes from before you added your first workspace: they stay
 
 On a new computer, make the workspace with the same id, and quit Corvi. Clone that repository to the `history` folder of the
 workspace; when there is one already, move it away first. Then copy the folders in its `changes/` to `~/corvi/changes-archive/`
-(those you still work on to `~/corvi/changes/`), and its `feedback/` to the folder beside `history`. A change comes back without
+(those you still work on to `~/corvi/changes/`), and its `backlog/` to the folder beside `history`. A change comes back without
 its checkouts.
 
 ## Left behind
@@ -534,7 +535,7 @@ The **Leftovers** page lists, with their size:
 
 - directories in the changes roots that no longer contain a change record. They may hold build output or scratch files;
 - directories of 50 MB or more in the folder of a finished change that are no part of its record, as
-  `<change>/<directory>`. Part of it are `transcripts`, `subagents`, `shelves`, `extensions`, `feedback-images` and what
+  `<change>/<directory>`. Part of it are `transcripts`, `subagents`, `shelves`, `extensions`, `backlog-images` and what
   begins with a dot.
 
 The second kind is mostly a checkout that could not be removed as a whole, because a program still wrote in it or its files

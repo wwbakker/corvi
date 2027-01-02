@@ -10,7 +10,7 @@ pub struct Sample {
     notes: Map<str, str> = Map.new()
     projects: Vec<corvi_api.ProjectRecord> = []
     questions: corvi_api.QuestionsOverview = corvi_api.QuestionsOverview { changes: [] }
-    entries: Vec<corvi_api.FeedbackEntry> = []
+    entries: Vec<corvi_api.BacklogEntry> = []
     /// Those of its first project.
     schedules: Vec<corvi_api.Schedule> = []
     files: Vec<MadeFile> = []
@@ -139,16 +139,16 @@ priv fn Sample.read(s: Sample, q: Query) -> Option<str> {
             for one in sample_events() { if (kinds.is_empty() || kinds.contains(one.kind)) && (change.is_empty() || one.change == change) && (q.get("project").is_empty() || (one.project == q.get("project") && one.workspace == q.get("workspace"))) { events.push(one.clone()) } }
             .Some(std.json.encode(corvi_api.EventLogPage { events: move events, older: "" }))
         }
-        "feedback" => {
+        "backlog" => {
             let own = s.entries.filter { it => it.metadata.workspace == q.get("workspace") }
             for one in mut own { if s.place(one.converted_to) is .Some(at) { one.became = .Some(corvi_api.BecameChange { id: one.converted_to.clone(), title: s.made[at].change.title.clone(), state: s.standing(one.converted_to) }) } }
             if !q.part(1).is_empty() {
                 let at = own.find_index({ it => it.id == q.part(1) }) ?? return .None
                 return .Some(std.json.encode(own[at]))
             }
-            if q.get("finished") != "0" { return .Some(std.json.encode(corvi_api.FeedbackList { entries: own })) }
+            if q.get("finished") != "0" { return .Some(std.json.encode(corvi_api.BacklogList { entries: own })) }
             let open = own.filter { it => corvi_core.status_of(it) == "open" }
-            .Some(std.json.encode(corvi_api.FeedbackList { entries: open, left_out: .Some(own.len() - open.len()) }))
+            .Some(std.json.encode(corvi_api.BacklogList { entries: open, left_out: .Some(own.len() - open.len()) }))
         }
         "pages" => .Some(std.json.encode(corvi_api.ExtensionPages { pages: [
             corvi_api.ExtensionPage { id: "azure-devops", extension: "azure-devops", title: "Azure DevOps", empty: .None }, corvi_api.ExtensionPage { id: "leftovers", extension: "leftovers", title: "Leftovers", empty: .None }
@@ -195,7 +195,7 @@ priv fn Sample.read_change(s: Sample, q: Query) -> Option<str> {
         "" => {
             let from = s.entries.filter { it => it.converted_to == id }
             for it in s.entries { if from.any({ one => one.id == it.merged_into }) { from.push(it.clone()) } }
-            .Some(std.json.encode(corvi_api.Change { feedback: from.map { it => corvi_api.ChangeFeedback { id: it.id.clone(), description: it.description.clone(), merged_into: it.merged_into.clone() } }, ..one.change.clone() }))
+            .Some(std.json.encode(corvi_api.Change { backlog: from.map { it => corvi_api.ChangeBacklog { id: it.id.clone(), description: it.description.clone(), merged_into: it.merged_into.clone() } }, ..one.change.clone() }))
         }
         "questions" => {
             for asking in s.questions.changes { if asking.id == id { return .Some(std.json.encode(corvi_api.ChangeQuestions { questions: asking.questions.clone() })) } }
@@ -369,7 +369,7 @@ priv fn Sample.change(mut s: Sample, method: str, q: Query, body: str) -> Option
             }
         }
         "project-imports" => s.import_project(q.get("workspace"), body)
-        "feedback" => if q.part(1).is_empty() { s.make_entry(body) } else if method == "PATCH" && q.part(2).is_empty() { s.mark_entry(q.part(1), body) } else { .None }
+        "backlog" => if q.part(1).is_empty() { s.make_entry(body) } else if method == "PATCH" && q.part(2).is_empty() { s.mark_entry(q.part(1), body) } else { .None }
         "ext" => if q.part(1) == "notes" && (try std.json.decode<corvi_api.Text>(body)) is .Ok(it) {
             s.notes.insert(q.part(3), it.text.clone())
             .Some("{}")
@@ -563,13 +563,13 @@ priv fn Sample.delete_schedule(mut s: Sample, id: str) -> Option<str> {
 }
 
 priv fn Sample.make_entry(mut s: Sample, body: str) -> Option<str> {
-    let it = (try std.json.decode<corvi_api.NewFeedback>(body)).ok() ?? return .None
+    let it = (try std.json.decode<corvi_api.NewBacklogEntry>(body)).ok() ?? return .None
     s.count += 1
-    let one = corvi_api.FeedbackEntry {
+    let one = corvi_api.BacklogEntry {
         id: "new-${s.count}", description: it.description.clone(), kind: corvi_text.json_text(body, ["kind"]) ?? "idea", status: "open", source: "user", details: it.details.clone(), tags: it.tags.clone(), images: [], project: it.project.clone()
-        metadata: corvi_api.FeedbackOrigin { workspace: "default", change: it.change.clone(), repositories: it.repositories ?? [] }, created_at: SAMPLE_NOW, updated_at: SAMPLE_NOW
+        metadata: corvi_api.BacklogOrigin { workspace: "default", change: it.change.clone(), repositories: it.repositories ?? [] }, created_at: SAMPLE_NOW, updated_at: SAMPLE_NOW
     }
-    let all: Vec<corvi_api.FeedbackEntry> = [one.clone()]
+    let all: Vec<corvi_api.BacklogEntry> = [one.clone()]
     for old in s.entries { all.push(old.clone()) }
     s.entries = move all
     .Some(std.json.encode(one))
@@ -577,7 +577,7 @@ priv fn Sample.make_entry(mut s: Sample, body: str) -> Option<str> {
 
 /// An entry gets its mark for automated pickup. No page edits another part of one here.
 priv fn Sample.mark_entry(mut s: Sample, id: str, body: str) -> Option<str> {
-    let Some(mark) = (try std.json.decode<corvi_api.FeedbackPatch>(body)).ok()?.pickup else { return .None }
+    let Some(mark) = (try std.json.decode<corvi_api.BacklogPatch>(body)).ok()?.pickup else { return .None }
     for one in mut s.entries {
         if one.id != id { continue }
         one.pickup = mark.clone()
@@ -680,7 +680,7 @@ fn Model.be_answered(mut m: Model) {
             if m.answered(wish.then, wish.number, status, body) { keep_changes(mut sample.server, wish.then, status, body) }
             m.sample = .Some(move sample)
             // The news of it.
-            if wish.request.method != "GET" { for topic in [corvi_core.Topic.Changes, .Windows, .Projects, .Questions, .Feedback] { m.outdate(topic) } }
+            if wish.request.method != "GET" { for topic in [corvi_core.Topic.Changes, .Windows, .Projects, .Questions, .Backlog] { m.outdate(topic) } }
         }
         if m.sample is .Some(sample) { m.adopt(sample.server.clone()) }
     }

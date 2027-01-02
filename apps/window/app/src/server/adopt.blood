@@ -154,6 +154,7 @@ priv fn Model.resume(mut m: Model, move held: Held) {
         m.screen = m.home()
         m.keep_view()
     }
+    m.face_list()
     m.settle_idea()
     for i in 0..held.picked.len() { m.pick_again(PICKED_BY_NAME[i], held.picked[i]) }
     let own = m.strip()
@@ -203,6 +204,7 @@ fn Model.adopt(mut m: Model, server: corvi_core.Server) {
     m.projects.retain({ one => kept.contains(one.workspace) })
     m.shelf.entries.retain({ one => kept.contains(one.metadata.workspace) })
     m.shelf.all_read.retain({ one => kept.contains(one) })
+    m.shelf.open_read.retain({ one => kept.contains(one) })
     // One that comes back is read again, and is not empty until then.
     for id in before { if !kept.contains(id) { m.forget(projects_path(id)) } }
     m.office.read.retain({ one => kept.contains(one) })

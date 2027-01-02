@@ -61,7 +61,7 @@ fn change_operations() -> Vec<Operation> {
             ]
         }
         Operation {
-            name: "change.deactivate", words: "change deactivate", tool: "change", is_for_projects: false, summary: "put it off: its terminals (yours too) and checkouts go; its plan, workflow, branches and uncommitted work are kept, and the feedback it came from is listed as open again"
+            name: "change.deactivate", words: "change deactivate", tool: "change", is_for_projects: false, summary: "put it off: its terminals (yours too) and checkouts go; its plan, workflow, branches and uncommitted work are kept, and the backlog entry it came from is listed as open again"
             takes: [
                 flag("force", "true to go ahead and discard work nobody else has, when the refusal asked for it")
             ]
@@ -300,8 +300,8 @@ fn show_change(context: Context) -> Outcome needs { Asking } fails { Failure } {
             .Err(failure) => if failure is .Refused { status: 404, .. } { lines.push("project: $project (gone)") } else { fail failure }
         }
     }
-    for it in corvi_base.items_field(change, "feedback") {
-        lines.push("feedback: ${shown(it, "id")} ${shown(it, "description")}${if is_set(it, "mergedInto") { " (merged into ${shown(it, "mergedInto")})" } else { "" }}")
+    for it in corvi_base.items_field(change, "backlog") {
+        lines.push("backlog: ${shown(it, "id")} ${shown(it, "description")}${if is_set(it, "mergedInto") { " (merged into ${shown(it, "mergedInto")})" } else { "" }}")
     }
     if corvi_base.field(change, "trial") is .Some(trial) {
         let score = if corvi_base.field(trial, "score").is_some() { "score ${shown(trial, "score")} of 10" } else { "no score yet" }

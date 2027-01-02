@@ -2,10 +2,10 @@ namespace corvi_orchestrator
 
 const NOW: u64 = 1_000_000
 
-fn entry(id: str, change: str, repositories: Vec<str>) -> corvi_api.FeedbackEntry {
-    corvi_api.FeedbackEntry {
-        id: id.clone(), kind: "idea", status: if change.is_empty() { corvi_feedback.OPEN } else { corvi_feedback.DONE }, source: "user", description: "About $id", project: "shop", tags: [], images: [], converted_to: change.clone(), pickup: .Some(corvi_api.FeedbackPickup { workflow: "feature" })
-        metadata: corvi_api.FeedbackOrigin { workspace: "alpha", repositories: repositories.map { it => corvi_api.CheckoutSpec { path: it.clone() } } }, created_at: "2026-01-02T03:04:05.000Z", updated_at: "2026-01-02T03:04:05.000Z"
+fn entry(id: str, change: str, repositories: Vec<str>) -> corvi_api.BacklogEntry {
+    corvi_api.BacklogEntry {
+        id: id.clone(), kind: "idea", status: if change.is_empty() { corvi_backlog.OPEN } else { corvi_backlog.DONE }, source: "user", description: "About $id", project: "shop", tags: [], images: [], converted_to: change.clone(), pickup: .Some(corvi_api.BacklogPickup { workflow: "feature" })
+        metadata: corvi_api.BacklogOrigin { workspace: "alpha", repositories: repositories.map { it => corvi_api.CheckoutSpec { path: it.clone() } } }, created_at: "2026-01-02T03:04:05.000Z", updated_at: "2026-01-02T03:04:05.000Z"
     }
 }
 
@@ -13,7 +13,7 @@ fn sight(change: str, project: str, is_working: bool) -> Sight { Sight { change:
 
 fn shop() -> corvi_projects.Project { corvi_projects.Project { id: "shop", workspace: "alpha", folder: "/p/shop", title: "Shop", repositories: ["/r/web", "/r/api"], is_closed: false, revision: "" } }
 
-fn reading(entries: Vec<corvi_api.FeedbackEntry>, sights: Vec<Sight>) -> Reading { Reading { workspace: "alpha", most_active: 2, most_open: .Some(3), cooldown: 60, entries: entries.clone(), sights: sights.clone(), now: NOW } }
+fn reading(entries: Vec<corvi_api.BacklogEntry>, sights: Vec<Sight>) -> Reading { Reading { workspace: "alpha", most_active: 2, most_open: .Some(3), cooldown: 60, entries: entries.clone(), sights: sights.clone(), now: NOW } }
 
 test "a change keeps its slot while its agent works, starts, or stopped a moment ago" {
     let one = sight("ONE", "", false)
@@ -34,7 +34,7 @@ test "a change keeps its slot while its agent works, starts, or stopped a moment
 }
 
 test "others take a slot while they are worked on, and only what was started counts as open" {
-    let started: Vec<corvi_api.FeedbackEntry> = [entry("a", "A", ["/r/web"]), entry("b", "B", ["/r/web"]), entry("gone", "GONE", ["/r/web"])]
+    let started: Vec<corvi_api.BacklogEntry> = [entry("a", "A", ["/r/web"]), entry("b", "B", ["/r/web"]), entry("gone", "GONE", ["/r/web"])]
     let tally = reading(started, [sight("A", "shop", true), sight("B", "shop", false), sight("MINE", "", true), sight("IDLE", "", false)]).tally(0)
     std.test.assert_eq("counts", (tally.active, tally.open, tally.free), (2u64, 2u64, 0u64))
     std.test.assert_eq("others", tally.others.map { it => it.id.clone() }, ["MINE"])
@@ -46,11 +46,11 @@ test "others take a slot while they are worked on, and only what was started cou
     std.test.assert_eq("no start for others", reading([], [mine]).tally(0).active, 0)
 }
 
-fn for_project(one: corvi_api.FeedbackEntry, project: str) -> corvi_api.FeedbackEntry { corvi_api.FeedbackEntry { project: project.clone(), ..one.clone() } }
+fn for_project(one: corvi_api.BacklogEntry, project: str) -> corvi_api.BacklogEntry { corvi_api.BacklogEntry { project: project.clone(), ..one.clone() } }
 
 test "a project has the entries that name it only, and the changes of another take a slot in its status" {
     // Two projects can have the same repository, and an entry one that its project does not have.
-    let entries: Vec<corvi_api.FeedbackEntry> = [
+    let entries: Vec<corvi_api.BacklogEntry> = [
         entry("web", "", ["/r/web/"]), for_project(entry("theirs", "", ["/r/web"]), "other"), entry("none", "", []), entry("a", "A", ["/r/web"]), entry("b", "B", ["/r/other"])
         for_project(entry("old", "", ["/r/web"]), ""), entry("both", "", ["/r/web", "/r/other"])
     ]
@@ -58,14 +58,14 @@ test "a project has the entries that name it only, and the changes of another ta
     std.test.assert_eq("queue", status.queue.map { it => it.id.clone() }, ["both", "none", "web"])
     std.test.assert_eq("changes", (status.changes.map { it => it.id.clone() }, status.others.map { it => it.id.clone() }), (["A"], ["B"]))
     std.test.assert_eq("no slot", obstacle(status, shop(), entries[0]), "no free slot: 2 of 2 changes are working (1 not started by this orchestrator)")
-    std.test.assert_eq("of another", obstacle(status, shop(), entries[1]), "feedback theirs is for the project other, and not for shop")
-    std.test.assert_eq("of none", obstacle(status, shop(), entries[5]), "feedback old is in no project: give it one first")
-    std.test.assert_eq("nothing to work in", obstacle(status, shop(), entries[2]).starts_with("feedback none names no repository"), true)
-    std.test.assert_eq("started", obstacle(status, shop(), entries[3]), "feedback a is already the change A")
+    std.test.assert_eq("of another", obstacle(status, shop(), entries[1]), "backlog entry theirs is for the project other, and not for shop")
+    std.test.assert_eq("of none", obstacle(status, shop(), entries[5]), "backlog entry old is in no project: give it one first")
+    std.test.assert_eq("nothing to work in", obstacle(status, shop(), entries[2]).starts_with("backlog entry none names no repository"), true)
+    std.test.assert_eq("started", obstacle(status, shop(), entries[3]), "backlog entry a is already the change A")
 }
 
 test "a change that begins to cool down is no news, and one that stops is" {
-    let entries: Vec<corvi_api.FeedbackEntry> = [entry("a", "A", ["/r/web"])]
+    let entries: Vec<corvi_api.BacklogEntry> = [entry("a", "A", ["/r/web"])]
     let cooling = sight("A", "shop", false)
     cooling.has_worked = true
     cooling.worked_at = .Some(NOW - 1_000)
@@ -76,23 +76,23 @@ test "a change that begins to cool down is no news, and one that stops is" {
     std.test.assert_eq("news", reading(entries, [sight("A", "shop", false)]).status(shop(), 0).revision == working.revision, false)
 }
 
-fn wait(id: str, state: str, why: str) -> corvi_api.FeedbackWait { corvi_api.FeedbackWait { id: id.clone(), title: if why == "is gone" { "" } else { "About $id" }, state: state.clone(), why: why.clone() } }
+fn wait(id: str, state: str, why: str) -> corvi_api.BacklogWait { corvi_api.BacklogWait { id: id.clone(), title: if why == "is gone" { "" } else { "About $id" }, state: state.clone(), why: why.clone() } }
 
-fn queued(one: corvi_api.FeedbackEntry) -> corvi_api.OrchestratorStatus { reading([one.clone()], []).status(shop(), 0) }
+fn queued(one: corvi_api.BacklogEntry) -> corvi_api.OrchestratorStatus { reading([one.clone()], []).status(shop(), 0) }
 
 test "an entry that waits stays queued, is not started, and its release is news" {
     let held = entry("web", "", ["/r/web"])
-    held.waits = [wait("a", corvi_feedback.FINISHED, "is done"), wait("b", "waiting", "is open")]
+    held.waits = [wait("a", corvi_backlog.FINISHED, "is done"), wait("b", "waiting", "is open")]
     let before = queued(held)
     std.test.assert_eq("queued", before.queue.len(), 1u64)
-    std.test.assert_eq("why", obstacle(before, shop(), held), "feedback web waits for b (About b), which is open")
+    std.test.assert_eq("why", obstacle(before, shop(), held), "backlog entry web waits for b (About b), which is open")
     // How far it is says nothing about whether the entry can start.
     held.waits[1].why = "became the change B, which is not completed"
     std.test.assert_eq("no news", queued(held).revision, before.revision)
-    held.waits[1] = wait("b", corvi_feedback.STUCK, "is gone")
+    held.waits[1] = wait("b", corvi_backlog.STUCK, "is gone")
     std.test.assert_eq("stuck is news", queued(held).revision == before.revision, false)
-    std.test.assert_eq("what to do", obstacle(queued(held), shop(), held), "feedback web waits for b, which is gone. That does not come right by itself: put it right, or take it off what the entry waits for")
-    held.waits[1] = wait("b", corvi_feedback.FINISHED, "is done")
+    std.test.assert_eq("what to do", obstacle(queued(held), shop(), held), "backlog entry web waits for b, which is gone. That does not come right by itself: put it right, or take it off what the entry waits for")
+    held.waits[1] = wait("b", corvi_backlog.FINISHED, "is done")
     std.test.assert_eq("released is news", queued(held).revision == before.revision, false)
     std.test.assert_eq("it can start", obstacle(queued(held), shop(), held), "")
 }

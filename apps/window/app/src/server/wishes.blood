@@ -24,7 +24,7 @@ pub enum Then {
     /// The changes of a server that ended too, and what became of one change.
     EndedChanges { source: str }
     Sought { change: str }
-    /// The open feedback of a workspace, all of it, one entry as it is now, and one that was written.
+    /// The open backlog of a workspace, all of it, one entry as it is now, and one that was written.
     Entries { workspace: str }
     AllEntries { workspace: str }
     EntryRead { entry: str }
@@ -55,7 +55,7 @@ pub enum Then {
     Provisioned { idea: Option<u64> }
     /// An inactive change goes on, from its own page or from that of an entry.
     Activated { change: str, entry: str }
-    /// The feedback that a change came from, and what an inactive one was asked.
+    /// The backlog entries that a change came from, and what an inactive one was asked.
     CameFrom { change: str }
     AskedInactive { change: str }
     /// The parts of a dashboard.

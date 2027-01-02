@@ -2,7 +2,7 @@
 /// something cannot be read does not mean that nobody works there, which would free a slot.
 namespace corvi_orchestrator
 
-bundle Observing = { Memories, corvi_base.Commands, corvi_change_workflow.Starts, corvi_changes.Changes, corvi_feedback.Entries, corvi_settings.Settings, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs }
+bundle Observing = { Memories, corvi_base.Commands, corvi_change_workflow.Starts, corvi_changes.Changes, corvi_backlog.Entries, corvi_settings.Settings, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs }
 
 fn see(change: corvi_changes.Change, windows: [corvi_api.Window], party: corvi_subagents.Party) -> Sight needs { Observing } fails { corvi_base.Refusal } {
     let subagents = corvi_subagents.who_works(party)?
@@ -18,7 +18,7 @@ fn see(change: corvi_changes.Change, windows: [corvi_api.Window], party: corvi_s
 
 fn read_workspace(id: str) -> Reading needs { Observing } fails { corvi_base.Refusal } {
     let workspace = corvi_settings.Settings.now().workspace(id)
-    let entries: Vec<corvi_api.FeedbackEntry> = corvi_feedback.Entries.all(workspace.id)?.map { it => it.view() }
+    let entries: Vec<corvi_api.BacklogEntry> = corvi_backlog.Entries.all(workspace.id)?.map { it => it.view() }
     let changes = corvi_changes.Changes.all()
     // One whose record does not read is not among them, and that is not the same as gone.
     for entry in entries {
@@ -74,7 +74,7 @@ pub fn overview(workspace: str) -> corvi_api.OrchestratorOverview needs { Observ
 }
 
 /// The entries without those of closed projects.
-pub fn without_closed(workspace: str, entries: Vec<corvi_feedback.Entry>) -> Vec<corvi_feedback.Entry> needs { corvi_settings.Settings } {
+pub fn without_closed(workspace: str, entries: Vec<corvi_backlog.Entry>) -> Vec<corvi_backlog.Entry> needs { corvi_settings.Settings } {
     let settings = corvi_settings.Settings.now()
     entries.filter { one => !settings.is_closed(workspace, one.it.project) }
 }

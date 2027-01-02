@@ -1,12 +1,12 @@
 ---
-summary: "What a feedback entry waits for is ids in its file. Whether it still waits is worked out at each look, and what will never be finished holds it and says so."
+summary: "What a backlog entry waits for is ids in its file. Whether it still waits is worked out at each look, and what will never be finished holds it and says so."
 from:
   - id: simplicity
     because: "A stored \"is free\" would be a second truth, wrong after any edit by hand, cancel or reopen."
   - id: native-agent-based-development
     because: "An agent reads a state, where it had to read comments and check again whether they still held."
 context: >
-  Until 2027-01-01 the agents that pick up feedback wrote in a comment that an entry had to wait for another. Nothing acted on that,
+  Until 2027-01-01 the agents that pick up the backlog wrote in a comment that an entry had to wait for another. Nothing acted on that,
   so each later session read the comments again and checked what they named.
 reviewed: 2027-01-01
 ---

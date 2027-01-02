@@ -131,7 +131,7 @@ fn Model.clear_idea(mut m: Model) {
 fn Model.look_up_wizard(mut m: Model) {
     let key = wizard_key(m.idea_workspace(), m.idea_project())
     m.want_wizard(m.idea_workspace(), m.idea_project())
-    // An entry of feedback may have asked for it before.
+    // A backlog entry may have asked for it before.
     if (try m.shelf.wizards.get(key)) is .Ok(it) && it != m.shelf.wizard { m.take_wizard(move it) }
     // A repository has profiles of its own; a checkout of the change's own has those that are committed.
     let asked: Vec<str> = []

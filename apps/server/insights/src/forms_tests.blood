@@ -7,7 +7,7 @@ fn said(text: str) -> str {
 
 test "a full run and a part of it are told apart, wherever they run" {
     for (text, want) in [
-        ("bun run test", "bun run test"), ("bun run test tests/server", "bun run test …"), ("bun run test feedback", "bun run test …"), ("bun run test --repeat=10 x", "bun run test --repeat=… …")
+        ("bun run test", "bun run test"), ("bun run test tests/server", "bun run test …"), ("bun run test backlog", "bun run test …"), ("bun run test --repeat=10 x", "bun run test --repeat=… …")
         ("bun run test -t \"a device\"", "bun run test -t …"), ("bun run test:e2e", "bun run test:e2e"), ("cargo test", "cargo test"), ("cargo test parser", "cargo test …"), ("./gradlew test", "gradlew test")
         ("cd /x/y && bun run test 2>&1 | tail -20", "bun run test"), ("CI=1 bun run test > /tmp/log 2>&1; tail -5 /tmp/log", "bun run test"), ("git -C /a/b status --short", "git status --short")
         ("npm --prefix web run build", "npm run build"), ("gh pr view 12 --json title", "gh pr view --json …"), ("python3 -m pytest tests/a.py", "python3 -m pytest …"), ("python3 x.py", "python3 …"), ("make", "make")

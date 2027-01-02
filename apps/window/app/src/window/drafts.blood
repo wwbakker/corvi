@@ -4,7 +4,7 @@ namespace corvi_desktop
 /// What was begun, in words.
 fn Model.drafts(m: Model) -> Vec<str> {
     let all: Vec<str> = []
-    for (is_begun, name) in [(m.has_idea_begun(), "a new idea"), (m.has_new_entry(), "new feedback"), (!m.unsaved_parts().is_empty(), "changes to a feedback entry"), (m.has_comment_begun(), "a comment")] {
+    for (is_begun, name) in [(m.has_idea_begun(), "a new idea"), (m.has_new_entry(), "a new backlog entry"), (!m.unsaved_parts().is_empty(), "changes to a backlog entry"), (m.has_comment_begun(), "a comment")] {
         if is_begun { all.push(name.clone()) }
     }
     all

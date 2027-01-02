@@ -1,6 +1,6 @@
 /// What an entry waits for before the orchestrator may start it: other entries, and changes, by their ids. Only the ids are
 /// kept. How each stands is worked out whenever somebody asks, so it is right after a reopen, a cancel or an edit by hand.
-namespace corvi_feedback
+namespace corvi_backlog
 
 const WAITING: str = "waiting"
 pub const FINISHED: str = "finished"
@@ -14,14 +14,14 @@ struct Standing { state: str, why: str, leads_to: Vec<str> = [] }
 fn standing(state: str, why: str) -> Standing { Standing { state: state.clone(), why: why.clone() } }
 
 /// How all that an entry waits for stands. One that became a change or was merged waits for nothing any more.
-pub fn Entry.waits(entry: Entry) -> Vec<corvi_api.FeedbackWait> needs { Entries, corvi_changes.Changes } {
-    let all: Vec<corvi_api.FeedbackWait> = []
+pub fn Entry.waits(entry: Entry) -> Vec<corvi_api.BacklogWait> needs { Entries, corvi_changes.Changes } {
+    let all: Vec<corvi_api.BacklogWait> = []
     if !entry.it.converted_to.is_empty() || !entry.it.merged_into.is_empty() { return all }
     for id in entry.it.waits_for { all.push(look_at(entry.it.metadata.workspace, id)) }
     all
 }
 
-fn look_at(workspace: str, id: str) -> corvi_api.FeedbackWait needs { Entries, corvi_changes.Changes } {
+fn look_at(workspace: str, id: str) -> corvi_api.BacklogWait needs { Entries, corvi_changes.Changes } {
     let (kind, title, found) = match (try Entries.find(workspace, id)) {
         .Ok(entry) => ("entry", title_of(entry), entry_standing(workspace, entry, [id.clone()]))
         .Err(.Missing { .. }) => {
@@ -30,7 +30,7 @@ fn look_at(workspace: str, id: str) -> corvi_api.FeedbackWait needs { Entries, c
         }
         .Err(_) => ("entry", "", standing(STUCK, "cannot be read"))
     }
-    corvi_api.FeedbackWait { id: id.clone(), title, state: found.state, why: found.why, kind: kind.clone(), leads_to: found.leads_to }
+    corvi_api.BacklogWait { id: id.clone(), title, state: found.state, why: found.why, kind: kind.clone(), leads_to: found.leads_to }
 }
 
 /// `seen` are the entries that led here by merges, which somebody could have written in a circle by hand.
@@ -78,7 +78,7 @@ fn must_be_something(workspace: str, ids: [str]) needs { Entries, corvi_changes.
     for id in ids {
         match (try Entries.find(workspace, id)) {
             .Ok(_) => {}
-            .Err(.Missing { .. }) => if corvi_changes.Changes.find(id)?.is_none() { fail corvi_base.wrong("nothing to wait for is called $id: there is no such feedback entry in this workspace, and no such change") }
+            .Err(.Missing { .. }) => if corvi_changes.Changes.find(id)?.is_none() { fail corvi_base.wrong("nothing to wait for is called $id: there is no such backlog entry in this workspace, and no such change") }
             .Err(refusal) => fail refusal
         }
     }

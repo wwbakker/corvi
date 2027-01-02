@@ -1,4 +1,4 @@
-/// Starting an agent of a project that picks its feedback up. It is an ordinary one: any agent of the project does the same
+/// Starting an agent of a project that picks its backlog up. It is an ordinary one: any agent of the project does the same
 /// when it is asked, and starting one more gives nothing to do twice, because an entry is started once.
 namespace corvi_orchestrator
 

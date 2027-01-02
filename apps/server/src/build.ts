@@ -16,6 +16,7 @@ const OWN = [
   ...SHARED,
   "api/phone",
   ...[
+    "backlog",
     "base",
     "calls",
     "change-workflow",
@@ -24,7 +25,6 @@ const OWN = [
     "configuration",
     "devices",
     "event-log",
-    "feedback",
     "files",
     "git",
     "harnesses",
@@ -55,6 +55,7 @@ const OWN = [
 ];
 /** The packages of the server with tests that need nothing but Blood. */
 const TESTED = [
+  "backlog",
   "base",
   "calls",
   "change-workflow",
@@ -63,7 +64,6 @@ const TESTED = [
   "configuration",
   "devices",
   "event-log",
-  "feedback",
   "files",
   "git",
   "harnesses",

@@ -236,7 +236,7 @@ test "the pointer says what is under it" {
     d.show()
     d.send(.Move { x: r.x + r.w - 4.0, y: r.y + 100.0 })
     assert d.w.cursor() == .Text
-    d.m.update(.Show(.NewFeedback))
+    d.m.update(.Show(.NewEntry))
     d.show()
     let .Some(field) = d.w.rect_of(scrolled_field("description")) else { assert false; return }
     d.send(.Move { x: field.x + 10.0, y: field.y + 10.0 })
@@ -368,7 +368,7 @@ fn Desk.sweep(mut d: Desk, id: ui.Id, from: f32, to: f32) {
 fn Desk.selected(d: Desk) -> (u32, u32) { if d.w.eph.selection is .Some(it) { (it.anchor, it.head) } else { (0, 0) } }
 
 test "dragging over a field of one line selects, in either direction, and typing replaces that" {
-    let d = Desk.opened([.Show(.NewFeedback), .Type { field: .EntryTitle, text: "one two three" }])
+    let d = Desk.opened([.Show(.NewEntry), .Type { field: .EntryTitle, text: "one two three" }])
     let id = scrolled_field("description")
     d.sweep(id, 0.0, 2000.0)
     assert d.w.focused() == id && d.selected() == (0, 13)
@@ -385,15 +385,15 @@ test "dragging over a field of one line selects, in either direction, and typing
 }
 
 test "a click in a field selects nothing, and typing while it is held is not selected" {
-    let d = Desk.opened([.Go(.Feedback), .Type { field: .FeedbackSearch, text: "one two" }])
-    let id = place_of("body/page/behind/sheet/scroll/content/filters/search/field")
+    let d = Desk.opened([.Go(.Project { at: 1, view: .Backlog }), .Type { field: .BacklogSearch, text: "one two" }])
+    let id = place_of("$ENTRIES_PLACE/filters/search/field")
     d.sweep(id, 0.0, 2000.0)
     assert d.selected() == (0, 7)
     let Some(r) = d.w.rect_of(id) else { assert false; return }
     d.send(.Down { x: r.x + 30.0, y: r.y + 10.0 })
     assert d.selected() == (0, 0)
     d.send(.Commit { text: "x" })
-    assert d.selected() == (0, 0) && d.m.text(.FeedbackSearch).len() == 8
+    assert d.selected() == (0, 0) && d.m.text(.BacklogSearch).len() == 8
     d.send(.Up { x: r.x + 30.0, y: r.y + 10.0 })
     assert d.selected() == (0, 0)
 }
@@ -427,7 +427,7 @@ priv fn Desk.place_in(mut d: Desk, id: ui.Id, letter: u32) -> f32 {
 
 const DESCRIBED: str = "one, two three"
 
-priv fn at_description(text: str) -> (Desk, ui.Id) { (Desk.opened([.Show(.NewFeedback), .Type { field: .EntryTitle, text: text.clone() }]), scrolled_field("description")) }
+priv fn at_description(text: str) -> (Desk, ui.Id) { (Desk.opened([.Show(.NewEntry), .Type { field: .EntryTitle, text: text.clone() }]), scrolled_field("description")) }
 
 test "a second click selects the word, a third all of it, and a fourth begins again" {
     let (d, id) = at_description(DESCRIBED)
@@ -549,7 +549,7 @@ test "a second click that the keyboard left does not select when it is back" {
     closed.at_once(.Key { key: .Escape })
     closed.show()
     assert closed.m.dialog() is .None
-    closed.m.update(.Show(.NewFeedback))
+    closed.m.update(.Show(.NewEntry))
     closed.show()
     closed.send(.Focus { id: there })
     assert closed.w.focused() == there && closed.m.text(.EntryTitle) == DESCRIBED && closed.selected() == (0, 0)

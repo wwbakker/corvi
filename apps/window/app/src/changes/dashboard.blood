@@ -58,7 +58,8 @@ fn Model.page_rhythms(m: Model) -> Vec<(corvi_core.Topic, u64)> {
         .Settings { page: VOICE } => if m.prefs.voice is .Some(it) && corvi_core.is_voice_going(it) { [(.Voice, second)] } else { [] }
         .AzureDevops => [(.AzureWatch, 10 * second), (.Azure, 60 * second)]
         .Change { view: .Dashboard, .. } => if m.at_work.len() > 0 { [(.Soon, second), (.Slow, 15 * second)] } else { [(.Slow, 15 * second), (.Soon, 15 * second)] }
-        .Project { view: .Feedback, .. } => [(.Orchestrators, 5 * second)]
+        // A project opens at this, so it can be on screen all day with nobody there.
+        .Project { view: .Backlog, .. } => if m.is_entry_shown() || !m.shows_view() || m.is_away { [] } else { [(.Orchestrators, if m.habits.is_focused { 5 * second } else { 60 * second })] }
         // You work on these files while you look.
         .Change { view: .Files, .. } => [(.Local, 3 * second), (.Files, 15 * second)]
         _ => []

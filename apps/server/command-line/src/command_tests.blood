@@ -42,8 +42,8 @@ test "what cannot be is refused with what can" {
 }
 
 test "a list has a word for each time its flag is there" {
-    let operation = named("feedback.update") ?? fail unknown("feedback.update")
-    let given = given_to(operation, 2, read_arguments(split("feedback update e1 --waits-for a --tags x --waits-for=b")))?
+    let operation = named("backlog.update") ?? fail unknown("backlog.update")
+    let given = given_to(operation, 2, read_arguments(split("backlog update e1 --waits-for a --tags x --waits-for=b")))?
     std.test.assert_eq("lists", given, [("waitsFor", corvi_base.texts_value(["a", "b"])), ("tags", corvi_base.texts_value(["x"])), ("id", corvi_base.text_value("e1"))])
 }
 
@@ -65,7 +65,7 @@ test "a pane has the tools that are its to use" {
     change.subagents = "none"
     change.asks = true
     std.test.assert_eq("told so", !has(change.tools(), "subagent") && has(change.tools(), "inbox"), true)
-    std.test.assert_eq("project", Pane { role: .Project { workspace: "w", id: "p" } }.tools(), ["project", "orchestrator", "feedback", "change", "script", "prompt"])
+    std.test.assert_eq("project", Pane { role: .Project { workspace: "w", id: "p" } }.tools(), ["project", "orchestrator", "backlog", "change", "script", "prompt"])
 }
 
 test "how the questions stand is a line, also when nobody answered" {

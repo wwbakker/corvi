@@ -67,7 +67,7 @@ fn is_in_use(folder: str, roots: [str]) -> bool needs { std.sys.Fs } {
 struct Leftover { name: str, path: str }
 
 /// The folders in that of a change that are part of what is kept of it. So is one whose name begins with a dot.
-const KEPT: [str; 5] = ["extensions", "feedback-images", "shelves", "subagents", "transcripts"]
+const KEPT: [str; 5] = ["extensions", "backlog-images", "shelves", "subagents", "transcripts"]
 /// A smaller folder is left alone: it can be something that an agent made for the change, such as pictures.
 const LARGE_BYTES: u64 = 52_428_800
 

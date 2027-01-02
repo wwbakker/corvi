@@ -3,7 +3,7 @@ namespace corvi_desktop
 
 @derive(Copy, Eq, Show) pub enum ChangeView { Plan, Workflow, Dashboard, Files, Transcripts, Questions }
 /// The views of the page of a project, and of the page of a workspace.
-@derive(Copy, Eq, Show) pub enum ProjectView { Overview, Changes, Files, Schedules, Feedback, Insights, Settings }
+@derive(Copy, Eq, Show) pub enum ProjectView { Backlog, Overview, Changes, Files, Schedules, Insights, Settings }
 @derive(Copy, Eq, Show) pub enum WorkspaceView { Projects, Files, Settings }
 
 /// Everything the column and the tabs lead to. A change, a project and a workspace are their place in the model's lists.
@@ -17,7 +17,6 @@ pub enum Screen {
     Workspace { at: u64, view: WorkspaceView }
     AzureDevops
     Leftovers
-    Feedback
     Events
     Settings { page: u64 }
 }
@@ -39,10 +38,9 @@ pub enum Choice {
     EventSource
     EventChange
     EventProject
-    FeedbackKind
-    FeedbackSource
-    FeedbackTag
-    FeedbackProject
+    BacklogKind
+    BacklogSource
+    BacklogTag
     IdeaWorkspace
     IdeaHarness
     IdeaSubagents
@@ -64,7 +62,7 @@ pub enum Field {
     ProjectTitle
     EntryTitle
     EntryTags
-    FeedbackSearch
+    BacklogSearch
     SettingsFilter
     FileFilter
     OrchestratorActive
@@ -93,7 +91,7 @@ pub enum Flag {
     FieldsBeside
     /// Leave the installed extensions as they are when the app is installed from a folder.
     LeaveExtensions
-    /// An agent starts on a change that is made of feedback.
+    /// An agent starts on a change that is made from a backlog entry.
     ConvertAgent
     /// The list beside a file is put away.
     HideList
@@ -173,11 +171,11 @@ pub enum Msg {
     Machine(MachineDeed)
     Azure(AzureDeed)
     Setting(SettingDeed)
-    AddFeedback
+    AddEntry
     /// Show the entries in this state; none is all of them.
-    FeedbackState(Option<EntryState>)
+    BacklogState(Option<EntryState>)
     Triage(TriageDeed)
-    /// Open a feedback entry, or close it with an empty id.
+    /// Open a backlog entry, or close it with an empty id.
     OpenEntry(str)
     MarkEntry(str)
     CommentEntry
@@ -344,9 +342,10 @@ pub struct Model {
     plans: Vec<Plan> = []
     shelf: Shelf = Shelf {}
     events: Vec<Event> = []
-    /// The feedback entry that is open, by its id, and its workspace.
+    /// The backlog entry that is open, by its id, its workspace, and the project on whose page it is open, by its `project_key`.
     entry: str = ""
     entry_in: str = ""
+    entry_at: str = ""
     bench: Bench = Bench.empty()
     /// Workflows of changes with edits on their way to the server.
     flow_drafts: Vec<FlowDraft> = []
@@ -535,6 +534,7 @@ fn Model.arrive(mut m: Model, to: Screen) {
     if to != m.screen { m.finder = m.finder.next() }
     m.screen = to
     m.keep_view()
+    m.face_list()
     // What is on this page is only of use when it is of now.
     if to is .AzureDevops { m.azure_deed(.Refresh) }
     m.aim_settings()
@@ -584,13 +584,9 @@ fn Model.pick(mut m: Model, choice: Choice, option: u64) {
         .IdeaHarness => m.idea.harness = profile_key(m.shelf.profiles.view_of(), option)
         .IdeaSubagents => m.idea.subagents = profile_key(m.shelf.profiles.view_of(), option)
         .IdeaWorkflow => m.idea.choose_workflow(m.shelf.wizard, option)
-        .FeedbackTag => {
+        .BacklogTag => {
             let tags = m.entry_tags()
             m.triage.tag = if option > 0 && option <= tags.len() { tags[option - 1].clone() } else { "" }
-        }
-        .FeedbackProject => {
-            let all = m.project_filters()
-            m.triage.project = if option < all.len() { all[option].1.clone() } else { .None }
         }
         .EntryProject => m.pick_entry_project(option)
         .EntryChange => m.pick_entry_change(option)
@@ -661,7 +657,7 @@ priv fn Model.do_as_told(mut m: Model, move msg: Msg) {
             m.settle()
             m.open_dialog(dialog)
             if dialog is .NewTerminal { m.begin_terminal() }
-            if dialog is .NewFeedback { m.begin_feedback() }
+            if dialog is .NewEntry { m.begin_backlog() }
             // It starts in the workspace that is worked in.
             if dialog is .NewProject | .ImportProject { m.over.project.workspace = m.workspace_here() }
         }
@@ -740,15 +736,15 @@ priv fn Model.do_as_told(mut m: Model, move msg: Msg) {
         .Machine(deed) => m.machine_deed(deed)
         .Azure(deed) => m.azure_deed(deed)
         .Setting(deed) => m.setting_deed(deed)
-        .AddFeedback => m.save_entry()
-        .FeedbackState(state) => m.entry_state = state
+        .AddEntry => m.save_entry()
+        .BacklogState(state) => m.entry_state = state
         .Triage(deed) => m.triage_deed(move deed)
         .Choose { question, option } => if question < m.questions.len() { m.questions[question].chosen = option }
         .Answer { question, text } => if question < m.questions.len() {
             m.questions[question].own = move text
             m.questions[question].chosen = m.questions[question].options.len()
         }
-        .OpenEntry(id) => m.look_at_entry(id)
+        .OpenEntry(id) => m.open_or_close_entry(id)
         .MarkEntry(status) => m.mark_entry(status)
         .CommentEntry => m.comment_entry()
         .DeleteEntry => m.delete_entry()

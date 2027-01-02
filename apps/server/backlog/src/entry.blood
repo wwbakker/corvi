@@ -1,9 +1,9 @@
-/// An entry of feedback, and the rules for what it may say.
-namespace corvi_feedback
+/// A backlog entry, and the rules for what it may say.
+namespace corvi_backlog
 
 /// What it says, and the record of that, which also has what this Corvi does not know.
 @derive(Eq, Show)
-pub struct Entry { it: corvi_api.FeedbackEntry, record: std.json.Value }
+pub struct Entry { it: corvi_api.BacklogEntry, record: std.json.Value }
 
 /// Who wrote something, as far as that can be found out. Empty for the user.
 @derive(Eq, Show)
@@ -18,8 +18,8 @@ pub struct Author {
 pub struct Draft {
     workspace: str
     description: str
-    source: corvi_api.FeedbackSource = .User
-    kind: Option<corvi_api.FeedbackKind> = .None
+    source: corvi_api.BacklogSource = .User
+    kind: Option<corvi_api.BacklogKind> = .None
     details: str = ""
     tags: Vec<str> = []
     waits_for: Vec<str> = []
@@ -31,16 +31,16 @@ pub struct Draft {
 }
 
 fn read_entry(record: std.json.Value) -> Entry fails { corvi_base.Refusal } {
-    let it = match (try std.json.decode<corvi_api.FeedbackEntry>(record.encode())) {
+    let it = match (try std.json.decode<corvi_api.BacklogEntry>(record.encode())) {
         .Ok(it) => it
         .Err(bad) => fail corvi_base.wrong(bad.format())
     }
-    let _ = word_of<corvi_api.FeedbackKind>("kind", it.kind)?
-    let _ = word_of<corvi_api.FeedbackStatus>("status", it.status)?
-    let _ = word_of<corvi_api.FeedbackSource>("source", it.source)?
+    let _ = word_of<corvi_api.BacklogKind>("kind", it.kind)?
+    let _ = word_of<corvi_api.BacklogStatus>("status", it.status)?
+    let _ = word_of<corvi_api.BacklogSource>("source", it.source)?
     for one in it.comments {
-        let _ = word_of<corvi_api.FeedbackSource>("source", one.source)?
-        if !one.status.is_empty() { let _ = word_of<corvi_api.FeedbackStatus>("status", one.status)? }
+        let _ = word_of<corvi_api.BacklogSource>("source", one.source)?
+        if !one.status.is_empty() { let _ = word_of<corvi_api.BacklogStatus>("status", one.status)? }
     }
     for one in repositories_in(record) { let _ = corvi_changes.read_checkout(one)? }
     Entry { it, record: record.clone() }
@@ -126,7 +126,7 @@ fn clean_repositories(values: [std.json.Value]) -> Vec<std.json.Value> fails { c
 
 /// An entry for who asks for it. It says of each repository which one it is, so that nobody compares folders, and how
 /// what it waits for stands.
-pub fn Entry.view(entry: Entry) -> corvi_api.FeedbackEntry needs { Entries, corvi_base.Commands, corvi_changes.Changes, std.sys.Fs } {
+pub fn Entry.view(entry: Entry) -> corvi_api.BacklogEntry needs { Entries, corvi_base.Commands, corvi_changes.Changes, std.sys.Fs } {
     let view = entry.it.clone()
     view.waits = entry.waits()
     view.metadata.repositories = identified(view.metadata.repositories)
@@ -134,7 +134,7 @@ pub fn Entry.view(entry: Entry) -> corvi_api.FeedbackEntry needs { Entries, corv
 }
 
 /// The same with the change that it became, as that is now.
-pub fn Entry.answer(entry: Entry) -> corvi_api.FeedbackEntry needs { Entries, corvi_base.Commands, corvi_changes.Changes, std.sys.Fs } {
+pub fn Entry.answer(entry: Entry) -> corvi_api.BacklogEntry needs { Entries, corvi_base.Commands, corvi_changes.Changes, std.sys.Fs } {
     let view = entry.view()
     view.became = entry.became()
     view
@@ -153,12 +153,12 @@ pub fn repository_from(checkout: corvi_changes.Checkout) -> corvi_api.CheckoutSp
 
 fn record_of(draft: Draft, machine: str, id: str, now: str) -> std.json.Value fails { corvi_base.Refusal } {
     let description = draft.description.trim().clone()
-    if description.is_empty() { fail corvi_base.wrong("feedback needs a description") }
-    let record = value_of(corvi_api.FeedbackEntry {
+    if description.is_empty() { fail corvi_base.wrong("a backlog entry needs a description") }
+    let record = value_of(corvi_api.BacklogEntry {
         // An agent tells what went wrong. A person has an idea more often.
-        id: id.clone(), kind: word_in(draft.kind ?? (if draft.source == .Agent { corvi_api.FeedbackKind.Issue } else { corvi_api.FeedbackKind.Idea })), status: OPEN, source: word_in(draft.source)
+        id: id.clone(), kind: word_in(draft.kind ?? (if draft.source == .Agent { corvi_api.BacklogKind.Issue } else { corvi_api.BacklogKind.Idea })), status: OPEN, source: word_in(draft.source)
         description, details: draft.details.trim().clone(), tags: clean_words(draft.tags), images: []
-        metadata: corvi_api.FeedbackOrigin {
+        metadata: corvi_api.BacklogOrigin {
             workspace: draft.workspace.clone(), machine: machine.clone(), change: draft.change.clone(), repositories: []
             harness: draft.author.harness.clone(), agent: draft.author.agent.clone(), session: draft.author.session.clone()
         }
@@ -172,19 +172,19 @@ fn with_repositories(record: std.json.Value, repositories: [std.json.Value]) -> 
 }
 
 /// What somebody says about an entry. With a status, it says why the entry got that.
-pub struct Remark { text: str, source: corvi_api.FeedbackSource = .User, agent: str = "" }
+pub struct Remark { text: str, source: corvi_api.BacklogSource = .User, agent: str = "" }
 
-fn with_remark(entry: Entry, record: std.json.Value, remark: Remark, status: Option<corvi_api.FeedbackStatus>, id: str, now: str) -> std.json.Value fails { corvi_base.Refusal } {
+fn with_remark(entry: Entry, record: std.json.Value, remark: Remark, status: Option<corvi_api.BacklogStatus>, id: str, now: str) -> std.json.Value fails { corvi_base.Refusal } {
     let text = remark.text.trim().clone()
     if text.is_empty() { fail corvi_base.wrong(if status.is_some() { "a note needs text" } else { "a comment needs text" }) }
     let all = corvi_base.items_field(entry.record, "comments")
-    all.push(value_of(corvi_api.FeedbackComment { id: id.clone(), source: word_in(remark.source), agent: remark.agent.trim().clone(), text, status: if status is .Some(it) { word_in(it) } else { "" }, created_at: now.clone() }))
+    all.push(value_of(corvi_api.BacklogComment { id: id.clone(), source: word_in(remark.source), agent: remark.agent.trim().clone(), text, status: if status is .Some(it) { word_in(it) } else { "" }, created_at: now.clone() }))
     corvi_base.with_field(record, "comments", corvi_base.list_of(all))
 }
 
 /// The entry without one of its comments.
 fn without_comment(entry: Entry, id: str) -> std.json.Value fails { corvi_base.Refusal } {
-    if !entry.it.comments.any({ it => it.id == id }) { fail corvi_base.missing("feedback ${entry.it.id} has no comment $id") }
+    if !entry.it.comments.any({ it => it.id == id }) { fail corvi_base.missing("backlog entry ${entry.it.id} has no comment $id") }
     let left = corvi_base.items_field(entry.record, "comments").filter { it => corvi_base.text_field(it, "id") != .Some(id.clone()) }
     corvi_base.with_field(entry.record, "comments", corvi_base.list_of(left))
 }
@@ -196,14 +196,14 @@ fn with_text(record: std.json.Value, key: str, text: str) -> std.json.Value {
 /// The record with what a client sent. What it does not name stays, and the workspace always does: the entry is kept there.
 /// `body` is what `sent` was read from, for what it takes out with null and for the repositories, which are kept as they were
 /// sent.
-fn edited(entry: Entry, sent: corvi_api.FeedbackPatch, body: std.json.Value) -> std.json.Value fails { corvi_base.Refusal } {
+fn edited(entry: Entry, sent: corvi_api.BacklogPatch, body: std.json.Value) -> std.json.Value fails { corvi_base.Refusal } {
     let record = entry.record.clone()
     if sent.description is .Some(text) {
-        if text.trim().is_empty() { fail corvi_base.wrong("feedback needs a description") }
+        if text.trim().is_empty() { fail corvi_base.wrong("a backlog entry needs a description") }
         record = with_text(record, "description", text.trim())
     }
-    if sent.kind is .Some(word) { record = corvi_base.with_field(record, "kind", value_of(word_of<corvi_api.FeedbackKind>("kind", word.trim())?)) }
-    if sent.status is .Some(word) { record = corvi_base.with_field(record, "status", value_of(word_of<corvi_api.FeedbackStatus>("status", word.trim())?)) }
+    if sent.kind is .Some(word) { record = corvi_base.with_field(record, "kind", value_of(word_of<corvi_api.BacklogKind>("kind", word.trim())?)) }
+    if sent.status is .Some(word) { record = corvi_base.with_field(record, "status", value_of(word_of<corvi_api.BacklogStatus>("status", word.trim())?)) }
     if corvi_base.cleared(sent.details, body, "details") is .Some(text) { record = with_text(record, "details", text) }
     if sent.tags is .Some(tags) { record = corvi_base.with_field(record, "tags", corvi_base.texts_value(clean_words(tags))) }
     if sent.metadata is .Some(about) {
@@ -218,7 +218,7 @@ fn edited(entry: Entry, sent: corvi_api.FeedbackPatch, body: std.json.Value) -> 
     if sent.project is .Some(project) { record = with_text(record, "project", project.trim()) }
     if sent.waits_for is .Some(ids) {
         if !entry.it.converted_to.is_empty() { fail corvi_base.wrong(already_change(entry)) }
-        if !entry.it.merged_into.is_empty() { fail corvi_base.wrong("feedback ${entry.it.id} was merged into ${entry.it.merged_into}: have that one wait instead") }
+        if !entry.it.merged_into.is_empty() { fail corvi_base.wrong("backlog entry ${entry.it.id} was merged into ${entry.it.merged_into}: have that one wait instead") }
         record = with_waits(record, clean_words(ids))
     }
     with_pickup(entry, record, corvi_base.field(body, "pickup"))?
@@ -228,14 +228,14 @@ fn with_waits(record: std.json.Value, ids: [str]) -> std.json.Value {
     if ids.is_empty() { corvi_base.without_field(record, "waitsFor") } else { corvi_base.with_field(record, "waitsFor", corvi_base.texts_value(ids)) }
 }
 
-fn already_change(entry: Entry) -> str { "feedback ${entry.it.id} is already the change ${entry.it.converted_to}" }
+fn already_change(entry: Entry) -> str { "backlog entry ${entry.it.id} is already the change ${entry.it.converted_to}" }
 
 /// Marks an entry for the orchestrator, or takes that back. A mark needs a workflow, and a repository for the agent to
 /// work in, at every edit: an entry that waits without them could never be started. It needs a project too, but only one that
 /// is marked now: a marked entry of before they had one can still be edited.
 fn with_pickup(entry: Entry, record: std.json.Value, sent: Option<std.json.Value>) -> std.json.Value fails { corvi_base.Refusal } {
     let is_marking = if sent is .Some(value) { !value.is_null() } else { false }
-    if is_marking && !entry.it.merged_into.is_empty() { fail corvi_base.wrong("feedback ${entry.it.id} was merged into ${entry.it.merged_into}: mark that one instead") }
+    if is_marking && !entry.it.merged_into.is_empty() { fail corvi_base.wrong("backlog entry ${entry.it.id} was merged into ${entry.it.merged_into}: mark that one instead") }
     if !entry.it.converted_to.is_empty() {
         // The mark says that the orchestrator started this change, so it stays as it is.
         if sent.is_some() { fail corvi_base.wrong(already_change(entry)) }

@@ -125,10 +125,7 @@ test "the smallest and the widest window draw" {
 
 test "every page of the column opens with a click" {
     let d = Desk.opened([])
-    for (key, screen) in [
-        ("azure-devops", Screen.AzureDevops), ("leftovers", .Leftovers)
-        ("feedback", .Feedback), ("events", .Events)
-    ] {
+    for (key, screen) in [("azure-devops", Screen.AzureDevops), ("leftovers", .Leftovers), ("events", .Events)] {
         assert d.click("$PAGES/$key")
         assert d.m.screen == screen
     }
@@ -137,7 +134,8 @@ test "every page of the column opens with a click" {
     assert d.click_on(place_of("$LIST/tree/workspace").index(0).child("row"))
     assert d.m.screen == .Workspace { at: 0, view: .Projects }
     assert d.click_on(place_of("$LIST/tree/project").index(1).child("row"))
-    assert d.m.screen == .Project { at: 1, view: .Overview }
+    // Its backlog is the first view, and the one that it opens at.
+    assert d.m.screen == .Project { at: 1, view: .Backlog }
     assert d.click_on(place_of("$LIST/tree/workspace").index(0).child("new"))
     // In the project that you were in.
     assert d.m.screen == .NewIdea && d.m.idea_project() == d.m.projects[1].id
@@ -221,7 +219,7 @@ test "the cross on a terminal's tab closes it, and does not select it" {
 
 test "a click beside an open menu closes it, and does nothing else" {
     let d = Desk.opened([.Go(.NewIdea), .Toggle(.IdeaWorkspace)])
-    assert d.click("$PAGES/feedback")
+    assert d.click("$PAGES/events")
     assert d.m.hung is .None
     assert d.m.screen == .NewIdea
 }
@@ -467,7 +465,7 @@ test "every dialog has its title and its buttons in a low window too, also with 
         // A click on a file goes to it: this one has no buttons.
         std.test.assert_eq(scene.name, d.cut_off(500.0), if dialog == .GoToFile { "no actions" } else { "" })
     }
-    assert seen.len() > 20 && seen.contains(.NewFeedback) && seen.contains(.Repositories) && seen.contains(.CheatSheet) && seen.contains(.ChooseDirectory)
+    assert seen.len() > 20 && seen.contains(.NewEntry) && seen.contains(.Repositories) && seen.contains(.CheatSheet) && seen.contains(.ChooseDirectory)
 
     let skills = Desk.opened([])
     let all: Vec<corvi_api.ImportableSkill> = []
@@ -483,15 +481,15 @@ test "every dialog has its title and its buttons in a low window too, also with 
     for i in 0..3u64 { commit.m.over.commit.results.push(corvi_api.CommitResult { repo: "/r$i", name: "r$i", ok: false, error: "A hook refused it." }) }
     assert commit.m.dialog() == .Some(.Commit)
     std.test.assert_eq("commit", commit.cut_off(500.0), "")
-    let picture = Desk.opened([.Go(.Feedback)])
+    let picture = Desk.opened([.Go(.Project { at: 1, view: .Backlog })])
     picture.m.open_dialog(.EntryPicture)
     std.test.assert_eq("a picture has no title", picture.cut_off(500.0), "no title")
     let browsing = Desk.opened([.Show(.NewProject), .Disk(.Open { destination: .Repository, from: "", workspace: "default" })])
     std.test.assert_eq("browsing", browsing.cut_off(500.0), "")
 }
 
-test "the dialog of new feedback stays where it is when repositories are added" {
-    let d = Desk.opened([.Show(.NewFeedback)])
+test "the dialog of a new backlog entry stays where it is when repositories are added" {
+    let d = Desk.opened([.Show(.NewEntry)])
     let was = d.w.rect_of(place_of("dialog/middle/panel"))
     for name in ["example-web", "example-api"] { d.m.update(.ToggleRepository("/repositories/$name")) }
     d.show()
@@ -517,9 +515,9 @@ test "a project's Schedules suggest what Corvi ships for that, until a schedule 
     assert !d.is_there(place)
 }
 
-test "a project's Feedback leads to the prompt that Start sends, when the server says which it is" {
-    let d = Desk.opened([.Go(.Project { at: 1, view: .Feedback })])
-    let place = "$SHOWN_PLACE/scroll/orchestrator/state"
+test "a project's backlog leads to the prompt that Start sends, when the server says which it is" {
+    let d = Desk.opened([.Go(.Project { at: 1, view: .Backlog })])
+    let place = "$SHOWN_PLACE/scroll/backlog/orchestrator/state"
     assert d.is_there("$place/start") && d.is_there("$place/prompt")
     let key = d.m.windows_key(.Project(1))
     let status = d.m.office.statuses.get(key)?
@@ -532,9 +530,9 @@ test "Edit prompt opens the file that Start sends, the workspace's or the projec
     for (id, is_own) in [("the-interface", false), (SAMPLE_WITH_PROMPT, true)] {
         let d = Desk.opened([])
         let at = d.m.project_at("default", id) ?? 99
-        d.m.update(.Go(.Project { at, view: .Feedback }))
+        d.m.update(.Go(.Project { at, view: .Backlog }))
         d.show()
-        assert d.click("$SHOWN_PLACE/scroll/orchestrator/state/prompt")
+        assert d.click("$SHOWN_PLACE/scroll/backlog/orchestrator/state/prompt")
         assert d.m.screen == .Project { at, view: .Files } && d.m.config.awaited.is_empty()
         let b = d.m.browse() ?? 99
         let .File { path } = d.m.cabinet.browses[b].focus.clone() else { assert false; return }

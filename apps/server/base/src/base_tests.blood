@@ -226,7 +226,7 @@ test "a body that is wrong is refused in words for who sent it" {
     // One that is not known here is of a newer client.
     std.test.assert_eq("not known", refused("{\"revision\":\"r\",\"title\":\"null\",\"later\":null} "), "")
     for (text, why) in [("{\"kind\":[]}", "\"kind\" has to be text"), ("{\"details\":[]}", "\"details\" has to be text"), ("{\"metadata\":3}", "\"metadata\" has to be an object"), ("{\"tags\":[3]}", "what is in \"tags\" has to be text")] {
-        let patch: Result<corvi_api.FeedbackPatch, Refusal> = try { read_sent<corvi_api.FeedbackPatch>(text, [])? }
+        let patch: Result<corvi_api.BacklogPatch, Refusal> = try { read_sent<corvi_api.BacklogPatch>(text, [])? }
         std.test.assert_eq(text, said(patch), why)
     }
     let word: Result<corvi_api.NewComment, Refusal> = try { read_sent<corvi_api.NewComment>("{\"text\":\"t\",\"source\":\"robot\"}", [])? }

@@ -24,7 +24,7 @@ All but `core` and `tray` share the namespace `corvi_desktop`, so a name needs n
 package. The folders of `app/src` are for people: Blood ignores them.
 
 Inside `app` some parts work the same way without being a package: git (`app/src/files/git.blood`), files that are made,
-moved and deleted (`placing.blood`), the tree (`tree.blood`), the directories of the disk (`disk.blood`), a feedback entry (`app/src/feedback/triage.blood`), moving
+moved and deleted (`placing.blood`), the tree (`tree.blood`), the directories of the disk (`disk.blood`), a backlog entry (`app/src/backlog/triage.blood`), moving
 what others name (`app/src/configuration/moving.blood`), the form of a new idea (`app/src/changes/idea_form.blood`), and the dialogs: of a
 schedule (`app/src/pages/schedule_form.blood`), a project (`app/src/pages/project_form.blood`), a new terminal (`app/src/terminal/terminal_form.blood`),
 what is asked before a change ends (`app/src/changes/asking.blood`), an issue (`app/src/changes/tracking.blood`), the name of a file

@@ -166,7 +166,7 @@ pub fn on(mut m: Model, move msg: Msg, mut cmds: ui.Cmds<Msg>) {
     if msg is .Show(.NewProject) { cmds.focus(scrolled_field("name")) }
     if msg is .Show(.ImportProject) | .Project(.AskShare) { cmds.focus(dialog_field("address")) }
     if msg is .Project(.AskSchedule(_)) { cmds.focus(scrolled_field("name")) }
-    if msg is .Show(.NewFeedback) { cmds.focus(scrolled_field("description")) }
+    if msg is .Show(.NewEntry) { cmds.focus(scrolled_field("description")) }
     if msg is .Hunt(.Open(name)) { cmds.focus(m.words_place(name, hunt_field())) }
     if msg is .Fields(.Ask { .. } | .Take(_) | .ToMark(_)) { cmds.focus(m.words_place(m.marked.name, "pad")) }
     if msg is .Hunt(.Close) { cmds.focus(m.words_place(m.hunt.paper, "pad")) }

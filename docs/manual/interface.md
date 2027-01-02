@@ -37,12 +37,12 @@ folded, the numbers count its changes too, as they do on a folded **Projectless*
 
 Below the tree are the pages about all of your work: **Change archive** has the finished changes, **Azure DevOps** is there when a
 workspace uses it, **Leftovers** lists the directories that finished or abandoned changes left in the changes root or in the
-archive and is there only while there are any, **Feedback** is of all open projects, and **Events** lists [what happened](#events).
+archive and is there only while there are any, and **Events** lists [what happened](#events).
 
 **New change** on **Change archive** starts one in the project you used last. You can pick another project, or none, in the wizard.
-When Corvi starts, it opens the project you used last.
+When Corvi starts, it opens the project you used last, at its [backlog](#backlog).
 
-The bottom row holds Settings, **New feedback** ([Feedback](#feedback)), the power control
+The bottom row holds Settings, **New backlog entry** ([Backlog](#backlog)), the power control
 ([Power down when done](terminals.md#power-down-when-done)), the update icon
 ([updates](install.md#updates)), and, when the running terminal host is not the one this server would
 have started, a restart icon ([terminals](terminals.md#sessions-and-attachment)). Drag the column's
@@ -63,9 +63,9 @@ hides it. The arrows at the bottom of the column are Back and Forward, also with
 Resting the pointer on any button that is only an icon says what it is; at the bottom of the column also its keys.
 Coming back to a change lands on the view you last had open there, or on its terminal alone when you had put the view
 away, until the app restarts; with a question open it lands on that first. A question that comes while you are in the
-change moves nothing: the number on its **Questions** says it. A restart opens on the page you were on (of Feedback the list), and otherwise Corvi
+change moves nothing: the number on its **Questions** says it. A restart opens on the page you were on (of a backlog the list), and otherwise Corvi
 opens at the project that you used last. Leaving a page or exiting Corvi with unsaved edits asks
-first ([saving settings](configuration.md#saving-settings)). An idea, feedback or a comment that you began stays while you go to
+first ([saving settings](configuration.md#saving-settings)). An idea, a backlog entry or a comment that you began stays while you go to
 other pages, and is asked about when Corvi ends.
 
 Arriving at a change or a dashboard never starts a terminal: only **+**, its leader key, or work you
@@ -125,7 +125,7 @@ a menu.
 The other keys of the column and of a group:
 
 - `W` starts a new change in the workspace you are in, or else in that of the project you used last. `E` is **Change archive**, and
-  the pages after it have `R`, `T`, `Y` and `I`. `N` and `M` are Back and Forward, the last two of the bottom row; `B` is the restart icon of
+  the pages after it have `R`, `T` and `I`. `N` and `M` are Back and Forward, the last two of the bottom row; `B` is the restart icon of
   the terminal host, when it is there.
 - In a group, `1`–`9` and `0` pick one. The arrows go through all of it, `Enter` picks, and `PageDown` and `PageUp` go to the
   next and the previous ten, which then have the numbers. What is out of sight is scrolled to.
@@ -161,13 +161,11 @@ On the other pages:
 | Page | Its keys |
 | --- | --- |
 | **Change archive** | `A` **New change**, `S` the changes |
-| A project | `A`, `S`, `D` and `F` as on a change, with **Actions** after its name and its workspace, and `G` its views. `H` onwards is what is in the view: under **Files** the list, the buttons over the file and the file. On **Insights**, `H` the period, `J` what the work takes, `K` the rankings, `L` the graphs |
+| A project | `A`, `S`, `D` and `F` as on a change, with **Actions** after its name and its workspace, and `G` its views. `H` onwards is what is in the view: under **Files** the list, the buttons over the file and the file. On **Backlog**, `H` the pickup, `J` **New backlog entry** and the filters, `K` the entries; of an open entry, `H` its buttons, state and kind, `J` its fields, `K` the comments and the pictures, `L` the repositories and the rest. On **Insights**, `H` the period, `J` what the work takes, `K` the rankings, `L` the graphs |
 | A workspace | `A` renames it, `G` its views, `H` onwards what is in the view. On **Settings**, `A` also has **Save**, `H` the filter and the pages, `J` the settings |
 | New idea | `A` creates it, `S` discards it, `D` the plan, `F` **Idea** or **Repositories**. On **Idea**, `G` to `L` go down the form. On **Repositories**, `G` those used lately, `H` what is over the tree, `J` the tree, `K` and `L` what you picked |
 | **Azure DevOps** | `A` the workspace and the button at the top, `S` the services |
 | **Leftovers** | `A` the list |
-| **Feedback** | `A` **New feedback**, `S` the filters, `D` the entries |
-| An entry of feedback | `A` as above, `S` its buttons, `D` its state and kind, `F` its fields, `G` the comments, `H` the pictures, `J` the repositories, `K` the rest |
 | **Events** | `A` the filters, `S` the events, `D` older ones |
 | **Settings** | `A` **Save**, `S` the filter and the pages, `D` the settings |
 
@@ -331,7 +329,7 @@ The **Actions** menu has its entries in groups, by name in each:
 A script or prompt that does not fit the window you are on is faint, and says why when you pick it.
 A finished change shows how it ended and, when cancelled, **Reopen**. An inactive one has **Activate**.
 
-A change that was made of [feedback](#feedback) says so under its title, also once it is finished, with how many other entries were
+A change that was made from a [backlog entry](#backlog) says so under its title, also once it is finished, with how many other entries were
 merged into that one. A click opens the entry.
 
 A change's state is yours to choose; Corvi does not infer it from pipelines, reviews or agents.
@@ -368,9 +366,12 @@ changes, an agent that keeps working on one subject. It belongs to a workspace, 
 own, a list of repositories it is about, terminals, and changes.
 
 A project is in the column, under its workspace. Its page is like that of a change: its terminals are tabs, with **+** for a new
-one, and beside them is one of its views. The buttons at the right edge open a view, and put it away again. **Actions** makes a new
+one, and beside them is one of its views. The buttons at the right edge open a view, and put it away again. A project
+opens at its **Backlog**, and as long as Corvi runs it comes back with the view you last had open there. **Actions** makes a new
 change in the project, renames or closes it, and has its scripts and prompts.
 
+- **Backlog**: what is still to be done for the project ([backlog](#backlog)), and the agent that turns the marked entries into changes
+  ([automated pickup](#automated-pickup-and-the-orchestrator)).
 - **Overview**: `PROJECT.md`, to read and edit, with the project's repositories and its last commit.
 - **Changes**: all of its changes, the finished ones too. **New change…** under **Actions** opens
   the wizard with the project and its repositories filled in; a draft you had begun keeps what it has, and gets only what it lacks.
@@ -378,8 +379,6 @@ change in the project, renames or closes it, and has its scripts and prompts.
   one name, the workspace's says **project's is used**. A change to a file of the workspace is a change for all of its projects.
   Scripts, prompts, workflows, profiles and skills are [configuration](configuration.md#the-configuration-files).
 - **Schedules**: what Corvi starts by itself in this project ([schedules](#schedules)).
-- **Feedback**: the pickup of this project's marked feedback, which its agent turns into changes
-  ([automated pickup](#automated-pickup-and-the-orchestrator)).
 - **Insights**: what the commands of its agents and its CI take, day by day, and what its changes took ([insights](#insights)).
 - **Settings**: the workflow its new changes start on, and the profiles of its terminals and subagents. Each is kept in `PROJECT.md`, and says
   where its value is [from](#settings). Below them are the workflows, prompts, scripts and profiles that count here.
@@ -445,8 +444,8 @@ it: read them before you use them.
 ### Open and close a project
 
 **Close** a project that you do not work on now: with **Close project** on its Overview or in its **Actions**, or on the page of its
-workspace. It and its changes are then nowhere in Corvi but in the list of closed projects there: not in the column, the counts,
-**Feedback** or **Change archive**. Its schedules do not run, its feedback is not picked up, its CI is not measured and
+workspace. It and its changes are then nowhere in Corvi but in the list of closed projects there: not in the column, the counts
+or **Change archive**. Its schedules do not run, its backlog is not picked up, its CI is not measured and
 its files are not committed or shared. When terminals are open in it or in its changes, Corvi asks before it ends them.
 
 **Open**, in that list, brings all of it back as it was. Nothing is deleted by closing. To delete a project, delete its folder.
@@ -608,12 +607,13 @@ of a workflow takes. A review round is a review that ended in changes requested,
 
 As with [schedules](#approval), nothing runs before you approved the file as it is, on this computer.
 
-## Feedback
+## Backlog
 
-**Feedback** is a page of the column, for all of your work. It records issues, improvements and ideas — whether the fix belongs in
-a repository, a tool, the process, a harness or Corvi itself — so they can be triaged later.
+**Backlog** is the first view of a [project](#projects), and the one it opens at. It records issues, improvements and ideas — whether the fix belongs in
+a repository, a tool, the process, a harness or Corvi itself — so they can be triaged later. Over the list is what
+[picks the entries up](#automated-pickup-and-the-orchestrator).
 
-Write an entry with the feedback icon in the column's bottom row, or with **New** on the page. Only a short description and the **Project** it is for are required; kind (defaulting to `idea` for people and
+Write an entry with the backlog icon in the column's bottom row, from any page, or with **New backlog entry** over the list. Only a short description and the **Project** it is for are required; kind (defaulting to `idea` for people and
 `issue` for agents), Markdown details/examples, comma-separated tags, a change, the
 repositories and screenshots (pasted) are optional. The kind is at the top: green for an idea,
 yellow for an improvement, red for an issue. **Automated pickup** is on for each new entry, with the
@@ -634,19 +634,20 @@ new-change wizard, with every other choice; its tree is behind **Browse…** the
 own branch, keeping what it starts from and merges into — and picks the change's project too. What is filled in makes place for that of the next project or
 change you pick, until you edit the repositories yourself.
 
-An agent that writes an entry (`corvi feedback create`) can name the project with `--project`. Without it, the entry is for the project of the agent's pane or its
+An agent that writes an entry (`corvi backlog create`) can name the project with `--project`. Without it, the entry is for the project of the agent's pane or its
 change, or else for the only open project that has all of the change's repositories. When that is none or several, the entry is refused and the answer names the projects.
 
-The page's list shows the entries of every workspace, newest first, each with its project, or else
-with its workspace. One of a closed project is not in it. It is filtered to `open` by default,
+The list shows the entries of the project, newest first. It is filtered to `open` by default,
 with a search box (text anywhere in the id, description, details, tags or comments, case ignored),
-filters for status (`open`, `done`, `dismissed`, `all`), kind, source (`agent` or `user`), project and tag,
-and a checkbox that keeps only the entries marked for automated pickup.
-**All feedback of this project** on the **Feedback** view of a project opens the list with its open entries and no other filter.
-An open entry tagged **no project** is from before entries had one, or its project is gone: pick one on its page. Until then nobody picks it up.
-A search of the `open` ones says how many finished entries it did not search; **Search all** searches those too.
+filters for status (`open`, `done`, `dismissed`, `all`), kind, source (`agent` or `user`) and tag,
+and a checkbox that keeps only the entries marked for automated pickup. Another project begins with its open entries and no other filter.
+An entry in no project is from before entries had one, or its project is gone. While the workspace has any, a menu beside the filters goes from **This project**
+to **No project**, which lists those: pick a project on the page of each. Until then nobody picks an open one up.
+A search of the `open` ones says that it did not search the finished ones; **Search all** searches those too.
 
-Selecting a row opens its detail panel, where every field — including auto-filled metadata
+Selecting a row opens its detail panel in the place of the list; the arrow at its top goes back. An entry of another project, such as one that this one waits for, opens
+on the page of that project. The panel stays open there while you go elsewhere, also with edits that are not saved; to open another entry you
+first save those, or go back to the list without them. In the panel every field — including auto-filled metadata
 (machine, change, harness, agent, session), the repositories and attached images — can be edited.
 Another **Project** moves the entry there; it fills in the repository of that project when the entry has none, or only the one of the project it leaves.
 **Save changes** writes only the fields you edited, and is off while there are none. What an agent
@@ -655,8 +656,8 @@ then the panel names the field, and you either save your version over the other 
 other one with **Discard my edit**.
 
 Below the details sit the entry's **Comments**: people write theirs there (**Comment**, or
-`Ctrl+Enter`), agents with `corvi feedback comment`, which names the agent; `×` deletes one.
-`corvi feedback set-status <id> <status> --note "…"` changes the status and keeps the reason as a
+`Ctrl+Enter`), agents with `corvi backlog comment`, which names the agent; `×` deletes one.
+`corvi backlog set-status <id> <status> --note "…"` changes the status and keeps the reason as a
 comment that says which status it came with (**marked dismissed**). A converted entry's comments are
 part of its change's `PLAN.md`.
 
@@ -668,7 +669,7 @@ when it is not marked for automated pickup itself, it takes the first mark among
 of them waited for. The entries
 merged in become `done`, say **Merged into** with a link to it, and lose their pickup mark; their
 own files stay. An entry that is already a change, or already merged, takes no part in a merge.
-`corvi feedback merge <target> <source…>` does the same.
+`corvi backlog merge <target> <source…>` does the same.
 
 **Convert to change** creates a new change, in the entry's project, with the entry's title, a `PLAN.md`
 containing the description, details, context and image links, the images copied into the change's
@@ -676,8 +677,8 @@ directory and the entry's repositories carried over as its checkouts, exactly as
 entry is marked `done` and links to the new change, which opens. The change starts on a
 workflow as one made in the wizard does: the template the entry was marked for pickup with, else
 the default workflow of the project or the workspace, else none; a template that cannot be attached does not stop the
-convert (`corvi feedback convert` says why the change has no workflow). With **Start agent**
-ticked beside it (the button then reads **Convert and start agent**; `corvi feedback convert
+convert (`corvi backlog convert` says why the change has no workflow). With **Start agent**
+ticked beside it (the button then reads **Convert and start agent**; `corvi backlog convert
 --start-agent`), an agent is also opened in the new change on that workflow, as the wizard's
 [option](changes.md#workflows) does; the choice is remembered per workspace. The change does not open then: you are back at
 the list, and a notice names the change. An entry stays open while it has unsaved edits, a comment you did not post, or a dialog over it. When the agent cannot start, the
@@ -687,7 +688,7 @@ to keep an entry out of the default view).
 An entry that became a change shows which one in the list, and how that stands: `active → PROJ-131`, `completed → PROJ-131` or
 `cancelled → PROJ-131`. While the change is [inactive](changes.md#inactive-changes) its entry is among the open ones again, with
 `inactive → PROJ-131`, and its page has **Activate change** in place of **Convert to change**, with the same **Start agent**. Dismiss the
-entry to take it off the list; the change stays inactive. It cannot be marked done meanwhile, as the work is not. Cancelling a change does not bring its feedback back.
+entry to take it off the list; the change stays inactive. It cannot be marked done meanwhile, as the work is not. Cancelling a change does not bring its entry back.
 
 ### Automated pickup and the orchestrator
 
@@ -700,10 +701,10 @@ an entry is made inactive: only you activate it. Once
 the orchestrator has turned an entry into a change, its mark is fixed.
 
 Marked entries are picked up in a [project](#projects), by any agent of the project that is asked to. **Start** on
-the project's **Feedback** view opens a new one for it: an ordinary terminal of the project, on the project's
+the project's **Backlog** view opens a new one for it: an ordinary terminal of the project, on the project's
 default user harness profile or else the workspace's, on the prompt named
 [`orchestrator`](configuration.md#scripts-and-prompts) of the project or its workspace. **Edit prompt** beside it opens that file, and
-**Pick up feedback as orchestrator** in the project's **Actions** menu opens such an agent too. It takes the entries of
+**Pick up the backlog as orchestrator** in the project's **Actions** menu opens such an agent too. It takes the entries of
 its own project only, whatever repositories they name. One that two agents of a project want goes to whichever starts it first: an
 entry becomes one change.
 
@@ -731,7 +732,7 @@ working. The view shows these counts and the changes the orchestrator started. *
 An entry can wait for other entries of its workspace and for changes on the same server. The orchestrator cannot start it
 until all of them are finished, and then it can without anybody touching the entry. **Wait for…** under **Waits for** in the detail
 panel picks them from the open entries and the changes that are not finished, `×` takes one off, and **Save changes** applies it. On the
-command line that is `corvi feedback update <id> --waits-for <id>`, with the flag once for each; it sets the whole list, and
+command line that is `corvi backlog update <id> --waits-for <id>`, with the flag once for each; it sets the whole list, and
 an empty one (`--waits-for ""`) clears it.
 
 Each one says how it stands:
@@ -746,7 +747,7 @@ In the list such an entry carries **waits**, or **stuck** in yellow. Entries can
 or a merge: saving that is refused. Only the pickup is held: **Convert to change** works on an entry that waits.
 
 An entry that others wait for lists them on its own page. The questions before deleting it and before cancelling its change name those that
-would be stuck, and so do `corvi feedback set-status <id> dismissed`, `corvi feedback delete` and `corvi change cancel`. None of them is refused for it.
+would be stuck, and so do `corvi backlog set-status <id> dismissed`, `corvi backlog delete` and `corvi change cancel`. None of them is refused for it.
 
 `corvi orchestrator queue` says which entries can start and which wait for what, `start` refuses one that waits and says why,
 and `await` answers when one is released or gets stuck.
@@ -758,15 +759,15 @@ other: it notifies you when it is done or needs your input, and
 [Power down when done](terminals.md#power-down-when-done) waits for it while it works.
 
 Every agent in the project's terminals has the same tools, so any of them, a [scheduled](#schedules) one too,
-picks up marked feedback when you ask it to. The
+picks up marked backlog entries when you ask it to. The
 `orchestrator` operations (`queue`, `status`, `start`, `await`) are on the command line as
 `corvi orchestrator …` ([install](install.md)). Like `subagent await`, `orchestrator await` keeps
 asking through a server that is out of reach for a moment; only one still out of reach after five
 minutes ends it, with exit 3 and the call that awaits again.
 
 Entries are stored on the machine that hosts the workspace, one JSON file per entry with its images
-in a sibling directory: `~/.local/share/corvi/workspaces/<workspace-id>/feedback/<id>.json` (and
-`<id>/`). A remote workspace's feedback lives on, and is served by, that remote server. An entry you delete stays in the
+in a sibling directory: `~/.local/share/corvi/workspaces/<workspace-id>/backlog/<id>.json` (and
+`<id>/`). A remote workspace's backlog lives on, and is served by, that remote server. An entry you delete stays in the
 [history of the workspace](changes.md#earlier-versions-of-plans-and-answers).
 
 ## Questions
@@ -811,7 +812,7 @@ halt before a step, or a user step ([workflows](changes.md#workflows)).
 ## Events
 
 **Events** lists what happened in all of your work, newest first: what agents, subagents,
-terminals, scripts, changes, workflows, questions, feedback and schedules did, when a checkout could not be removed
+terminals, scripts, changes, workflows, questions, backlog entries and schedules did, when a checkout could not be removed
 and why, when Corvi itself started, and when it could not convert what an older version stored.
 Filter by group, by change and by project. Clicking an event opens the terminal it is about, or its change or project
 once that terminal is gone. That of a closed project stays in the list, and leads to the page of its workspace. A terminal you closed reads "was closed", one that ended by itself keeps its
@@ -832,7 +833,7 @@ Which events also notify you is a setting: see [notifications](terminals.md#atte
 
 ## Links
 
-A web link, in a terminal or on Corvi's own pages (the dashboard, an issue, a feedback entry), opens in your browser on a
+A web link, in a terminal or on Corvi's own pages (the dashboard, an issue, a backlog entry), opens in your browser on a
 click. **Settings → Window** has a setting for each, to do nothing instead. Right-click a link to open or copy it whatever
 the setting says. In a terminal a drag over a link still selects it, and a hyperlink a program prints opens the same way as
 an address it prints.

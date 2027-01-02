@@ -17,8 +17,8 @@ const REPO = join(import.meta.dir, "../../..");
 const SCRIPT = join(REPO, "scripts/test-run.ts");
 
 test("a name chooses files, and the rest goes to bun test", () => {
-  expect(askedOf(["./tests/server", "-t", "pairing", "feedback", "--bail"])).toEqual({
-    names: ["tests/server", "feedback"],
+  expect(askedOf(["./tests/server", "-t", "pairing", "backlog", "--bail"])).toEqual({
+    names: ["tests/server", "backlog"],
     not: [],
     flags: ["-t", "pairing", "--bail"],
     repeat: 1,

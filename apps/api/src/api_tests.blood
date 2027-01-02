@@ -4,11 +4,11 @@ namespace corvi_api
 test "an entry of a newer Corvi, with words and fields that this one does not know, is read" {
     let origin = "\"metadata\":{\"workspace\":\"w\",\"place\":\"attic\",\"repositories\":[{\"path\":\"/a\",\"location\":\"elsewhere\",\"branch\":{\"kind\":\"borrowed\",\"until\":3}}]}"
     let comment = "{\"id\":\"c\",\"source\":\"robot\",\"text\":\"Hm\",\"status\":\"parked\",\"createdAt\":\"T2\"}"
-    let entry = std.json.decode<FeedbackEntry>("{\"id\":\"e\",\"kind\":\"wish\",\"status\":\"parked\",\"source\":\"robot\",\"weight\":[1],\"description\":\"Slow\",\"tags\":[],\"images\":[],\"comments\":[$comment],$origin,\"createdAt\":\"T1\",\"updatedAt\":\"T1\"}")?
+    let entry = std.json.decode<BacklogEntry>("{\"id\":\"e\",\"kind\":\"wish\",\"status\":\"parked\",\"source\":\"robot\",\"weight\":[1],\"description\":\"Slow\",\"tags\":[],\"images\":[],\"comments\":[$comment],$origin,\"createdAt\":\"T1\",\"updatedAt\":\"T1\"}")?
     assert entry.kind == "wish" && entry.status == "parked" && entry.comments[0].status == "parked"
     // And one of an older Corvi says no project.
     assert entry.project.is_empty() && !std.json.encode(entry).contains("\"project\"")
-    assert std.json.decode<FeedbackPatch>("{}")?.project is .None
+    assert std.json.decode<BacklogPatch>("{}")?.project is .None
     assert entry.metadata.repositories[0].location == "elsewhere" && entry.metadata.repositories[0].branch.kind == "borrowed"
 }
 
@@ -35,7 +35,7 @@ test "a request that says no more than it has to is read" {
         unread<FileCreate>("{$root,\"file\":\"f\"}"), unread<FileMove>("{$root,\"from\":\"a\",\"to\":\"b\"}"), unread<FileSave>("{$root,\"file\":\"f\",\"text\":\"\"}")
         unread<CommitRequest>("{\"message\":\"m\",\"files\":{}}"), unread<PushRequest>("{}"), unread<ShelveRequest>("{\"repository\":\"r\"}"), unread<NewJiraIssue>("{\"summary\":\"s\"}")
         unread<NewGithubIssue>("{\"repo\":\"r\",\"title\":\"t\"}"), unread<PairDevice>("{\"code\":\"c\"}"), unread<PairRemote>("{\"url\":\"u\",\"code\":\"c\"}"), unread<WorktreeInstall>("{\"path\":\"/p\"}")
-        unread<NewFeedback>("{\"description\":\"d\"}"), unread<FeedbackPatch>("{}"), unread<NewComment>("{\"text\":\"t\"}"), unread<ProjectCreate>("{\"title\":\"t\"}"), unread<ProjectUpdate>("{\"revision\":\"r\"}")
+        unread<NewBacklogEntry>("{\"description\":\"d\"}"), unread<BacklogPatch>("{}"), unread<NewComment>("{\"text\":\"t\"}"), unread<ProjectCreate>("{\"title\":\"t\"}"), unread<ProjectUpdate>("{\"revision\":\"r\"}")
         unread<ScheduleCreate>("{\"title\":\"t\",\"cron\":\"c\",\"target\":{\"kind\":\"prompt\",\"key\":\"k\"}}"), unread<ScheduleApproval>("{\"target\":{\"kind\":\"script\",\"key\":\"k\"},\"revision\":\"r\"}"), unread<ScheduleUpdate>("{\"revision\":\"r\"}"), unread<OrchestratorSettingsPatch>("{}")
     ]
     for problem in problems { std.test.assert_eq("a small request", problem, "") }
@@ -47,15 +47,15 @@ test "what is not said is not made up" {
     assert std.json.decode<PlanEdit>("{\"text\":\"t\",\"baseRevision\":\"\"}")?.base == .Some("") && std.json.decode<PlanEdit>("{\"text\":\"t\"}")?.base is .None
 }
 
-fn entry_of(id: str, more: str) -> Option<FeedbackEntry> {
-    (try std.json.decode<FeedbackEntry>("{\"id\":\"$id\",\"kind\":\"idea\",\"status\":\"open\",\"source\":\"user\",\"description\":\"$id\",\"tags\":[],\"images\":[],\"metadata\":{\"workspace\":\"w\",\"repositories\":[]},\"createdAt\":\"T1\",\"updatedAt\":\"T1\"$more}")).ok()
+fn entry_of(id: str, more: str) -> Option<BacklogEntry> {
+    (try std.json.decode<BacklogEntry>("{\"id\":\"$id\",\"kind\":\"idea\",\"status\":\"open\",\"source\":\"user\",\"description\":\"$id\",\"tags\":[],\"images\":[],\"metadata\":{\"workspace\":\"w\",\"repositories\":[]},\"createdAt\":\"T1\",\"updatedAt\":\"T1\"$more}")).ok()
 }
 
 /// `over` is what the thing it waits for went on in.
-fn waiting_entry(id: str, of: str, state: str, over: [str]) -> Option<FeedbackEntry> { entry_of(id, ",\"waits\":[{\"id\":\"$of\",\"state\":\"$state\",\"why\":\"x\",\"leadsTo\":${std.json.encode(std.slice.to_vec(over))}}]") }
+fn waiting_entry(id: str, of: str, state: str, over: [str]) -> Option<BacklogEntry> { entry_of(id, ",\"waits\":[{\"id\":\"$of\",\"state\":\"$state\",\"why\":\"x\",\"leadsTo\":${std.json.encode(std.slice.to_vec(over))}}]") }
 
 test "who waits for something is found in the open entries alone, by its name and over what was merged or became a change" {
-    let all: Vec<FeedbackEntry> = []
+    let all: Vec<BacklogEntry> = []
     for one in [
         waiting_entry("direct", "a", "waiting", ["CHANGE"]), waiting_entry("over", "merged", "stuck", ["a", "CHANGE"]), waiting_entry("had", "a", "finished", ["CHANGE"]), waiting_entry("round", "x", "stuck", ["y"])
         waiting_entry("change", "CHANGE", "waiting", []), waiting_entry("closed", "a", "stuck", ["CHANGE"])

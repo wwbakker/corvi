@@ -1,8 +1,8 @@
-/// The addresses of feedback. Each is about one workspace: that of a change with `change`, which agents know, or the
+/// The addresses of the backlog. Each is about one workspace: that of a change with `change`, which agents know, or the
 /// one that `workspace` names.
 namespace corvi_server
 
-const FEEDBACK: u32 = 570
+const BACKLOG: u32 = 570
 const CREATE_ENTRY: u32 = 571
 const ENTRY: u32 = 572
 const EDIT_ENTRY: u32 = 573
@@ -15,11 +15,11 @@ const ADD_IMAGE: u32 = 579
 const IMAGE: u32 = 580
 const REMOVE_IMAGE: u32 = 581
 
-const FEEDBACK_PATHS: [(str, str, u32); 12] = [
-    ("GET", "/api/feedback", FEEDBACK), ("POST", "/api/feedback", CREATE_ENTRY), ("GET", "/api/feedback/:id", ENTRY), ("PATCH", "/api/feedback/:id", EDIT_ENTRY), ("DELETE", "/api/feedback/:id", DELETE_ENTRY)
-    ("POST", "/api/feedback/:id/convert", CONVERT_ENTRY), ("POST", "/api/feedback/:id/merge", MERGE_ENTRIES)
-    ("POST", "/api/feedback/:id/comments", ADD_COMMENT), ("DELETE", "/api/feedback/:id/comments/:comment", REMOVE_COMMENT)
-    ("POST", "/api/feedback/:id/images", ADD_IMAGE), ("GET", "/api/feedback/:id/images/:name", IMAGE), ("DELETE", "/api/feedback/:id/images/:name", REMOVE_IMAGE)
+const BACKLOG_PATHS: [(str, str, u32); 12] = [
+    ("GET", "/api/backlog", BACKLOG), ("POST", "/api/backlog", CREATE_ENTRY), ("GET", "/api/backlog/:id", ENTRY), ("PATCH", "/api/backlog/:id", EDIT_ENTRY), ("DELETE", "/api/backlog/:id", DELETE_ENTRY)
+    ("POST", "/api/backlog/:id/convert", CONVERT_ENTRY), ("POST", "/api/backlog/:id/merge", MERGE_ENTRIES)
+    ("POST", "/api/backlog/:id/comments", ADD_COMMENT), ("DELETE", "/api/backlog/:id/comments/:comment", REMOVE_COMMENT)
+    ("POST", "/api/backlog/:id/images", ADD_IMAGE), ("GET", "/api/backlog/:id/images/:name", IMAGE), ("DELETE", "/api/backlog/:id/images/:name", REMOVE_IMAGE)
 ]
 
 /// What a picture is, by the end of its name. Anything else is only bytes.
@@ -29,57 +29,57 @@ const PICTURES: [(str, str); 8] = [
 
 fn asked_word(ask: corvi_web.Ask, name: str) -> str { (ask.query_value(name) ?? "").trim().clone() }
 
-fn feedback_workspace(ask: corvi_web.Ask) -> str needs { corvi_changes.Changes, corvi_settings.Settings } fails { corvi_base.Refusal } {
+fn backlog_workspace(ask: corvi_web.Ask) -> str needs { corvi_changes.Changes, corvi_settings.Settings } fails { corvi_base.Refusal } {
     let change = asked_word(ask, "change")
     corvi_settings.Settings.now().workspace(if change.is_empty() { asked_word(ask, "workspace") } else { corvi_changes.must_find(change)?.workspace }).id
 }
 
-fn answer_feedback(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
+fn answer_backlog(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
     needs {
-        corvi_base.Commands, corvi_base.News, corvi_changes.Changes, corvi_changes.Projects, corvi_event_log.EventLog, corvi_feedback.Entries, corvi_feedback.Starts, corvi_settings.Settings, corvi_terminals.Terminals
+        corvi_base.Commands, corvi_base.News, corvi_changes.Changes, corvi_changes.Projects, corvi_event_log.EventLog, corvi_backlog.Entries, corvi_backlog.Starts, corvi_settings.Settings, corvi_terminals.Terminals
         std.sys.Clock, std.sys.Fs, std.sys.Stdio
     } fails { corvi_base.Refusal } {
     if found.id == CREATE_ENTRY {
         let entry = create_entry(ask)?
-        corvi_base.News.announce("feedback")
+        corvi_base.News.announce("backlog")
         return corvi_base.answer_json(201, entry.answer())
     }
-    let workspace = feedback_workspace(ask)?
+    let workspace = backlog_workspace(ask)?
     let id = found.place("id") ?? ""
     let answer = match found.id {
-        FEEDBACK => return list_entries(workspace, ask)?
-        ENTRY => return corvi_base.answer_json(200, corvi_feedback.Entries.find(workspace, id)?.answer())
+        BACKLOG => return list_entries(workspace, ask)?
+        ENTRY => return corvi_base.answer_json(200, corvi_backlog.Entries.find(workspace, id)?.answer())
         IMAGE => return answer_picture(workspace, id, found.place("name") ?? "")?
         CONVERT_ENTRY => return convert_entry(workspace, id, ask)?
         EDIT_ENTRY => {
-            let (sent, body) = corvi_base.read_edit<corvi_api.FeedbackPatch>(ask, ["details", "pickup"])?
-            let note: Option<corvi_feedback.Remark> = if sent.note is .Some(it) { .Some(remark_of(it)) } else { .None }
-            corvi_base.answer_json(200, corvi_feedback.edit(workspace, id, sent, body, note)?.answer())
+            let (sent, body) = corvi_base.read_edit<corvi_api.BacklogPatch>(ask, ["details", "pickup"])?
+            let note: Option<corvi_backlog.Remark> = if sent.note is .Some(it) { .Some(remark_of(it)) } else { .None }
+            corvi_base.answer_json(200, corvi_backlog.edit(workspace, id, sent, body, note)?.answer())
         }
         DELETE_ENTRY => {
-            corvi_feedback.Entries.delete(workspace, id)?
-            corvi_base.answer_json(200, corvi_api.FeedbackDeleted { deleted: id })
+            corvi_backlog.Entries.delete(workspace, id)?
+            corvi_base.answer_json(200, corvi_api.BacklogDeleted { deleted: id })
         }
         MERGE_ENTRIES => {
-            let sources = corvi_base.read_body<corvi_api.FeedbackMerge>(ask)?.sources
-            let entry = corvi_feedback.Entries.merge(workspace, id, sources)?.answer()
-            corvi_base.answer_json(200, corvi_api.FeedbackMerged { entry, merged: sources })
+            let sources = corvi_base.read_body<corvi_api.BacklogMerge>(ask)?.sources
+            let entry = corvi_backlog.Entries.merge(workspace, id, sources)?.answer()
+            corvi_base.answer_json(200, corvi_api.BacklogMerged { entry, merged: sources })
         }
-        ADD_COMMENT => corvi_base.answer_json(201, corvi_feedback.comment(workspace, id, remark_of(corvi_base.read_body<corvi_api.NewComment>(ask)?))?.answer())
-        REMOVE_COMMENT => corvi_base.answer_json(200, corvi_feedback.remove_comment(workspace, id, found.place("comment") ?? "")?.answer())
+        ADD_COMMENT => corvi_base.answer_json(201, corvi_backlog.comment(workspace, id, remark_of(corvi_base.read_body<corvi_api.NewComment>(ask)?))?.answer())
+        REMOVE_COMMENT => corvi_base.answer_json(200, corvi_backlog.remove_comment(workspace, id, found.place("comment") ?? "")?.answer())
         ADD_IMAGE => {
             if ask.body.is_empty() { fail corvi_base.wrong("an image needs a body") }
-            corvi_base.answer_json(201, corvi_feedback.Entries.add_image(workspace, id, ask.query_value("name") ?? "", .Bytes { bytes: ask.body.clone() })?.answer())
+            corvi_base.answer_json(201, corvi_backlog.Entries.add_image(workspace, id, ask.query_value("name") ?? "", .Bytes { bytes: ask.body.clone() })?.answer())
         }
-        _ => corvi_base.answer_json(200, corvi_feedback.Entries.remove_image(workspace, id, found.place("name") ?? "")?.answer())
+        _ => corvi_base.answer_json(200, corvi_backlog.Entries.remove_image(workspace, id, found.place("name") ?? "")?.answer())
     }
-    corvi_base.News.announce("feedback")
+    corvi_base.News.announce("backlog")
     answer
 }
 
 /// The agent that wrote something, by the terminal it is in. What is not known of it stays empty.
-fn author_of(asker: Option<corvi_api.Asker>) -> corvi_feedback.Author needs { corvi_terminals.Terminals } {
-    let author = corvi_feedback.Author {}
+fn author_of(asker: Option<corvi_api.Asker>) -> corvi_backlog.Author needs { corvi_terminals.Terminals } {
+    let author = corvi_backlog.Author {}
     let asker = asker ?? return author
     for one in corvi_terminals.Terminals.sessions() ?? [] {
         if one.id != asker.session || one.incarnation != asker.incarnation { continue }
@@ -92,48 +92,48 @@ fn author_of(asker: Option<corvi_api.Asker>) -> corvi_feedback.Author needs { co
     author
 }
 
-fn remark_of(sent: corvi_api.NewComment) -> corvi_feedback.Remark needs { corvi_terminals.Terminals } {
-    corvi_feedback.Remark { text: sent.text.clone(), source: sent.source, agent: author_of(sent.session).agent }
+fn remark_of(sent: corvi_api.NewComment) -> corvi_backlog.Remark needs { corvi_terminals.Terminals } {
+    corvi_backlog.Remark { text: sent.text.clone(), source: sent.source, agent: author_of(sent.session).agent }
 }
 
-fn create_entry(ask: corvi_web.Ask) -> corvi_feedback.Entry
-    needs { corvi_base.Commands, corvi_changes.Changes, corvi_changes.Projects, corvi_event_log.EventLog, corvi_feedback.Entries, corvi_settings.Settings, corvi_terminals.Terminals, std.sys.Fs } fails { corvi_base.Refusal } {
-    let sent = corvi_base.read_body<corvi_api.NewFeedback>(ask)?
+fn create_entry(ask: corvi_web.Ask) -> corvi_backlog.Entry
+    needs { corvi_base.Commands, corvi_changes.Changes, corvi_changes.Projects, corvi_event_log.EventLog, corvi_backlog.Entries, corvi_settings.Settings, corvi_terminals.Terminals, std.sys.Fs } fails { corvi_base.Refusal } {
+    let sent = corvi_base.read_body<corvi_api.NewBacklogEntry>(ask)?
     // The type fills in what a repository lacks; one that is sent has to say it.
     for one in corvi_base.items_field(corvi_base.object_body(ask)?, "repositories") { let _ = corvi_changes.read_checkout(one)? }
     let named = if sent.change.trim().is_empty() { asked_word(ask, "change") } else { sent.change.trim().clone() }
-    let draft = corvi_feedback.Draft {
+    let draft = corvi_backlog.Draft {
         workspace: asked_word(ask, "workspace"), description: sent.description, source: sent.source, kind: sent.kind, details: sent.details, tags: sent.tags, waits_for: sent.waits_for, project: sent.project, change: named.clone(), author: author_of(sent.session)
     }
     if named.is_empty() { draft.author.harness = "" } else {
         let change = corvi_changes.must_find(named)?
         if draft.workspace.is_empty() { draft.workspace = change.workspace.clone() }
-        draft.repositories = change.checkouts.map { it => corvi_feedback.repository_from(it) }
+        draft.repositories = change.checkouts.map { it => corvi_backlog.repository_from(it) }
     }
     draft.workspace = corvi_settings.Settings.now().workspace(draft.workspace).id
     if sent.repositories is .Some(repositories) { draft.repositories = repositories.clone() }
-    corvi_feedback.create(draft, sent.images)?
+    corvi_backlog.create(draft, sent.images)?
 }
 
 /// The entries of a workspace, or those of them with all that is asked for. With `finished=0` it says how many of those it left out. What became an
 /// inactive change counts as open there.
-fn list_entries(workspace: str, ask: corvi_web.Ask) -> corvi_web.Answer needs { corvi_base.Commands, corvi_changes.Changes, corvi_changes.Projects, corvi_feedback.Entries, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+fn list_entries(workspace: str, ask: corvi_web.Ask) -> corvi_web.Answer needs { corvi_base.Commands, corvi_changes.Changes, corvi_changes.Projects, corvi_backlog.Entries, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
     let (status, kind, source, tag, project, text) = (asked_word(ask, "status"), asked_word(ask, "kind"), asked_word(ask, "source"), asked_word(ask, "tag"), asked_word(ask, "project"), asked_word(ask, "q"))
-    if !status.is_empty() { let _ = corvi_feedback.word_of<corvi_api.FeedbackStatus>("status", status)? }
-    if !kind.is_empty() { let _ = corvi_feedback.word_of<corvi_api.FeedbackKind>("kind", kind)? }
-    if !source.is_empty() { let _ = corvi_feedback.word_of<corvi_api.FeedbackSource>("source", source)? }
+    if !status.is_empty() { let _ = corvi_backlog.word_of<corvi_api.BacklogStatus>("status", status)? }
+    if !kind.is_empty() { let _ = corvi_backlog.word_of<corvi_api.BacklogKind>("kind", kind)? }
+    if !source.is_empty() { let _ = corvi_backlog.word_of<corvi_api.BacklogSource>("source", source)? }
     // Without this an empty list would say that it has none.
     if !project.is_empty() { corvi_changes.Projects.check(workspace, project)? }
     let has_finished = with_finished(ask)
-    let all: Vec<corvi_api.FeedbackEntry> = []
+    let all: Vec<corvi_api.BacklogEntry> = []
     let left_out: u64 = 0
-    let changes = corvi_feedback.standings()
-    for entry in corvi_orchestrator.without_closed(workspace, corvi_feedback.Entries.all(workspace)?) {
+    let changes = corvi_backlog.standings()
+    for entry in corvi_orchestrator.without_closed(workspace, corvi_backlog.Entries.all(workspace)?) {
         let became = (try changes.get(entry.it.converted_to)).ok()
         let listed = corvi_api.status_listed(entry.it.status, became)
         let is_wanted = (status.is_empty() || status == listed) && (kind.is_empty() || kind == entry.it.kind) && (source.is_empty() || source == entry.it.source)
         if !is_wanted || !(project.is_empty() || project == entry.it.project) || !(tag.is_empty() || entry.it.tags.contains(tag)) || !(text.is_empty() || entry.says(text)) { continue }
-        if !has_finished && listed != corvi_feedback.OPEN {
+        if !has_finished && listed != corvi_backlog.OPEN {
             left_out += 1
             continue
         }
@@ -141,13 +141,13 @@ fn list_entries(workspace: str, ask: corvi_web.Ask) -> corvi_web.Answer needs { 
         view.became = became
         all.push(view)
     }
-    corvi_base.answer_json(200, corvi_api.FeedbackList { entries: all, left_out: if has_finished { .None } else { .Some(left_out) } })
+    corvi_base.answer_json(200, corvi_api.BacklogList { entries: all, left_out: if has_finished { .None } else { .Some(left_out) } })
 }
 
 /// A picture is anyone's file. So it is shown as what its name says, and nothing in it runs.
-fn answer_picture(workspace: str, id: str, name: str) -> corvi_web.Answer needs { corvi_feedback.Entries, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
-    let path = corvi_feedback.image_path(workspace, corvi_feedback.Entries.find(workspace, id)?, name)?
-    let bytes = std.sys.Fs.read(path) ?? fail corvi_base.missing("feedback $id image $name is missing")
+fn answer_picture(workspace: str, id: str, name: str) -> corvi_web.Answer needs { corvi_backlog.Entries, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+    let path = corvi_backlog.image_path(workspace, corvi_backlog.Entries.find(workspace, id)?, name)?
+    let bytes = std.sys.Fs.read(path) ?? fail corvi_base.missing("backlog entry $id image $name is missing")
     let kind = "application/octet-stream"
     for (end, known) in PICTURES { if std.text.ascii_lower_str(name).ends_with(end) { kind = known.clone() } }
     corvi_web.Answer { status: 200, headers: [("content-type", kind), ("x-content-type-options", "nosniff"), ("content-security-policy", "default-src 'none'")], body: bytes }
@@ -155,16 +155,16 @@ fn answer_picture(workspace: str, id: str, name: str) -> corvi_web.Answer needs 
 
 fn convert_entry(workspace: str, id: str, ask: corvi_web.Ask) -> corvi_web.Answer
     needs {
-        corvi_base.Commands, corvi_base.News, corvi_changes.Changes, corvi_changes.Projects, corvi_event_log.EventLog, corvi_feedback.Entries, corvi_feedback.Starts, corvi_settings.Settings
+        corvi_base.Commands, corvi_base.News, corvi_changes.Changes, corvi_changes.Projects, corvi_event_log.EventLog, corvi_backlog.Entries, corvi_backlog.Starts, corvi_settings.Settings
         std.sys.Clock, std.sys.Fs, std.sys.Stdio
     } fails { corvi_base.Refusal } {
-    let starts_agent = if ask.body.is_empty() { false } else { corvi_base.read_body<corvi_api.FeedbackConversion>(ask)?.starts_agent }
+    let starts_agent = if ask.body.is_empty() { false } else { corvi_base.read_body<corvi_api.BacklogConversion>(ask)?.starts_agent }
     let env = corvi_settings.Settings.now().workspace(workspace).scope.env.clone()
     provide { corvi_base.InEnvironment(env) } {
-        let made = corvi_feedback.convert(workspace, id, .User)?
-        let said = corvi_api.FeedbackConverted { entry: made.entry.answer(), change: made.change.id.clone(), workflow_problem: made.problem ?? "" }
+        let made = corvi_backlog.convert(workspace, id, .User)?
+        let said = corvi_api.BacklogConverted { entry: made.entry.answer(), change: made.change.id.clone(), workflow_problem: made.problem ?? "" }
         if starts_agent {
-            let problem = corvi_feedback.Starts.start_agent(made.change)
+            let problem = corvi_backlog.Starts.start_agent(made.change)
             said.agent_started = .Some(problem.is_none())
             if problem is .Some(why) {
                 said.agent_problem = why
@@ -176,7 +176,7 @@ fn convert_entry(workspace: str, id: str, ask: corvi_web.Ask) -> corvi_web.Answe
 }
 
 /// What a change gets that is made of an entry.
-layer ForEntries: corvi_feedback.Starts
+layer ForEntries: corvi_backlog.Starts
     needs {
         corvi_base.Commands, corvi_base.News, corvi_change_workflow.Agents, corvi_change_workflow.Starts, corvi_changes.Changes, corvi_changes.Projects, corvi_event_log.EventLog, corvi_settings.Settings, corvi_terminals.Outfitter, corvi_terminals.Terminals, std.sys.Clock, std.sys.Fs, std.sys.Stdio
     } {

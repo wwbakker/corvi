@@ -209,10 +209,6 @@ fn Model.parts(m: Model) -> Vec<KeyCap> {
         }
         .AzureDevops => slots = [part(["${PAGE_PLACE}/title-bar"]), part([BODY_PLACE])]
         .Leftovers => slots = [part([BODY_PLACE])]
-        .Feedback => {
-            slots = [part(["${PAGE_PLACE}/title-bar"])]
-            if m.open_entry() is .Some(_) { m.entry_parts(mut slots) } else { for one in [part(["${BODY_PLACE}/filters", "${BODY_PLACE}/menus", "${BODY_PLACE}/more-menus"]), part([BODY_PLACE])] { slots.push(one.clone()) } }
-        }
         .Events => slots = [part(["${BODY_PLACE}/filters"]), part(["${BODY_PLACE}/list"]), part([BODY_PLACE])]
         .Settings { .. } => {
             slots = [part(["${PAGE_PLACE}/title-bar"]), part(["${SHEET_PLACE}/content/pages"]), part(["${SHEET_PLACE}/content/settings/inside/scopes"])]
@@ -257,7 +253,6 @@ priv fn Model.column_caps(m: Model) -> Vec<KeyCap> {
     caps.push(cap("E", under("$PAGES/archive"), .Rail, .Press(.Go(.Archive))))
     if m.has_page("azure-devops") { caps.push(cap("R", under("$PAGES/azure-devops"), .Rail, .Press(.Go(.AzureDevops)))) }
     if m.has_page("leftovers") { caps.push(cap("T", under("$PAGES/leftovers"), .Rail, .Press(.Go(.Leftovers)))) }
-    caps.push(cap("Y", under("$PAGES/feedback"), .Rail, .Press(.Go(.Feedback))))
     caps.push(cap("I", under("$PAGES/events"), .Rail, .Press(.Go(.Events))))
     m.foot_caps(mut caps)
     caps
@@ -309,7 +304,7 @@ priv fn Model.work_parts(m: Model, mut slots: Vec<Option<KeyCap>>) {
 }
 
 /// Whether the view beside the terminals is on screen, and not put away for them.
-priv fn Model.shows_view(m: Model) -> bool { !(m.split_of(m.strip().view_of()) is .TerminalOnly) }
+fn Model.shows_view(m: Model) -> bool { !(m.split_of(m.strip().view_of()) is .TerminalOnly) }
 
 /// Whether a terminal is on screen, and not put away for the view.
 fn Model.shows_terminal(m: Model) -> bool { !(m.split_of(m.strip().view_of()) is .ViewOnly) }
@@ -351,7 +346,12 @@ priv fn Model.project_parts(m: Model, view: ProjectView, mut slots: Vec<Option<K
             slots.append_move([part(["$inside/does", "$inside/unread"]), part(["$inside/costs"]), part(["$inside/command", "$inside/ci-job"]), part(["$inside/graphs"]), part([SHOWN_PLACE])])
         }
         .Files => m.tree_parts(mut slots)
-        .Changes | .Schedules | .Feedback | .Settings => slots.push(part([SHOWN_PLACE]))
+        .Backlog => {
+            if m.is_entry_shown() { return m.entry_parts(mut slots) }
+            let filters = ["does", "filters", "menus", "whose-menu"].map { one => "$ENTRIES_PLACE/$one" }
+            slots.append_move([part(["$SHOWN_PLACE/scroll/backlog/orchestrator"]), part(filters.view_of()), part([SHOWN_PLACE])])
+        }
+        .Changes | .Schedules | .Settings => slots.push(part([SHOWN_PLACE]))
     }
 }
 
@@ -365,19 +365,18 @@ priv fn Model.tree_parts(m: Model, mut slots: Vec<Option<KeyCap>>) {
     slots.push(part([shown]))
 }
 
-/// The parts of an entry of feedback, down its page.
+/// The parts of a backlog entry, down its page. The last is its repositories, and what is below them.
 priv fn Model.entry_parts(m: Model, mut slots: Vec<Option<KeyCap>>) {
-    slots.push(part(["${BODY_PLACE}/head", "${BODY_PLACE}/merged"]))
-    slots.push(part(["${BODY_PLACE}/state"]))
-    slots.push(part(["${BODY_PLACE}/description", "${BODY_PLACE}/tags", "${BODY_PLACE}/details", "${BODY_PLACE}/project", "${BODY_PLACE}/pickup", "${BODY_PLACE}/waits", "${BODY_PLACE}/waiters"]))
-    let (comments, pictures, picked): (Vec<str>, Vec<str>, Vec<str>) = ([], ["${BODY_PLACE}/pictures-head"], ["${BODY_PLACE}/repositories"])
+    slots.push(part(["$ENTRIES_PLACE/head", "$ENTRIES_PLACE/merged", "$ENTRIES_PLACE/state", "$ENTRIES_PLACE/kinds"]))
+    slots.push(part(["description", "tags", "details", "project", "pickup", "waits", "waiters"].map({ one => "$ENTRIES_PLACE/$one" }).view_of()))
+    let said: Vec<str> = []
     if m.open_entry() is .Some(one) {
-        for i in 0..one.comments.len() { comments.push("${BODY_PLACE}/comment-$i") }
-        for i in 0..one.images.len() { pictures.push("${BODY_PLACE}/pictures-$i") }
+        for i in 0..one.comments.len() { said.push("$ENTRIES_PLACE/comment-$i") }
+        for name in ["comment", "post", "pictures-head"] { said.push("$ENTRIES_PLACE/$name") }
+        for i in 0..one.images.len() { said.push("$ENTRIES_PLACE/pictures-$i") }
     }
-    for one in ["comment", "post"] { comments.push("${BODY_PLACE}/$one") }
-    for one in [comments, pictures, picked] { slots.push(part(one.view_of())) }
-    slots.push(part([BODY_PLACE]))
+    slots.push(part(said.view_of()))
+    slots.push(part([SHOWN_PLACE]))
 }
 
 // --- Its numbers

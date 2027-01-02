@@ -8,11 +8,11 @@ priv struct ConfigText { path: str, text: str }
 
 /// The prompt that Start sends.
 const SAMPLE_PICKUP: str = "---
-label: Pick up feedback as orchestrator
+label: Pick up the backlog as orchestrator
 target: new
 usableIn: [project]
 ---
-Turn the marked feedback of {project_title} into changes.
+Turn the marked backlog entries of {project_title} into changes.
 "
 
 /// The project that has one of its own, by its id.

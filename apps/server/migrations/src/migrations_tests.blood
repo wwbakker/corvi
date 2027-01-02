@@ -358,3 +358,72 @@ test "a file that was offered in some phases is offered in every change, and in 
         std.test.assert_eq("again", file_without_phases(corvi_configuration.ConfigFile { text: next.clone(), ..file.clone() }), .Some(next.clone()))
     }
 }
+
+test "the backlog gets its folder, and where both are there nothing is written over" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-backlog")?
+        defer folder.close_quiet()
+        let root = folder.path()
+        for (path, text) in [
+            ("one/feedback/a.json", "a"), ("one/feedback/a/shot.png", "p")
+            ("two/feedback/a.json", "old"), ("two/feedback/b.json", "b"), ("two/feedback/b/shot.png", "p"), ("two/backlog/a.json", "new"), ("two/backlog/b/other.png", "o")
+        ] {
+            std.sys.Fs.make_dir_all(std.path.parent("$root/$path")?)?
+            std.sys.write_text("$root/$path", text)?
+        }
+        for _ in 0..2 {
+            let left: Vec<str> = []
+            for name in ["one", "two", "three"] { move_folder("$root/$name/feedback", "$root/$name/backlog", mut left)? }
+            std.test.assert_eq("left", left, ["$root/two/feedback/a.json"])
+            for (path, text) in [("one/backlog/a.json", "a"), ("one/backlog/a/shot.png", "p"), ("two/backlog/a.json", "new"), ("two/feedback/a.json", "old"), ("two/backlog/b.json", "b"), ("two/backlog/b/shot.png", "p"), ("two/backlog/b/other.png", "o")] {
+                std.test.assert_eq(path, std.sys.Fs.read_text("$root/$path")?, text)
+            }
+            assert !std.sys.Fs.exists("$root/one/feedback")? && !std.sys.Fs.exists("$root/two/feedback/b")? && !std.sys.Fs.exists("$root/three")?
+        }
+    }
+}
+
+test "the plan of a change finds its pictures under their new name" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-pictures")?
+        defer folder.close_quiet()
+        let root = folder.path()
+        std.sys.Fs.make_dir_all("$root/with/feedback-images")?
+        std.sys.write_text("$root/with/feedback-images/a b.png", "p")?
+        std.sys.write_text("$root/with/PLAN.md", "About feedback-images/.\n\n![a](feedback-images/a%20b.png)\n")?
+        std.sys.Fs.make_dir_all("$root/without")?
+        std.sys.write_text("$root/without/PLAN.md", "![a](feedback-images/a.png)\n")?
+        for _ in 0..2 {
+            let left: Vec<str> = []
+            for name in ["with", "without"] { move_pictures("$root/$name", mut left)? }
+            assert left.is_empty() && std.sys.Fs.exists("$root/with/backlog-images/a b.png")? && !std.sys.Fs.exists("$root/with/feedback-images")?
+            std.test.assert_eq("with", std.sys.Fs.read_text("$root/with/PLAN.md")?, "About feedback-images/.\n\n![a](backlog-images/a%20b.png)\n")
+            std.test.assert_eq("without", std.sys.Fs.read_text("$root/without/PLAN.md")?, "![a](feedback-images/a.png)\n")
+        }
+    }
+}
+
+test "a picture that stays for there is another of its name keeps its link, and those that moved get a new one" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-pictures")?
+        defer folder.close_quiet()
+        let root = folder.path()
+        for name in ["feedback-images", "backlog-images"] { std.sys.Fs.make_dir_all("$root/$name")? }
+        for (path, text) in [("feedback-images/a b.png", "old"), ("feedback-images/c.png", "c"), ("backlog-images/a b.png", "new")] { std.sys.write_text("$root/$path", text)? }
+        std.sys.write_text("$root/PLAN.md", "![a](feedback-images/a%20b.png) ![c](feedback-images/c.png) ![n](backlog-images/a%20b.png)\n")?
+        for _ in 0..2 {
+            let left: Vec<str> = []
+            move_pictures(root, mut left)?
+            std.test.assert_eq("left", left.len(), 1u64)
+            std.test.assert_eq("plan", std.sys.Fs.read_text("$root/PLAN.md")?, "![a](feedback-images/a%20b.png) ![c](backlog-images/c.png) ![n](backlog-images/a%20b.png)\n")
+        }
+    }
+}
+
+test "how the events of the backlog tell of themselves stays as it was set" {
+    let old = json("{'notifications':{'feedback.created':'toast','agent.done':'off'},'workspaces':[{'id':'a','settings':{'notifications':{'feedback.converted':'sound','backlog.converted':'off'}}},{'id':'b'}]}")
+    let next = with_backlog_kinds(old)
+    std.test.assert_eq("renamed", next.encode(), quoted("{'notifications':{'agent.done':'off','backlog.created':'toast'},'workspaces':[{'id':'a','settings':{'notifications':{'backlog.converted':'off'}}},{'id':'b'}]}"))
+    std.test.assert_eq("again", with_backlog_kinds(next), next)
+    assert event_now(json("{'kind':'feedback.created','title':'T'}")) == .Some(json("{'kind':'backlog.created','title':'T'}")) && event_now(json("{'kind':'change.created'}")) is .None
+}

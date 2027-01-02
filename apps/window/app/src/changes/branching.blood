@@ -25,8 +25,7 @@ fn Model.follow_branches(mut m: Model) {
     for of in LAYERS {
         let Some(workspace) = m.recent_workspace(of) else { continue }
         // What a project is about has no branches.
-        let is_project = if of is .Dialog { m.dialog() is .Some(.NewProject) } else { m.screen is .Project { .. } }
-        if is_project { continue }
+        if m.picks_for_project(of) { continue }
         for one in m.repositories_in(of).to_owned() {
             let path = branches_path(workspace, one.path)
             m.want(path, .Changes, .Branches { path: path.clone() })
@@ -132,8 +131,14 @@ priv fn asked_one(m: Model, p: Palette, of: Layer, ask: ListAsk, mut v: ui.View<
 
 // --- Looking for one
 
+/// The project on screen, when what is picked is for the project itself. An entry of its backlog has repositories of its own.
+priv fn Model.project_to_edit(m: Model, of: Layer) -> Option<u64> { if of is .Dialog || m.is_entry_shown() { .None } else { m.open_project() } }
+
+/// Whether the repositories are those of a project, which are about no branch and have an address.
+fn Model.picks_for_project(m: Model, of: Layer) -> bool { if of is .Dialog { m.dialog() is .Some(.NewProject) } else { m.project_to_edit(of).is_some() } }
+
 fn Model.is_picked(m: Model, of: Layer, path: str) -> bool {
-    if of is .Page && m.open_project() is .Some(at) { return m.projects[at].repositories.any({ it => corvi_core.is_repository_in(it, path, "") }) }
+    if m.project_to_edit(of) is .Some(at) { return m.projects[at].repositories.any({ it => corvi_core.is_repository_in(it, path, "") }) }
     for one in m.repositories_in(of) { if one.path == path { return true } }
     false
 }
@@ -146,15 +151,14 @@ fn Model.address_in_project(m: Model, path: str) -> str {
 
 /// What a repository that was found is for: the project on screen, or what is being picked.
 fn Model.taking(m: Model, of: Layer, path: str) -> Msg {
-    if of is .Page && m.open_project() is .Some(_) { .Project(.Edit(if m.is_picked(of, path) { .Drop(m.address_in_project(path)) } else { .Add(path.clone()) })) } else { .ToggleRepository(path.clone()) }
+    if m.project_to_edit(of) is .Some(_) { .Project(.Edit(if m.is_picked(of, path) { .Drop(m.address_in_project(path)) } else { .Add(path.clone()) })) } else { .ToggleRepository(path.clone()) }
 }
 
 /// Type the path of a repository, or find it on the disk. A project also takes its address.
 fn repository_finder(m: Model, p: Palette, of: Layer, workspace: str, move add: Msg, mut v: ui.View<Msg>) {
     if m.is_looking(of) { return v.col("walk", ui.Box { gap: 6.0 }) { mut v => disk_view(m, p, of, 236.0, mut v) } }
     v.row("other", ui.Box { gap: 8.0, align: .Center }) { mut v =>
-        let is_project = if of is .Dialog { m.dialog() is .Some(.NewProject) } else { m.open_project().is_some() }
-        let hint = if is_project { "the path or address of another" } else { "the path of another repository" }
+        let hint = if m.picks_for_project(of) { "the path or address of another" } else { "the path of another repository" }
         entry_of(mut v, p, "entry", "Another repository", hint, .Fixed(32.0), false, m.finder(of).typed) { move text => Msg.Disk(.Repository(text)) }
         button(mut v, p, "add", "Add", if m.finder(of).typed.trim().is_empty() { .Off } else { .Plain }, move add)
         button(mut v, p, "browse", "Browse…", .Plain, .Disk(.Open { destination: .Repository, from: "", workspace: workspace.clone() }))

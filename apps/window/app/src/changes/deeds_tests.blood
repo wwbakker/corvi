@@ -112,13 +112,13 @@ test "a change that is not ready is completed only when every reason is agreed t
 test "the question before cancelling reads which entries wait for the change, and names them" {
     let d = Desk { m: on_change(), w: ui.Scene.open<Msg>(4096, 1280.0, 840.0), shell: ui.FakeShell {} }
     d.m.follow()
-    assert !d.m.sent().contains("GET /feedback?")
+    assert !d.m.sent().contains("GET /backlog?")
     assert d.m.choose("Cancel change…")
     d.m.follow()
     let asked = d.m.sent()
-    assert asked.contains("GET /feedback?workspace=default&finished=0 ") && asked.contains("GET /feedback?workspace=oss&finished=0 ")
+    assert asked.contains("GET /backlog?workspace=default&finished=0 ") && asked.contains("GET /backlog?workspace=oss&finished=0 ")
     d.show()
-    assert d.texts().contains("Looking up which feedback entries wait for it…")
+    assert d.texts().contains("Looking up which backlog entries wait for it…")
     d.m.hears(.Entries { workspace: "default" }, 200, "{\"entries\":[]}")
     let waiting = "{\"id\":\"e\",\"kind\":\"idea\",\"status\":\"open\",\"source\":\"user\",\"description\":\"Later\",\"tags\":[],\"images\":[],\"waits\":[{\"id\":\"a\",\"state\":\"waiting\",\"why\":\"is not completed\"}],\"metadata\":{\"workspace\":\"oss\",\"repositories\":[]},\"createdAt\":\"x\",\"updatedAt\":\"x\"}"
     d.m.hears(.Entries { workspace: "oss" }, 200, "{\"entries\":[$waiting]}")
@@ -130,7 +130,7 @@ test "the question before cancelling reads which entries wait for the change, an
     // Nobody waits is not the same as nobody could say.
     d.m.hears(.Entries { workspace: "oss" }, 500, "{\"error\":\"no\"}")
     d.show()
-    assert d.texts().contains("Could not look up every feedback entry that may wait for it.")
+    assert d.texts().contains("Could not look up every backlog entry that may wait for it.")
 }
 
 test "cancelling says what it does first, and asks once more for what only this change has" {
@@ -223,7 +223,7 @@ test "the dashboard of an inactive change does not offer to set its repositories
     }
 }
 
-test "a change says what feedback it came from, and that opens with a click" {
+test "a change says which backlog entry it came from, and that opens with a click" {
     let d = Desk.opened([.Go(.Change { at: 0, view: .Plan })])
     let line = "body/page/head/from"
     assert !d.is_there(line)
@@ -235,7 +235,7 @@ test "a change says what feedback it came from, and that opens with a click" {
     }
     assert d.texts().contains("+1 merged in")
     assert d.click("$line/entry")
-    assert d.m.screen is .Feedback && d.m.entry == "keys-help" && d.m.open_entry() is .Some(_)
+    assert d.m.screen == .Project { at: 1, view: .Backlog } && d.m.entry == "keys-help" && d.m.open_entry() is .Some(_)
     d.m.update(.Back)
     assert d.m.open_change() == d.m.place_of("PROJ-122")
 }
