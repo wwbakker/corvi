@@ -20,3 +20,7 @@ completed while you look at it stays on the page.
 
 The price is that a page with finished work reads for a moment when it opens, and says so until it has it. A search of the
 open feedback does not search the rest: it says how many it left out, and has a button for them.
+
+The archive is searched and divided into pages by the window, over what was read: Events, a project's changes and the menus need the same
+answer, so a server that gave one page of it would be asked twice and save nothing. What the list does not have, such as the text
+of a plan, is not searched.

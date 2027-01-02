@@ -20,15 +20,19 @@ pub fn group_of(kind: str) -> str {
     ""
 }
 
-/// Whether an entry says this anywhere you would look for it, whatever the case of its letters.
-pub fn entry_says(e: corvi_api.FeedbackEntry, search: str) -> bool {
+/// Whether one of these texts has what is searched for in it, whatever the case of its letters. An empty search is in all of them.
+pub fn is_in_any(texts: [str], search: str) -> bool {
     let words = search.trim().lower()
-    if words.is_empty() { return true }
+    words.is_empty() || texts.any({ one => one.lower().contains(words) })
+}
+
+/// Whether an entry says this anywhere you would look for it.
+pub fn entry_says(e: corvi_api.FeedbackEntry, search: str) -> bool {
+    if search.trim().is_empty() { return true }
     let all: Vec<str> = [plain(e.id), e.description.clone(), e.details.clone()]
     for tag in e.tags { all.push(tag.clone()) }
     for one in e.comments { all.push(one.text.clone()) }
-    for one in all { if one.lower().contains(words) { return true } }
-    false
+    is_in_any(all.view_of(), search)
 }
 
 /// The status that it is listed under.

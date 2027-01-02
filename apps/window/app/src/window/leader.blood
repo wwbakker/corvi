@@ -188,7 +188,7 @@ fn Model.parts(m: Model) -> Vec<KeyCap> {
     let caps = m.column_caps()
     let slots: Vec<Option<KeyCap>> = []
     match m.screen {
-        .Archive => slots = [part(["${PAGE_PLACE}/title-bar"]), part([BODY_PLACE])]
+        .Archive => slots = [part(["${PAGE_PLACE}/title-bar"]), part(["${BODY_PLACE}/filters"]), part([BODY_PLACE])]
         .NewIdea => m.idea_parts(mut slots)
         .Change { at, view } => if at < m.changes.len() {
             m.work_parts(mut slots)
@@ -264,7 +264,7 @@ priv fn Model.column_caps(m: Model) -> Vec<KeyCap> {
 }
 
 priv const PAGE_PLACE: str = "body/page"
-priv const SHEET_PLACE: str = "body/page/behind/sheet"
+const SHEET_PLACE: str = "body/page/behind/sheet"
 /// What scrolls in a page that has a title and nothing beside it.
 priv const BODY_PLACE: str = "body/page/behind/sheet/scroll/content"
 

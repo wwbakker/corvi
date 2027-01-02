@@ -65,6 +65,7 @@ pub enum Field {
     EntryTitle
     EntryTags
     FeedbackSearch
+    ArchiveSearch
     SettingsFilter
     FileFilter
     OrchestratorActive
@@ -184,6 +185,8 @@ pub enum Msg {
     DeleteEntry
     ConvertEntry
     MoreEvents
+    /// Show this page of the archive, from 0.
+    TurnArchive(u64)
     /// Something done to the workflow that is drawn.
     Bench(BenchDeed)
     Operate(corvi_api.FlowOperation)
@@ -315,6 +318,8 @@ pub struct Model {
     questions: Vec<Question> = []
     triage: Triage = Triage {}
     entry_state: Option<EntryState> = Option.None
+    /// The page of the archive that was turned to, from 0. The list can have become shorter since.
+    archive_page: u64 = 0
     side_w: f32 = LIST_W
     /// The room beside that list, for a picture to fit in.
     shown_room: Room = Room {}
@@ -679,6 +684,7 @@ priv fn Model.do_as_told(mut m: Model, move msg: Msg) {
         }
         .Type { field, text } => {
             m.write(field, move text)
+            if field is .ArchiveSearch { m.turn_archive(0) }
             m.look()
         }
         .Flip(flag) => {
@@ -754,6 +760,7 @@ priv fn Model.do_as_told(mut m: Model, move msg: Msg) {
         .DeleteEntry => m.delete_entry()
         .ConvertEntry => m.convert_entry()
         .MoreEvents => m.more_events()
+        .TurnArchive(page) => m.turn_archive(page)
         .Bench(deed) => m.bench_deed(deed)
         .Issue(deed) => m.issue_deed(move deed)
         .Branching(deed) => m.branch_deed(move deed)
