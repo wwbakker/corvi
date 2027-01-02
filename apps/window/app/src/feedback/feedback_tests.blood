@@ -954,6 +954,12 @@ test "a merge that is done after its dialog was closed leaves the one that is op
     assert m.over.merging.is_empty()
     m.granted(.EntryMerged { turn }, 200, "{\"entry\":${entry_json("e1", ",\"description\":\"Slow\"$PLAIN_ORIGIN")},\"merged\":[\"e2\"]}")
     assert m.dialog() == .Some(.MergeEntries)
+    m.update(.Show(.NewFeedback))
+    m.granted(.EntryMerged { turn }, 409, "{\"error\":\"It is gone.\"}")
+    assert m.dialog() == .Some(.NewFeedback) && m.triage.problem.is_empty() && m.notice == "The entries were not merged: It is gone."
+    m.update(.Triage(.AskMerge))
+    m.granted(.EntryMerged { turn: m.over.turn }, 409, "{\"error\":\"It is gone.\"}")
+    assert m.dialog() == .Some(.MergeEntries) && m.triage.problem == "It is gone."
 }
 
 test "a search for entries to merge reads the finished ones too" {

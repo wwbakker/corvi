@@ -77,8 +77,8 @@ fn Model.have_config_tree(mut m: Model) -> Option<u64> {
     let mounts = m.places(m.screen)
     for i in 0..m.cabinet.browses.len() {
         if m.cabinet.browses[i].key != key { continue }
-        // What is on its way to a place knows it by its number.
-        if m.cabinet.work.is_busy { return .Some(i) }
+        // What is on its way to a place knows it by its number, and what is being deleted by its name.
+        if m.cabinet.work.is_busy || m.cabinet.work.removal is .Some(_) { return .Some(i) }
         let others: Vec<(str, str)> = []
         for old in m.cabinet.browses[i].mounts { for one in mounts { if one.root == old.root && one.name != old.name { others.push((old.name.clone(), one.name.clone())) } } }
         // One may get the name that another had: first none has any of them.

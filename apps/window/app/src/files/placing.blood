@@ -141,6 +141,5 @@ fn FileWork.remove_next(mut w: FileWork, b: Browse, mut out: Vec<WindowAsk>) {
         out.push(.Say("$path is not here any more, and was not deleted."))
         return
     }
-    w.is_busy = true
     out.push(sent("DELETE", "/files?${corvi_core.root_query(b.mounts[mount].root)}&file=${corvi_core.escaped(file)}&revision=${corvi_core.escaped(revision)}", "", .Removed { path }))
 }

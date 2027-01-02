@@ -598,8 +598,10 @@ fn Model.entry_heard(mut m: Model, then: Then, status: u64, body: str) {
     m.outdate(.Feedback)
     if !is_good {
         let why = corvi_core.refusal_of(status, body)
+        let is_late = then is .EntryMerged { turn } && turn != m.over.turn
+        if is_late { m.notice = "The entries were not merged: $why" }
         // An entry that was closed meanwhile has no place for it.
-        if m.entry.is_empty() && m.dialog() != .Some(.NewFeedback) { m.notice = why } else { m.triage.problem = why }
+        else if m.entry.is_empty() && m.dialog() != .Some(.NewFeedback) { m.notice = why } else { m.triage.problem = why }
         return
     }
     let saved = if (try std.json.decode<corvi_api.FeedbackEntry>(body)) is .Ok(one) {

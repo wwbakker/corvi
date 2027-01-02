@@ -472,8 +472,8 @@ test "every dialog has its title and its buttons in a low window too, also with 
     let skills = Desk.opened([])
     let all: Vec<corvi_api.ImportableSkill> = []
     for i in 0..40u64 { all.push(corvi_api.ImportableSkill { name: "skill-$i", folder: "/skills", folder_label: "/skills" }) }
-    skills.m.over.skills.all = .Some(all)
     skills.m.open_dialog(.ImportSkills)
+    skills.m.over.skills.all = .Some(all)
     std.test.assert_eq("skills", skills.cut_off(500.0), "")
     let sessions = Desk.opened([.Go(.Project { at: 1, view: .Overview }), .Show(.NewTerminal)])
     for i in 0..10u64 { sessions.m.over.terminal.sessions.push(corvi_api.HarnessSession { harness: "claude", id: "s$i", cwd: "", where_: "", updated_at: "" }) }

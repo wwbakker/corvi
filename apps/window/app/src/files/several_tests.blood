@@ -142,7 +142,7 @@ test "only what you said yes to is deleted, also when you are asked about other 
     assert next.contains("DELETE /files?") && next.contains("revision=r-b") && !next.contains("revision=r-d")
     m.granted(.Removed { path: "b" }, 200, "{}")
     assert m.notice == "2 entries are deleted." && !m.sent().contains("DELETE")
-    assert m.dialog() == .Some(.DeleteFile) && m.over.deleting.paths == ["c", "d"]
+    assert m.dialog() == .Some(.DeleteFile) && m.over.deleting.paths == ["c", "d"] && m.cabinet.picked == ["c", "d"]
     m.update(.Files(.Delete))
     assert m.sent().contains("revision=r-c")
 }
@@ -167,4 +167,17 @@ test "a delete that is refused asks again in its own dialog, and is a notice whe
     n.update(.Show(.NewFeedback))
     n.granted(.Removed { path: "a" }, 409, "{\"error\":\"It changed.\"}")
     assert n.dialog() == .Some(.NewFeedback) && n.notice == "Deleted 0 of 2. a failed: It changed." && n.cabinet.work.removal is .None
+}
+
+test "a file can be named while others are being deleted, and neither takes the other for its own" {
+    let (m, _) = on_removing()
+    m.update(.CloseDialog)
+    m.update(.Files(.AskRename("c")))
+    m.update(.Files(.NameTyped("e")))
+    m.granted(.Removed { path: "a" }, 200, "{}")
+    let _ = m.sent()
+    m.update(.Files(.Name))
+    assert !m.sent().is_empty() && m.cabinet.work.is_busy
+    m.granted(.Removed { path: "b" }, 200, "{}")
+    assert m.cabinet.work.is_busy && m.dialog() == .Some(.NameFile)
 }

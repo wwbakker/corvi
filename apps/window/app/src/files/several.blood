@@ -101,7 +101,6 @@ priv fn Model.remove_next(mut m: Model, b: u64) {
 
 /// One of them is gone, or was refused. Another tree and another dialog may be on screen by now.
 fn Model.removed(mut m: Model, path: str, status: u64, body: str) {
-    m.cabinet.work.is_busy = false
     m.outdate(.Files)
     m.outdate(.Local)
     let .Some(removal) = m.cabinet.work.removal.clone() else { return }
@@ -131,7 +130,8 @@ fn Model.removed(mut m: Model, path: str, status: u64, body: str) {
         if m.cabinet.browses[b].spot(path) is .Some((i, file)) { m.drop_papers(m.cabinet.browses[b].mounts[i].root.clone(), file) }
         if is_within(m.cabinet.browses[b].cursor, path) { m.cabinet.browses[b].cursor = parent_of(path) }
         if has_more { return m.remove_next(b) }
-        if m.browse() == .Some(b) { m.pick_none() }
+        // Who went on meanwhile may have picked others.
+        if is_awaited { m.pick_none() } else if m.browse() == .Some(b) { for (gone, _) in removal.files { m.cabinet.picked.retain({ one => !is_within(one, gone) }) } }
     }
     if is_awaited { m.settle() }
     m.notice = if total == 1 { "$path is deleted." } else { "${removal.gone} entries are deleted." }
