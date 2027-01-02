@@ -54,7 +54,7 @@ one program.
   `running.blood` a run, in the project or in a change that is made for it. A run is claimed with a file first (`Shelf.claim`),
   because two servers can share the folder. What nobody clicks on runs only after `corvi_scripts.is_approved` with the
   text that runs, read once.
-- `insights/` (`corvi_insights`): what is measured. `looking.blood` makes records of what agents ran and what their models took, as the harnesses
+- `insights/` (`corvi_insights`): what is measured, and in `costs.blood` what the work took, where trials of benchmarks are kept apart from ordinary changes ([why](../../docs/principles/decisions/trials-are-changes.decision.md)). `looking.blood` makes records of what agents ran and what their models took, as the harnesses
   read it from their sessions, `steps.blood` of the steps of workflows, from the history that `change-workflow` keeps, and `runs.blood` of the CI and of merged pull requests, as the
   trackers ask for them. Reading more from a session than before needs another `READING`, or what is there already is never read for it. `records.blood` keeps them, a file for each kind and day, and an `id` keeps one
   that is read twice from being there twice. `forms.blood` names a command without anything in it that can be a secret: a test puts one everywhere, and

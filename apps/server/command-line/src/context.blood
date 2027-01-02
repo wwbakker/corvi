@@ -51,10 +51,15 @@ fn Context.change(context: Context) -> str fails { Failure } {
 /// A path under that change.
 fn Context.of_change(context: Context, rest: str) -> str fails { Failure } { "/changes/${encoded(context.change()?)}$rest" }
 
-/// An address of what the pane works in: a change, also one that is named in the pane of a project, or else its project.
-fn Context.of_owner(context: Context, rest: str) -> str fails { Failure } {
-    if context.role is .Project { workspace, id } { return "/projects/${encoded(id)}$rest${query([("workspace", workspace.clone())])}" }
-    context.of_change(rest)?
+/// An address of what the pane works in, with what is asked of it: a change, also one that is named in the pane of a project, or else its
+/// project.
+fn Context.of_owner(context: Context, rest: str, asked: [(str, str)]) -> str fails { Failure } {
+    if context.role is .Project { workspace, id } {
+        let all: Vec<(str, str)> = [("workspace", workspace.clone())]
+        for one in asked { all.push(one.clone()) }
+        return "/projects/${encoded(id)}$rest${query(all)}"
+    }
+    "${context.of_change(rest)?}${query(asked)}"
 }
 
 /// A path as the caller sees it, whole.

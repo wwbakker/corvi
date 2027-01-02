@@ -85,12 +85,12 @@ fn run_action(name: str, mut context: Context, given: Given) -> Outcome needs { 
 }
 
 fn list_actions(context: Context, path: str) -> Outcome needs { Asking } fails { Failure } {
-    let all = context.get(context.of_owner(path)?)?
+    let all = context.get(context.of_owner(path, [])?)?
     done(all, std.text.join([ "${shown(it, "key")}\t${shown(it, "label")}" for it in corvi_base.items_in(all)], "\n"))
 }
 
 fn run_one(context: Context, path: str, given: Given) -> std.json.Value needs { Asking } fails { Failure } {
-    context.post(context.of_owner(path)?, object(given.all))?
+    context.post(context.of_owner(path, [])?, object(given.all))?
 }
 
 fn window_of(answer: std.json.Value) -> str {

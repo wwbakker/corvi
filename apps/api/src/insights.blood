@@ -91,14 +91,26 @@ pub struct Insights {
     @std.Json(omit_empty) problem: str = ""
 }
 
+/// Of which benchmark a change was a trial.
+@derive(std.Json, Eq, Show)
+pub struct InsightTrial {
+    benchmark: str
+    task: str
+    approach: str
+    /// It ended in the period, so that all it took is known.
+    @std.Json(rename: "counted", omit_empty) is_counted: Option<bool> = .None
+}
+
 /// A change that something was measured of, with what most of it was done with.
 @derive(std.Json, Eq, Show)
 pub struct InsightChange {
     id: str
     title: str
-    /// It was completed in the period, so that all it took is known.
+    /// It was completed in the period, so that all it took is known. Never said of a trial.
     @std.Json(rename: "counted", omit_empty) is_counted: Option<bool> = .None
+    /// When it was completed or, for a trial, when it ended.
     @std.Json(rename: "completedAt", omit_empty) completed_at: str = ""
+    @std.Json(omit_empty) trial: Option<InsightTrial> = .None
     /// The model that wrote the most as the change's own agent, and the program that it ran in.
     @std.Json(omit_empty) model: str = ""
     @std.Json(omit_empty) harness: str = ""
@@ -108,7 +120,7 @@ pub struct InsightChange {
 /// A sum of what was measured and is the same in all but its value.
 @derive(std.Json, Eq, Show)
 pub struct InsightFact {
-    /// "time", "waiting" and "ci-time" in seconds, "tokens", "review-rounds", "commits" or "lines".
+    /// "time", "waiting" and "ci-time" in seconds, "tokens", "review-rounds", "commits", "lines" or "score", from 0 to 10.
     measure: str
     /// A day, or an hour. Empty for what a change that was completed in the period took before it.
     @std.Json(omit_empty) at: str = ""

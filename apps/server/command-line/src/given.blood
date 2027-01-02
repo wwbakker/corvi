@@ -81,6 +81,7 @@ fn fits(field: Field, value: std.json.Value) -> bool {
 /// The rules between what one operation takes. The answer says what is wrong.
 fn rule_broken(operation: Operation, given: Given, face: Face) -> Option<str> {
     match operation.name {
+        "change.create" => creation_rule(operation, given, face)
         "change.repository.add" => repository_rule(operation, given, face)
         "workflow.import" => if (given.text("content") ?? "").trim().is_empty() { .Some("workflow import needs the file's text") } else { .None }
         "workflow.saveAs" => if given.text("scope") == .Some("repository") && given.set_text("repository").is_none() {
@@ -112,6 +113,17 @@ fn rule_broken(operation: Operation, given: Given, face: Face) -> Option<str> {
         } else { .None }
         _ => .None
     }
+}
+
+/// What a trial is called by, which all of them have.
+const TRIAL_NAMES: [str; 3] = ["benchmark", "task", "approach"]
+
+fn creation_rule(operation: Operation, given: Given, face: Face) -> Option<str> {
+    let named: u64 = 0
+    for key in TRIAL_NAMES { if given.has(key) { named += 1 } }
+    if named > 0 && named < TRIAL_NAMES.len() { return .Some("${std.text.join([face.field(operation, key) for key in TRIAL_NAMES], ", ")} go together: a trial has all three") }
+    if given.has("base") && given.words("repositories").is_empty() { return .Some("${face.field(operation, "base")} only goes with ${face.field(operation, "repositories")}") }
+    .None
 }
 
 fn repository_rule(operation: Operation, given: Given, face: Face) -> Option<str> {

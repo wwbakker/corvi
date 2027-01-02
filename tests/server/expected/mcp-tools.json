@@ -4,7 +4,7 @@
     "tools": [
       {
         "name": "change",
-        "description": "The Corvi change this pane works on (OP-1): its record and repositories. Operations act on this change unless given another's id as change.\n\nOperations (required fields in parentheses):\n- list: the changes that are not completed or cancelled, newest first\n- create (id, title): make a new change, then print the next steps\n- show: this change's record\n- complete: merge and close it\n- cancel: abandon it, keeping what others can see\n- start: say that its work begins, which moves its ticket along, once; a workflow step that runs the action start-ticket does this too\n- review-threads: the review threads of the change's pull requests that are not resolved and wait for an answer, with what reviewers wrote\n- repository.list: the change's repositories, with the names remove takes\n- repository.add (path): add a repository, or set one up again: what is not given stays as the change has it\n- repository.remove (name): drop a repository by the name repository list prints",
+        "description": "The Corvi change this pane works on (OP-1): its record and repositories. Operations act on this change unless given another's id as change.\n\nOperations (required fields in parentheses):\n- list: the changes that are not completed or cancelled, newest first\n- create (id, title): make a new change, then print the next steps\n- show: this change's record\n- complete: merge and close it\n- cancel: abandon it, keeping what others can see\n- score (score): say how good the result of a trial is, before it is cancelled\n- start: say that its work begins, which moves its ticket along, once; a workflow step that runs the action start-ticket does this too\n- review-threads: the review threads of the change's pull requests that are not resolved and wait for an answer, with what reviewers wrote\n- repository.list: the change's repositories, with the names remove takes\n- repository.add (path): add a repository, or set one up again: what is not given stays as the change has it\n- repository.remove (name): drop a repository by the name repository list prints",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -16,6 +16,7 @@
                 "show",
                 "complete",
                 "cancel",
+                "score",
                 "start",
                 "review-threads",
                 "repository.list",
@@ -80,6 +81,35 @@
               },
               "description": "the absolute paths of the repositories it gets, each as a new worktree on its own branch (create)"
             },
+            "base": {
+              "type": "string",
+              "description": "create: the ref or the commit that its branch is created from, in each of those repositories (default: the repository's default branch); repository.add: the ref the change's branch is created from"
+            },
+            "profile": {
+              "type": "string",
+              "minLength": 1,
+              "description": "the harness profile of its agent and its terminals, by key (default: that of the project or the workspace) (create)"
+            },
+            "subagentProfile": {
+              "type": "string",
+              "minLength": 1,
+              "description": "the harness profile of its subagents that name none, by key (create)"
+            },
+            "benchmark": {
+              "type": "string",
+              "minLength": 1,
+              "description": "for a trial, which is never merged: the benchmark that it is of (create)"
+            },
+            "task": {
+              "type": "string",
+              "minLength": 1,
+              "description": "for a trial: which task of the benchmark it does (create)"
+            },
+            "approach": {
+              "type": "string",
+              "minLength": 1,
+              "description": "for a trial: what it does the task with, by the name that Insights compares (create)"
+            },
             "startAgent": {
               "type": "boolean",
               "description": "true to start an agent in the new change on its workflow, once it is set up (create)"
@@ -87,6 +117,12 @@
             "force": {
               "type": "boolean",
               "description": "true to go ahead and discard work nobody else has, when the refusal asked for it (complete, cancel, repository.add, repository.remove)"
+            },
+            "score": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10,
+              "description": "from 0, of no use, to 10, as good as it can be (score)"
             },
             "path": {
               "type": "string",
@@ -112,10 +148,6 @@
             "branchName": {
               "type": "string",
               "description": "the existing branch to use, with branch existing (repository.add)"
-            },
-            "base": {
-              "type": "string",
-              "description": "the ref the change's branch is created from (repository.add)"
             },
             "target": {
               "type": "string",
@@ -502,7 +534,7 @@
       },
       {
         "name": "setup",
-        "description": "Occasional configuration, to read: the script, prompt, subagent and harness profile files, the harness programs and profiles, and the configured workspaces. These files are written in the window, in the Files of a project or a workspace, or with your own tools. Also the reusable workflow templates (YAML) and workflow steps (Markdown) every change's workflow is copied from. A template's step usually points to a workflow step (`{ id: review, step: agent-review, position: … }`) and then takes its label, color, action, halt, fromAny and instructions from that file; a step without `step` is written out in full. A change's own workflow is under the workflow tool, not here.\n\nOperations (required fields in parentheses):\n- script.files: the script files, as written (with their problems)\n- prompt.files: the prompt files, as written (with their problems)\n- subagent.profile.list: the subagent profiles this change can run (their keys)\n- harness.list: the harnesses (the programs a pane runs), the key each is chosen by, and which can run here\n- harness.profile.list: the harness profiles this change can use (their keys)\n- harness.profile.show (key): one harness profile's resolved view: chain, sections, warnings\n- workspace.list: configured local and remote workspaces\n- workflow-templates.list: the workflow template files, as written (with their problems)\n- workflow-steps.list: the workflow step files, as written (with their problems)\n- events.list: what happened, newest first: agents, terminals, changes, workflows, questions and feedback",
+        "description": "Occasional configuration, to read: the script, prompt, subagent and harness profile files, the harness programs and profiles, and the configured workspaces. These files are written in the window, in the Files of a project or a workspace, or with your own tools. Also the reusable workflow templates (YAML) and workflow steps (Markdown) every change's workflow is copied from. A template's step usually points to a workflow step (`{ id: review, step: agent-review, position: … }`) and then takes its label, color, action, halt, fromAny and instructions from that file; a step without `step` is written out in full. A change's own workflow is under the workflow tool, not here.\n\nOperations (required fields in parentheses):\n- script.files: the script files, as written (with their problems)\n- prompt.files: the prompt files, as written (with their problems)\n- subagent.profile.list: the subagent profiles this change can run (their keys)\n- harness.list: the harnesses (the programs a pane runs), the key each is chosen by, and which can run here\n- harness.profile.list: the harness profiles that this change, or this project in its own pane, can use (their keys)\n- harness.profile.show (key): one harness profile's resolved view: chain, sections, warnings\n- workspace.list: configured local and remote workspaces\n- workflow-templates.list: the workflow template files, as written (with their problems)\n- workflow-steps.list: the workflow step files, as written (with their problems)\n- events.list: what happened, newest first: agents, terminals, changes, workflows, questions and feedback",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -1092,6 +1124,36 @@
               },
               "description": "the absolute paths of the repositories it gets, each as a new worktree on its own branch (create)"
             },
+            "base": {
+              "type": "string",
+              "minLength": 1,
+              "description": "the ref or the commit that its branch is created from, in each of those repositories (default: the repository's default branch) (create)"
+            },
+            "profile": {
+              "type": "string",
+              "minLength": 1,
+              "description": "the harness profile of its agent and its terminals, by key (default: that of the project or the workspace) (create)"
+            },
+            "subagentProfile": {
+              "type": "string",
+              "minLength": 1,
+              "description": "the harness profile of its subagents that name none, by key (create)"
+            },
+            "benchmark": {
+              "type": "string",
+              "minLength": 1,
+              "description": "for a trial, which is never merged: the benchmark that it is of (create)"
+            },
+            "task": {
+              "type": "string",
+              "minLength": 1,
+              "description": "for a trial: which task of the benchmark it does (create)"
+            },
+            "approach": {
+              "type": "string",
+              "minLength": 1,
+              "description": "for a trial: what it does the task with, by the name that Insights compares (create)"
+            },
             "startAgent": {
               "type": "boolean",
               "description": "true to start an agent in the new change on its workflow, once it is set up (create)"
@@ -1179,7 +1241,7 @@
     "tools": [
       {
         "name": "change",
-        "description": "The Corvi change this pane works on: its record and repositories. Operations act on this change unless given another's id as change.\n\nOperations (required fields in parentheses):\n- list: the changes that are not completed or cancelled, newest first\n- create (id, title): make a new change, then print the next steps\n- show: this change's record\n- complete: merge and close it\n- cancel: abandon it, keeping what others can see\n- start: say that its work begins, which moves its ticket along, once; a workflow step that runs the action start-ticket does this too\n- review-threads: the review threads of the change's pull requests that are not resolved and wait for an answer, with what reviewers wrote\n- repository.list: the change's repositories, with the names remove takes\n- repository.add (path): add a repository, or set one up again: what is not given stays as the change has it\n- repository.remove (name): drop a repository by the name repository list prints",
+        "description": "The Corvi change this pane works on: its record and repositories. Operations act on this change unless given another's id as change.\n\nOperations (required fields in parentheses):\n- list: the changes that are not completed or cancelled, newest first\n- create (id, title): make a new change, then print the next steps\n- show: this change's record\n- complete: merge and close it\n- cancel: abandon it, keeping what others can see\n- score (score): say how good the result of a trial is, before it is cancelled\n- start: say that its work begins, which moves its ticket along, once; a workflow step that runs the action start-ticket does this too\n- review-threads: the review threads of the change's pull requests that are not resolved and wait for an answer, with what reviewers wrote\n- repository.list: the change's repositories, with the names remove takes\n- repository.add (path): add a repository, or set one up again: what is not given stays as the change has it\n- repository.remove (name): drop a repository by the name repository list prints",
         "inputSchema": {
           "type": "object",
           "properties": {
@@ -1191,6 +1253,7 @@
                 "show",
                 "complete",
                 "cancel",
+                "score",
                 "start",
                 "review-threads",
                 "repository.list",
@@ -1255,6 +1318,35 @@
               },
               "description": "the absolute paths of the repositories it gets, each as a new worktree on its own branch (create)"
             },
+            "base": {
+              "type": "string",
+              "description": "create: the ref or the commit that its branch is created from, in each of those repositories (default: the repository's default branch); repository.add: the ref the change's branch is created from"
+            },
+            "profile": {
+              "type": "string",
+              "minLength": 1,
+              "description": "the harness profile of its agent and its terminals, by key (default: that of the project or the workspace) (create)"
+            },
+            "subagentProfile": {
+              "type": "string",
+              "minLength": 1,
+              "description": "the harness profile of its subagents that name none, by key (create)"
+            },
+            "benchmark": {
+              "type": "string",
+              "minLength": 1,
+              "description": "for a trial, which is never merged: the benchmark that it is of (create)"
+            },
+            "task": {
+              "type": "string",
+              "minLength": 1,
+              "description": "for a trial: which task of the benchmark it does (create)"
+            },
+            "approach": {
+              "type": "string",
+              "minLength": 1,
+              "description": "for a trial: what it does the task with, by the name that Insights compares (create)"
+            },
             "startAgent": {
               "type": "boolean",
               "description": "true to start an agent in the new change on its workflow, once it is set up (create)"
@@ -1262,6 +1354,12 @@
             "force": {
               "type": "boolean",
               "description": "true to go ahead and discard work nobody else has, when the refusal asked for it (complete, cancel, repository.add, repository.remove)"
+            },
+            "score": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 10,
+              "description": "from 0, of no use, to 10, as good as it can be (score)"
             },
             "path": {
               "type": "string",
@@ -1287,10 +1385,6 @@
             "branchName": {
               "type": "string",
               "description": "the existing branch to use, with branch existing (repository.add)"
-            },
-            "base": {
-              "type": "string",
-              "description": "the ref the change's branch is created from (repository.add)"
             },
             "target": {
               "type": "string",
@@ -1677,7 +1771,7 @@
       },
       {
         "name": "setup",
-        "description": "Occasional configuration, to read: the script, prompt, subagent and harness profile files, the harness programs and profiles, and the configured workspaces. These files are written in the window, in the Files of a project or a workspace, or with your own tools. Also the reusable workflow templates (YAML) and workflow steps (Markdown) every change's workflow is copied from. A template's step usually points to a workflow step (`{ id: review, step: agent-review, position: … }`) and then takes its label, color, action, halt, fromAny and instructions from that file; a step without `step` is written out in full. A change's own workflow is under the workflow tool, not here.\n\nOperations (required fields in parentheses):\n- script.files: the script files, as written (with their problems)\n- prompt.files: the prompt files, as written (with their problems)\n- subagent.profile.list: the subagent profiles this change can run (their keys)\n- harness.list: the harnesses (the programs a pane runs), the key each is chosen by, and which can run here\n- harness.profile.list: the harness profiles this change can use (their keys)\n- harness.profile.show (key): one harness profile's resolved view: chain, sections, warnings\n- workspace.list: configured local and remote workspaces\n- workflow-templates.list: the workflow template files, as written (with their problems)\n- workflow-steps.list: the workflow step files, as written (with their problems)\n- events.list: what happened, newest first: agents, terminals, changes, workflows, questions and feedback",
+        "description": "Occasional configuration, to read: the script, prompt, subagent and harness profile files, the harness programs and profiles, and the configured workspaces. These files are written in the window, in the Files of a project or a workspace, or with your own tools. Also the reusable workflow templates (YAML) and workflow steps (Markdown) every change's workflow is copied from. A template's step usually points to a workflow step (`{ id: review, step: agent-review, position: … }`) and then takes its label, color, action, halt, fromAny and instructions from that file; a step without `step` is written out in full. A change's own workflow is under the workflow tool, not here.\n\nOperations (required fields in parentheses):\n- script.files: the script files, as written (with their problems)\n- prompt.files: the prompt files, as written (with their problems)\n- subagent.profile.list: the subagent profiles this change can run (their keys)\n- harness.list: the harnesses (the programs a pane runs), the key each is chosen by, and which can run here\n- harness.profile.list: the harness profiles that this change, or this project in its own pane, can use (their keys)\n- harness.profile.show (key): one harness profile's resolved view: chain, sections, warnings\n- workspace.list: configured local and remote workspaces\n- workflow-templates.list: the workflow template files, as written (with their problems)\n- workflow-steps.list: the workflow step files, as written (with their problems)\n- events.list: what happened, newest first: agents, terminals, changes, workflows, questions and feedback",
         "inputSchema": {
           "type": "object",
           "properties": {

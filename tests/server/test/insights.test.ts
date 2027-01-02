@@ -5,7 +5,7 @@ import { existsSync } from "node:fs";
 import { appendFile, chmod, mkdir, readdir, readFile, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { promisify } from "node:util";
-import { poll } from "@corvi/test-support/wait";
+import { poll, until } from "@corvi/test-support/wait";
 import { agentStandIn, openAgent } from "../src/agents.ts";
 import { scripted } from "../src/programs.ts";
 import { repositoryWithRemote } from "../src/repositories.ts";
@@ -583,6 +583,27 @@ test("each time that a change was at a step is recorded once it left, with what 
   expect((await recorded(6)).length).toBe(6);
 }, 90_000);
 
+test("cancelling a trial ends its last step, and that of an ordinary change is not over", async () => {
+  const trial = { benchmark: "efforts", task: "login", approach: "high" };
+  for (const [id, more] of [
+    ["STOPPED-TRIAL", { trial }],
+    ["STOPPED", {}],
+  ] as const) {
+    expect((await api.post("/api/changes", { id, ...more })).status).toBe(201);
+    await corvi.write(`changes/${id}/workflow.yaml`, REVIEWED);
+    expect((await api.post(`/api/changes/${id}/cancel`, {})).status).toBe(200);
+  }
+  await corvi.restart();
+  const steps = async (id: string): Promise<unknown[]> =>
+    (await recordsOf("workflow-step", id)).map(({ step, outcome }) => [step, outcome]).toSorted();
+  const done = [
+    ["build", "ok"],
+    ["plan", "ok"],
+  ];
+  await until(() => steps("STOPPED-TRIAL"), [...done, ["review", "stopped"]]);
+  await until(() => steps("STOPPED"), done);
+}, 60_000);
+
 const daysAgo = (days: number, seconds = 0): string =>
   new Date(Date.parse(`${TODAY}T12:00:00.000Z`) - days * 86_400_000 + seconds * 1000)
     .toISOString()
@@ -1098,6 +1119,45 @@ test("a change that was completed has all that it took, and only its own project
       ["in it", 50],
     ],
   });
+}, 60_000);
+
+test("a trial counts once it was cancelled, with its score, and an ordinary change that was cancelled does not", async () => {
+  const id = await project("Trials", "https://github.com/acme/trials.git");
+  const trial = { benchmark: "efforts", task: "login", approach: "high" };
+  for (const [name, more] of [
+    ["TRIAL-1", { trial }],
+    ["TRIAL-2", { trial: { ...trial, approach: "low" } }],
+    ["GIVEN-UP", {}],
+  ] as const) {
+    expect((await api.post("/api/changes", { id: name, project: id, ...more })).status).toBe(201);
+    await keep("workflow-step", {
+      at: daysAgo(0.01),
+      duration: 60,
+      change: name,
+      workflow: "Trial",
+      step: "a",
+      label: "A",
+      repository: "github.com/acme/trials",
+    });
+    if (name === "TRIAL-1") expect((await api.patch(`/api/changes/${name}`, { score: 7 })).status).toBe(200);
+    expect((await api.post(`/api/changes/${name}/cancel`, {})).status).toBe(200);
+  }
+  const { changes, facts } = (await api.get(`/api/projects/${id}/insights/costs?days=7`)).body;
+  type Shown = { id: string; counted?: boolean; trial?: object };
+  const shown = changes.map((each: Shown) => [each.id, each.counted, each.trial]);
+  expect(shown).toHaveLength(3);
+  expect(shown).toContainEqual(["TRIAL-1", undefined, { ...trial, counted: true }]);
+  expect(shown).toContainEqual(["TRIAL-2", undefined, { ...trial, approach: "low", counted: true }]);
+  expect(shown).toContainEqual(["GIVEN-UP", undefined, undefined]);
+  const scores = facts.filter((fact: { measure: string }) => fact.measure === "score");
+  expect(scores).toEqual([
+    {
+      measure: "score",
+      at: expect.any(String),
+      value: 7,
+      change: changes.findIndex((each: Shown) => each.id === "TRIAL-1"),
+    },
+  ]);
 }, 60_000);
 
 const SHIPPED = [

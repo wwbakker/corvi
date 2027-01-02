@@ -478,6 +478,20 @@ test("the prompt that Corvi ships to improve how work goes is for a project, and
   expect(agent.arguments).not.toMatch(/\{\w+\}/);
 }, 60_000);
 
+test("the prompt that Corvi ships to compare approaches is for a project, and says where that is", async () => {
+  const source = await repositoryWithRemote(corvi.root(), "compared");
+  const id = await project("Compared", "alpha", [source]);
+  const started = await api.post(`/api/projects/${id}/prompts?workspace=alpha`, {
+    key: "workspace:benchmark",
+  });
+  expect(started.body).toMatchObject({ submitted: true, started: true });
+  const agent = await agentIn(corvi.root(), api, started.body.window.id);
+  const folder = join(corvi.root(), "projects", "alpha", id);
+  for (const part of ['project "Compared" (compared)', folder, `Its repositories: ${source}.`])
+    expect(agent.arguments).toContain(part);
+  expect(agent.arguments).not.toMatch(/\{\w+\}/);
+}, 60_000);
+
 test("a run can begin with a change, in which a workflow, a prompt or a script starts", async () => {
   const source = await repositoryWithRemote(corvi.root(), "tidied");
   const id = await project("Tidied", "alpha", [source]);

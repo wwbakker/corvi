@@ -60,6 +60,21 @@ test "a change that was completed in the period has what it took before it, and 
     std.test.assert_eq("changes", table.changes.map({ it => "${it.id} ${it.is_counted == .Some(true)}" }), ["done true"])
 }
 
+fn a_trial(id: str, ended_at: str, score: Option<u64>) -> Subject {
+    Subject { trial: .Some(corvi_api.ChangeTrial { benchmark: "efforts", task: "login", approach: "high", score }), ..a_subject(id, ended_at) }
+}
+
+test "a trial that ended in the period has all that it took and its score, and is no change to count by" {
+    let steps: Vec<Record> = [a_step(5, "judged", "Plan", 1.0, ""), a_step(11, "judged", "Plan", 2.0, ""), a_step(11, "unjudged", "Plan", 4.0, ""), a_step(5, "going on", "Plan", 8.0, ""), a_step(11, "going on", "Plan", 16.0, ""), a_step(5, "earlier", "Plan", 32.0, "")]
+    let subjects = [a_trial("judged", on_day(12), .Some(7)), a_trial("unjudged", on_day(12), .None), a_trial("going on", "", .Some(9)), a_trial("earlier", on_day(6), .Some(3)), a_trial("worthless", on_day(13), .Some(0))]
+    let table = table_of(Measured { steps }, subjects, FROM, 30)
+    std.test.assert_eq("time", facts_told(table, TIME), ["before judged Plan 1", "2026-03-11 judged Plan 2", "2026-03-11 unjudged Plan 4", "2026-03-11 going on Plan 16"])
+    std.test.assert_eq("scores", facts_told(table, SCORE), ["2026-03-12 judged 7", "2026-03-13 worthless 0"])
+    let told: Vec<str> = []
+    for one in table.changes { if one.trial is .Some(it) { told.push("${one.id} ${it.benchmark} ${it.task} ${it.approach} ${it.is_counted == .Some(true)} ${one.is_counted == .Some(true)}") } }
+    std.test.assert_eq("trials", told, ["judged efforts login high true false", "unjudged efforts login high true false", "going on efforts login high false false", "worthless efforts login high true false"])
+}
+
 test "a change of another project on the same repository has its CI here, and is not one to count by" {
     let jobs: Vec<Record> = [a_job(5, SHOP, "theirs", 1.0), a_job(11, SHOP, "theirs", 2.0), a_job(5, SHOP, "ours", 4.0)]
     let table = table_of(Measured { jobs }, [Subject { is_ours: false, ..a_subject("theirs", on_day(12)) }, a_subject("ours", on_day(12))], FROM, 30)

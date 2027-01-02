@@ -35,6 +35,12 @@ fn change_operations() -> Vec<Operation> {
                 text("workflow", "the workflow template it starts with, by id or key; \"\" for none (default: the defaultWorkflow setting)")
                 text("plan", "its PLAN.md, as Markdown: what the change is to do")
                 words("repositories", "the absolute paths of the repositories it gets, each as a new worktree on its own branch")
+                text("base", "the ref or the commit that its branch is created from, in each of those repositories (default: the repository's default branch)").filled()
+                text("profile", "the harness profile of its agent and its terminals, by key (default: that of the project or the workspace)").filled()
+                text("subagentProfile", "the harness profile of its subagents that name none, by key").filled()
+                text("benchmark", "for a trial, which is never merged: the benchmark that it is of").filled()
+                text("task", "for a trial: which task of the benchmark it does").filled()
+                text("approach", "for a trial: what it does the task with, by the name that Insights compares").filled()
                 flag("startAgent", "true to start an agent in the new change on its workflow, once it is set up")
             ]
             places: ["id"]
@@ -53,6 +59,11 @@ fn change_operations() -> Vec<Operation> {
             takes: [
                 flag("force", "true to go ahead and discard work nobody else has, when the refusal asked for it")
             ]
+        }
+        Operation {
+            name: "change.score", words: "change score", tool: "change", is_for_projects: false, summary: "say how good the result of a trial is, before it is cancelled"
+            takes: [whole("score", "from 0, of no use, to 10, as good as it can be", 0, 10).needed()]
+            places: ["score"]
         }
         Operation {
             name: "change.start", words: "change start", tool: "change", is_for_projects: false, summary: "say that its work begins, which moves its ticket along, once; a workflow step that runs the action start-ticket does this too"
@@ -102,6 +113,10 @@ fn run_change(name: str, mut context: Context, given: Given) -> Outcome needs { 
             let answer = ask_or_force(context, "/cancel", forced(given))?
             let lines = lines_of(["cancelled $id"], corvi_base.texts_in(corvi_base.field(answer, "notes") ?? .Null))
             done(answer, "${std.text.join(lines, "\n")}${left_stuck_anywhere(context, id)}")
+        }
+        "change.score" => {
+            let answer = context.send("PATCH", context.of_change("")?, .Some(object([("score", given.value("score") ?? .Null)])), "")?
+            done(answer, "${shown(answer, "id")} has the score ${given.whole("score") ?? 0} of 10")
         }
         "change.start" => {
             let id = context.change()?
@@ -187,8 +202,20 @@ fn create_change(context: Context, given: Given) -> Outcome needs { Asking } fai
     put_text(mut body, "workflow", given.text("workflow"))
     put_text(mut body, "plan", plan)
     if given.has("repositories") {
-        let specs = [object([("path", str_value(path)), ("location", str_value("new")), ("branch", object([("kind", str_value("change"))]))]) for path in repositories]
+        let specs: Vec<std.json.Value> = []
+        for path in repositories {
+            let spec: Vec<(str, std.json.Value)> = [("path", str_value(path)), ("location", str_value("new")), ("branch", object([("kind", str_value("change"))]))]
+            put_text(mut spec, "base", given.text("base"))
+            specs.push(object(spec))
+        }
         body.push(("checkouts", corvi_base.list_of(specs)))
+    }
+    put_text(mut body, "userHarnessProfile", given.text("profile"))
+    put_text(mut body, "subagentHarnessProfile", given.text("subagentProfile"))
+    if given.has("benchmark") {
+        let trial: Vec<(str, std.json.Value)> = []
+        for key in TRIAL_NAMES { put_text(mut trial, key, given.text(key)) }
+        body.push(("trial", object(trial)))
     }
     if given.flag("startAgent") { body.push(("startAgent", corvi_base.flag_value(true))) }
     put_text(mut body, "session", context.places.set_variable("CORVI_SESSION_ID"))
@@ -231,6 +258,10 @@ fn show_change(context: Context) -> Outcome needs { Asking } fails { Failure } {
             .Ok(found) => lines.push("project: $project — its lasting files are in ${shown(found, "path")}")
             .Err(failure) => if failure is .Refused { status: 404, .. } { lines.push("project: $project (gone)") } else { fail failure }
         }
+    }
+    if corvi_base.field(change, "trial") is .Some(trial) {
+        let score = if corvi_base.field(trial, "score").is_some() { "score ${shown(trial, "score")} of 10" } else { "no score yet" }
+        lines.push("trial:   ${shown(trial, "benchmark")}, ${shown(trial, "task")} with ${shown(trial, "approach")} ($score)${if corvi_base.text_field(change, "completedAt") is .Some(_) { "" } else { " — it is cancelled when it is done, never completed" }}")
     }
     // An agent that never looked at its workflow sees here that there is one.
     if is_set(workflow, "current") {

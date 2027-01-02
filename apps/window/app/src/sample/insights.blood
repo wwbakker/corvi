@@ -69,6 +69,29 @@ fn sample_runs(kind: str) -> corvi_api.InsightRuns {
     ] }
 }
 
+/// A benchmark of two efforts on three tasks, one trial of which has no score.
+fn sample_trials(days: u64, mut costs: corvi_api.InsightCosts) {
+    if days <= 3 { return }
+    let at = sample_day(3)
+    let tasks = ["Dark theme", "Export to CSV", "Sort by date"]
+    for i in 0..tasks.len() {
+        let task = tasks[i].clone()
+        let approaches = ["Opus 5.6, high effort", "Opus 5.6, medium effort"]
+        for k in 0..approaches.len() {
+            let approach = approaches[k].clone()
+            let place = costs.changes.len()
+            costs.changes.push(corvi_api.InsightChange {
+                id: "trial-$i-$k", title: "$task, $approach", completed_at: "${at}T1$i:30:00.000Z", model: "claude-opus-5-6", harness: "claude", workflow: "Trial"
+                trial: .Some(corvi_api.InsightTrial { benchmark: "High or medium effort", task: task.clone(), approach: approach.clone(), is_counted: .Some(true) })
+            })
+            let base = corvi_api.InsightFact { measure: "time", at: at.clone(), value: 0.0, change: .Some(place), repository: "github.com/example/example-web" }
+            costs.facts.push(corvi_api.InsightFact { value: wave(i * 2 + k, 600.0, 2400.0), part: "Implement", ..base.clone() })
+            costs.facts.push(corvi_api.InsightFact { measure: "tokens", value: wave(i + k * 3, 30_000.0, 160_000.0).round(), model: "claude-opus-5-6", harness: "claude", part: "output", ..base.clone() })
+            if i * 2 + k < 5 { costs.facts.push(corvi_api.InsightFact { measure: "score", at: at.clone(), value: (9 - i - k).to_f64(), change: .Some(place) }) }
+        }
+    }
+}
+
 /// What a made-up team of agents took: a change every day or two, by three models.
 fn sample_costs(days: u64) -> corvi_api.InsightCosts {
     let costs = corvi_api.InsightCosts { days, is_hourly: if days <= 3 { .Some(true) } else { .None }, changes: [], facts: [] }
@@ -100,6 +123,7 @@ fn sample_costs(days: u64) -> corvi_api.InsightCosts {
         costs.facts.push(corvi_api.InsightFact { measure: "commits", value: (1 + i % 5).to_f64(), ..base.clone() })
         for (part, least, most) in [("added", 60.0f64, 1400.0f64), ("removed", 5.0, 500.0)] { costs.facts.push(corvi_api.InsightFact { measure: "lines", value: wave(i + 1, least, most).round(), part: part.clone(), ..base.clone() }) }
     }
+    sample_trials(days, mut costs)
     costs.facts.push(corvi_api.InsightFact { measure: "ci-time", at: if days <= 3 { "${sample_day(1)}T10:00:00Z" } else { sample_day(1) }, value: 2400.0, repository: "github.com/example/example-web", part: "release.yml" })
     costs
 }
