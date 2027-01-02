@@ -827,24 +827,6 @@ pub fn heading_of(plan: str) -> str {
     ""
 }
 
-/// The new idea's plan.
-pub fn Model.idea_plan(m: Model) -> str { m.words("idea") }
-
-/// What the new idea is called: its title, else its plan's heading.
-pub fn Model.idea_name(m: Model) -> str {
-    let typed = m.idea.title.trim()
-    if typed.is_empty() { heading_of(m.idea_plan()) } else { typed }
-}
-
-fn Model.clear_idea(mut m: Model) {
-    m.idea = IdeaForm { turn: m.idea.turn + 1 }
-    // The form reads its template again.
-    m.shelf.wizard = corvi_api.Wizard {}
-    m.shelf.asked.retain({ one => !one.path.starts_with("/wizard") })
-    m.papers.retain({ one => one.pad.name != "idea" })
-    m.recall_start()
-}
-
 /// Go to the terminal an event is about, or to its change once that terminal is gone.
 priv fn Model.open_event(mut m: Model, at: u64) {
     if at >= m.events.len() { return }
@@ -892,4 +874,3 @@ fn Model.busiest(m: Model, owner: Owner) -> Option<u64> {
     }
     best
 }
-

@@ -1,0 +1,351 @@
+/// The new idea: what it is called and where it goes, how it begins, what its form does and its page. What the form itself keeps is
+/// `IdeaForm`, in `idea_form.blood`.
+namespace corvi_desktop
+
+// --- What it is
+
+/// The new idea's plan.
+pub fn Model.idea_plan(m: Model) -> str { m.words("idea") }
+
+/// What the new idea is called: its title, else its plan's heading.
+pub fn Model.idea_name(m: Model) -> str {
+    let typed = m.idea.title.trim()
+    if typed.is_empty() { heading_of(m.idea_plan()) } else { typed }
+}
+
+/// The workspace of the new idea, by its id.
+fn Model.idea_workspace(m: Model) -> str {
+    if m.workspace_ids.contains(m.idea.workspace) { m.idea.workspace.clone() } else { m.workspace_id(0) }
+}
+
+/// The project of the new idea, by its id, while it is open in its workspace.
+fn Model.idea_project(m: Model) -> str {
+    let Some(at) = m.project_at(m.idea_workspace(), m.idea.project) else { return "" }
+    if m.projects[at].is_closed { "" } else { m.idea.project.clone() }
+}
+
+/// The id that the new idea asks for: the one that was typed, else that of its issue, else its name. The server puts a number behind one
+/// that was not typed and is taken.
+fn Model.idea_id(m: Model) -> str {
+    let typed = m.idea.id.trim()
+    if !typed.is_empty() { return typed }
+    if m.idea.issue_names() is .Some(names) { names.id } else { corvi_core.slug(m.idea_name()) }
+}
+
+/// The branch it gets when none is typed.
+fn Model.idea_branch(m: Model) -> str { if m.idea.issue_names() is .Some(names) { names.branch } else { m.idea_id() } }
+
+/// Whether the idea's plan is empty or what its template made it, and nothing that you wrote.
+fn Model.has_given_plan(m: Model) -> bool { m.idea_plan().trim().is_empty() || m.idea_plan() == m.shelf.wizard.plan.replace("\r\n", "\n") }
+
+/// Whether the new idea has something in it that you wrote or chose.
+fn Model.has_idea_begun(m: Model) -> bool {
+    m.idea.is_begun() || !m.has_given_plan()
+}
+
+fn Model.can_create(m: Model) -> bool { !m.idea_id().is_empty() && !m.idea.is_making }
+
+// --- How it begins
+
+/// Start an idea in the project that was used last. One that was begun stays where it is.
+fn Model.begin_idea(mut m: Model) {
+    if !m.has_idea_begun() {
+        if m.last_project() is .Some(at) { return m.idea_in(at) }
+        if !m.workspace_ids.is_empty() { return m.start_idea(0, .None) }
+    }
+    m.open_idea()
+}
+
+/// Start an idea in this workspace, in the project that was used last there: the one you are in, when it is of this workspace.
+/// One that was begun stays in its project, unless it is in another workspace.
+fn Model.begin_idea_of(mut m: Model, workspace: u64) {
+    if workspace >= m.workspace_ids.len() { return }
+    let id = m.workspace_ids[workspace].clone()
+    if m.has_idea_begun() && m.idea_workspace() == id { return m.open_idea() }
+    m.start_idea(workspace, m.last_project_in(id))
+    m.idea.awaits_project = !m.office.read.contains(id)
+}
+
+/// Start an idea in this project. One that is not on the computer is left out of its repositories.
+fn Model.idea_in(mut m: Model, project: u64) {
+    if project >= m.projects.len() { return }
+    for i in 0..m.workspace_ids.len() { if m.workspace_ids[i] == m.projects[project].workspace { return m.start_idea(i, .Some(project)) } }
+}
+
+/// Start an idea in this workspace, and in this project of it or in none. One that was begun keeps what you chose for it.
+fn Model.start_idea(mut m: Model, workspace: u64, project: Option<u64>) {
+    if workspace >= m.workspace_ids.len() { return }
+    m.give_repositories(project)
+    m.pick(.IdeaWorkspace, workspace)
+    if project is .Some(at) { m.idea.project = m.projects[at].id.clone() }
+    m.open_idea()
+}
+
+/// Go to the idea, with its row in sight.
+fn Model.open_idea(mut m: Model) {
+    m.unfold_idea()
+    m.go(.NewIdea)
+}
+
+/// Unfold what the idea is in.
+fn Model.unfold_idea(mut m: Model) {
+    let workspace = m.idea_workspace()
+    let place = if m.project_at(workspace, m.idea_project()) is .Some(at) { m.project_key(at) } else { loose_key(workspace) }
+    m.habits.folded.retain({ one => one != workspace && one != place })
+}
+
+/// The projects of its workspace are there, which an idea that began before that waited for.
+fn Model.settle_idea(mut m: Model) {
+    let workspace = m.idea_workspace()
+    // Its workspace can be out of the list for a while, and the first one counts then.
+    if !m.idea.awaits_project || m.idea.workspace != workspace || !m.office.read.contains(workspace) { return }
+    m.idea.awaits_project = false
+    let .Some(at) = m.last_project_in(workspace) else { return }
+    m.give_repositories(.Some(at))
+    m.idea.project = m.projects[at].id.clone()
+    m.unfold_idea()
+}
+
+/// The repositories that an idea in this project starts with, of those that this computer has.
+fn idea_specs(one: Project) -> Vec<corvi_api.CheckoutSpec> {
+    let out: Vec<corvi_api.CheckoutSpec> = []
+    for it in one.repositories { if !it.path.is_empty() { out.push(corvi_api.CheckoutSpec { path: it.path.clone() }) } }
+    out
+}
+
+/// The idea gets the repositories of this project, unless you chose some.
+priv fn Model.give_repositories(mut m: Model, project: Option<u64>) { m.idea.give(if project is .Some(at) { idea_specs(m.projects[at]) } else { [] }) }
+
+fn Model.clear_idea(mut m: Model) {
+    m.idea = IdeaForm { turn: m.idea.turn + 1 }
+    // The form reads its template again.
+    m.shelf.wizard = corvi_api.Wizard {}
+    m.shelf.asked.retain({ one => !one.path.starts_with("/wizard") })
+    m.papers.retain({ one => one.pad.name != "idea" })
+    m.recall_start()
+}
+
+// --- What its form offers and does
+
+/// Read what the form offers in the workspace and the project it is for.
+fn Model.look_up_wizard(mut m: Model) {
+    let key = wizard_key(m.idea_workspace(), m.idea_project())
+    m.want_wizard(m.idea_workspace(), m.idea_project())
+    // An entry of feedback may have asked for it before.
+    if (try m.shelf.wizards.get(key)) is .Ok(it) && it != m.shelf.wizard { m.take_wizard(move it) }
+    // A repository has profiles of its own; a checkout of the change's own has those that are committed.
+    let asked: Vec<str> = []
+    if !m.idea_workspace().is_empty() { asked.push("workspace=${corvi_core.escaped(m.idea_workspace())}") }
+    if !m.idea_project().is_empty() { asked.push("project=${corvi_core.escaped(m.idea_project())}") }
+    for one in m.idea.repositories { asked.push("repository=${corvi_core.escaped(one.path)}") }
+    for one in m.idea.repositories { if one.location == "new" { asked.push("trackedRepository=${corvi_core.escaped(one.path)}") } }
+    let path = "/harness-profiles${if asked.is_empty() { "" } else { "?" }}${std.text.join(asked, "&")}"
+    m.want(path, .Changes, .IdeaProfiles { path: path.clone() })
+}
+
+fn Model.take_profiles(mut m: Model, move all: Vec<corvi_api.Profile>) {
+    m.idea.keep_profiles(all.view_of())
+    m.shelf.profiles = move all
+}
+
+/// The form's template fills a plan that has nothing in it, and its workflow is picked.
+fn Model.take_wizard(mut m: Model, move wizard: corvi_api.Wizard) {
+    if m.paper("idea") is .Some(at) {
+        if m.has_given_plan() && m.papers[at].pad.text != wizard.plan {
+            m.papers[at].pad.put(wizard.plan)
+            // You start where its heading ends.
+            let end = m.papers[at].pad.line(0).len()
+            m.papers[at].pad.anchor = end
+            m.papers[at].pad.caret = end
+        }
+    }
+    m.idea.keep_workflow(wizard)
+    m.shelf.wizard = move wizard
+}
+
+fn Model.idea_deed(mut m: Model, move deed: IdeaDeed) {
+    // It is a project of the workspace on show, which is the first one while its own is out of the list.
+    if deed is .Project(_) { m.idea.workspace = m.idea_workspace() }
+    m.idea.does(deed.clone())
+    // A notice goes with a click, and not with what is typed.
+    if !(deed is .Title(_) | .Id(_) | .Branch(_)) { m.notice = "" }
+    if deed is .StartAgent { m.remember_start() }
+    if deed is .Project(_) {
+        m.let_down()
+        if m.dialog() is .Some(.IdeaProject) { m.close_dialog() }
+        m.unfold_idea()
+    }
+}
+
+fn Model.post_idea(mut m: Model) {
+    let title = m.idea_name()
+    // Without a title of its own, its issue gives it one.
+    if !m.can_create() { return }
+    let typed = m.idea.id.trim()
+    let workflow = m.picked(.IdeaWorkflow)
+    let body = corvi_api.NewChange {
+        state: corvi_api.BEFORE_WORK, id: if typed.is_empty() { .None } else { .Some(typed) }, title, branch: m.idea.branch.trim(), suggested: m.idea.issue_names(), checkouts: m.idea.repositories.clone(), workspace: m.idea_workspace()
+        user_harness: m.idea.harness.clone(), subagent_harness: m.idea.subagents.clone(), plan: m.idea_plan(), project: m.idea_project()
+        workflow: .Some(if workflow > 0 && workflow <= m.shelf.wizard.workflows.len() { m.shelf.wizard.workflows[workflow - 1].key.clone() } else { "" })
+        start_agent: if m.idea.starts_agent && workflow > 0 { .Some(true) } else { .None }, extensions: (try std.json.Value.parse(std.json.encode(m.idea_links()))).ok()
+    }
+    m.idea.is_making = true
+    m.wishes.push(Wish { request: corvi_core.Request { method: "POST", path: "/changes", body: std.json.encode(body) }, then: .Provisioned { idea: .Some(m.idea.turn) } })
+}
+
+// --- The projects it can be in
+
+/// How many projects are a click away, and for how many days a change counts as their use.
+priv const USUAL: u64 = 3
+priv const USED_DAYS: i64 = 30
+
+/// The projects of a workspace, the most used first: those with the most changes made lately. The latest change decides
+/// between two that are as much used, and those without any follow as they are listed.
+fn Model.used_projects(m: Model, workspace: str) -> Vec<u64> {
+    let since = m.shelf.zone.days_before(m.shelf.now, USED_DAYS)
+    let ranks: Vec<(u64, u64, str)> = []
+    for project in m.projects_in(workspace) {
+        let count: u64 = 0
+        let last = ""
+        for i in m.changes_in(project) {
+            if m.changes[i].created >= since { count += 1 }
+            if m.changes[i].created > last { last = m.changes[i].created.clone() }
+        }
+        let at = ranks.len()
+        while at > 0 && (ranks[at - 1].1 < count || (ranks[at - 1].1 == count && ranks[at - 1].2 < last)) { at -= 1 }
+        ranks.insert(at, (project, count, last)) ?? continue
+    }
+    let out: Vec<u64> = []
+    for (project, _, _) in ranks { out.push(project) }
+    out
+}
+
+/// The projects with a button on the new idea: the most used, and the one that is picked.
+fn Model.usual_projects(m: Model) -> Vec<u64> {
+    let all = m.used_projects(m.idea_workspace())
+    let out: Vec<u64> = []
+    for i in 0..all.len() { if i < USUAL { out.push(all[i]) } }
+    if m.project_at(m.idea_workspace(), m.idea_project()) is .Some(picked) && !out.contains(picked) { out[USUAL - 1] = picked }
+    out
+}
+
+/// A button for the new idea's project.
+struct ProjectChoice { name: str, is_on: bool, msg: Msg }
+
+/// About how wide the buttons may be together, and what one takes besides its name.
+priv const CHOICES_W: f32 = 400.0
+priv const CHOICE_PAD: f32 = 32.0
+
+/// The buttons that pick the new idea's project, in rows.
+fn Model.project_choices(m: Model) -> Vec<Vec<ProjectChoice>> {
+    let own = m.projects_in(m.idea_workspace())
+    let picked = m.idea_project()
+    let all: Vec<ProjectChoice> = [ProjectChoice { name: "No project", is_on: picked.is_empty(), msg: .Idea(.Project("")) }]
+    let usual = m.usual_projects()
+    for one in usual { all.push(ProjectChoice { name: shortened(m.projects[one].title, NAME_IN_BUTTON), is_on: m.projects[one].id == picked, msg: .Idea(.Project(m.projects[one].id.clone())) }) }
+    if own.len() > usual.len() { all.push(ProjectChoice { name: "Other…", is_on: false, msg: .Show(.IdeaProject) }) }
+    let rows: Vec<Vec<ProjectChoice>> = [[]]
+    let w: f32 = 0.0
+    for one in all {
+        let own_w = one.name.len().to_f32() * 7.0 + CHOICE_PAD
+        if w > 0.0 && w + own_w > CHOICES_W {
+            rows.push([])
+            w = 0.0
+        }
+        let last = rows.len() - 1
+        rows[last].push(one.clone())
+        w += own_w
+    }
+    rows
+}
+
+// --- Its page
+
+fn idea_screen(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    page_box(m, mut v) { mut v =>
+        if m.can_create() && m.dialog() is .None { confirms(mut v, .CreateIdea) }
+        title_bar(m, mut v, p, "New idea") { mut v =>
+            button(mut v, p, "create", if m.idea.is_making { "Creating…" } else { "Create idea" }, if m.can_create() { .Primary } else { .Off }, .CreateIdea)
+            button(mut v, p, "discard", "Discard", .Plain, .DiscardIdea)
+        }
+        sheet(mut v, p) { mut v =>
+            v.row("form", ui.Box { w: .Fill, h: .Fill, gap: 18.0, pad: ui.Insets.xy(24.0, 18.0) }) { mut v =>
+                v.col("plan", ui.Box { w: .Fill, h: .Fill }) { mut v => paper_view(m, p, "idea", "# What do you want to change?", mut v) }
+                v.col("side", ui.Box { w: .Fill, h: .Fill, gap: 14.0, style: v.style(card_style(p)) }) { mut v =>
+                    let shows_repositories = m.idea.shows_repositories
+                    let names = m.idea_tabs()
+                    v.row("tabs", ui.Box { gap: 4.0 }) { mut v =>
+                        tab(mut v, p, names[0], !shows_repositories, if shows_repositories { .Idea(.Repositories(false)) } else { .CloseMenu })
+                        tab(mut v, p, names[1], shows_repositories, if shows_repositories { .CloseMenu } else { .Idea(.Repositories(true)) })
+                    }
+                    v.scroll("fields", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                        v.col("inside", ui.Box { gap: 16.0 }) { mut v => if shows_repositories { idea_repositories(m, p, mut v) } else { idea_fields(m, p, mut v) } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// What the empty title says: what it will be, as the id and the branch do.
+fn Model.title_hint(m: Model) -> str { if m.idea_name().is_empty() { "named by the plan's first # heading" } else { m.idea_name() } }
+
+/// What is beside the new idea's plan. How many repositories take part is seen from the other tab too.
+fn Model.idea_tabs(m: Model) -> [str; 2] {
+    let count = m.idea.repositories.len()
+    ["Idea", if count == 0 { "Repositories" } else { "Repositories · $count" }]
+}
+
+priv fn idea_repositories(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    prose(mut v, "help", "Each gets a checkout of its own, unless it is worked on in place.", 12.5, p.muted)
+    repository_picker(m, p, .Page, true, mut v)
+}
+
+priv fn idea_fields(m: Model, p: Palette, mut v: ui.View<Msg>) {
+    for phase in ["issue", "repos"] { for (tracker, name) in m.trackers(phase) { issue_field(m, p, tracker, name, mut v) } }
+    labelled(mut v, p, "workspace", "Workspace", "Which context this change belongs to.") { mut v =>
+        select(m, mut v, p, .IdeaWorkspace, .Fill, m.options_of(.IdeaWorkspace).view_of())
+    }
+    labelled(mut v, p, "project", "Project", "The change is listed with it, and its agents are told where its files are.") { mut v =>
+        let rows = m.project_choices()
+        v.col("choices", ui.Box { gap: 6.0 }) { mut v =>
+            for r in 0..rows.len() {
+                v.row_ix(r, ui.Box { gap: 6.0 }) { mut v =>
+                    for i in 0..rows[r].len() {
+                        let one = rows[r][i].clone()
+                        button(mut v, p, "choice-$i", one.name, if one.is_on { .Accent } else { .Plain }, one.msg.clone())
+                        if one.is_on { v.describe(ui.SELECTED, one.name) }
+                    }
+                }
+            }
+        }
+    }
+    labelled(mut v, p, "title", "Title", "Named by the plan's first # heading.") { mut v =>
+        entry_of(mut v, p, "entry", "Title", m.title_hint(), .Fixed(34.0), false, m.idea.title) { move text => Msg.Idea(.Title(text)) }
+    }
+    v.row("names", ui.Box { gap: 12.0 }) { mut v =>
+        v.col("left", ui.Box { w: .Fill }) { mut v =>
+            labelled(mut v, p, "id", "Change id", "Also its folder. Left empty, it gets a number when it is taken.") { mut v =>
+                entry_of(mut v, p, "entry", "Change id", if m.idea_id().is_empty() { "e.g. PROJ-123" } else { m.idea_id() }, .Fixed(34.0), false, m.idea.id) { move text => Msg.Idea(.Id(text)) }
+            }
+        }
+        v.col("right", ui.Box { w: .Fill }) { mut v =>
+            labelled(mut v, p, "branch", "Branch name", "") { mut v =>
+                entry_of(mut v, p, "entry", "Branch name", if m.idea_branch().is_empty() { "defaults to the change id" } else { m.idea_branch() }, .Fixed(34.0), false, m.idea.branch) { move text => Msg.Idea(.Branch(text)) }
+            }
+        }
+    }
+    let harnesses = m.options_of(.IdeaHarness)
+    v.row("harnesses", ui.Box { gap: 12.0 }) { mut v =>
+        v.col("left", ui.Box { w: .Fill }) { mut v =>
+            labelled(mut v, p, "harness", "Harness profile", "What its shell panes start.") { mut v => select(m, mut v, p, .IdeaHarness, .Fill, harnesses.view_of()) }
+        }
+        v.col("right", ui.Box { w: .Fill }) { mut v =>
+            labelled(mut v, p, "subagents", "Subagent harness", "For a subagent whose profile names none.") { mut v => select(m, mut v, p, .IdeaSubagents, .Fill, harnesses.view_of()) }
+        }
+    }
+    labelled(mut v, p, "workflow", "Workflow", "The steps this change works through.") { mut v =>
+        select(m, mut v, p, .IdeaWorkflow, .Fill, m.options_of(.IdeaWorkflow).view_of())
+    }
+    if m.picked(.IdeaWorkflow) > 0 { check(mut v, p, "agent", "Start an agent on it", m.idea.starts_agent, .Idea(.StartAgent)) }
+}
