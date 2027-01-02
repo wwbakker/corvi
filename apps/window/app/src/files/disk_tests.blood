@@ -445,7 +445,7 @@ test "typing goes to a name, and the same letter to the next one with it" {
 
 test "the cursor of a long tree stays in sight" {
     let d = Desk.opened([.Go(.Workspace { at: 0, view: .Files }), .Files(.Unfold(BUILTIN)), .Files(.Unfold("Default workspace/prompts")), .Files(.Unfold("Default workspace/principles")), .Files(.Unfold("Default workspace/skills"))])
-    d.send(.Resize { width: 1280.0, height: 480.0 })
+    d.sized(1280.0, 480.0)
     d.lead_with("h7")
     d.press([.End])
     let b = d.m.browse() ?? 0
@@ -565,7 +565,6 @@ test "a repository is made and picked with the keyboard alone" {
     assert d.click("$PICKER/walk/tools/new")
     d.send(.Commit { text: "mail" })
     d.press([.Enter])
-    d.settle_caps()
     std.test.assert_eq("its rows", d.disk_names(), "0/repositories 1archive 1example-api 1example-web 1example-worker 1tools 2mail 2release")
     assert d.m.is_picked(.Page, "/repositories/tools/mail") && d.m.idea_repositories.len() == 1
     assert d.m.disk(.Page).cursor == "/repositories/tools/mail" && d.m.disk(.Page).new is .None
@@ -639,29 +638,18 @@ test "the line for a new repository, and why it was not made, come into sight in
     let d = Desk.opened([.Go(.Archive), .Show(.NewFeedback), .Disk(.Open { destination: .Repository, from: "", workspace: "default" })])
     let place = d.m.disk_place(.Dialog)
     assert d.click("$place/tools/new")
-    d.settle_caps()
     assert d.sees_all("$place/naming/name") && d.w.focused() == d.m.new_repository_field(.Dialog)
     d.send(.Commit { text: "tools" })
-    // The window's loop looks around when the answer is there, before that is drawn.
-    d.m.update(.Disk(.Create))
-    assert d.m.disk(.Dialog).new is .Some(it) && !it.problem.is_empty()
-    let _ = d.m.find_cursors(mut d.w)
-    d.show()
-    d.settle_caps()
+    d.press([.Enter])
     assert d.sees_all("$place/naming/problem")
 }
 
 test "the line for a new repository comes into sight in a small window, where the dialog around it scrolls as well" {
     for (w, h) in [(1000.0f32, 600.0f32), (760.0, 500.0)] {
         let d = Desk.opened([.Go(.Archive), .Show(.NewFeedback), .Disk(.Open { destination: .Repository, from: "", workspace: "default" })])
-        d.w = ui.Scene.open<Msg>(4096, w, h)
-        d.m.habits.window = Room { w, h }
-        d.show()
+        d.sized(w, h)
         d.m.update(.Disk(.AskNew(.None)))
-        for _ in 0..4 {
-            d.show()
-            d.settle_caps()
-        }
+        d.show()
         assert d.sees_all("${d.m.disk_place(.Dialog)}/naming/name") && d.w.focused() == d.m.new_repository_field(.Dialog)
         // After that it stays where you scroll it to.
         assert d.m.disk(.Dialog).new is .Some(it) && it.tries == 0
@@ -748,13 +736,9 @@ test "the keyboard goes from the name of a new repository to the tree, and stays
         d.send(.Commit { text: "mail" })
         d.press([.Enter])
         if types_on { assert d.click("$PICKER/walk/tools/filter/field") }
-        d.settle_caps()
         let was = d.w.focused()
         assert was == if types_on { place_of("$PICKER/walk/tools/filter/field") } else { d.m.new_repository_field(.Page) }
         d.m.granted(.NewRepository { of: .Page, number: d.m.disk(.Page).asked }, 201, MADE)
-        // The loop looks at the page before it draws what the answer changed: the field is still there then.
-        let _ = d.m.find_caps(d.w)
-        d.settle_caps()
         d.show()
         assert d.w.focused() == if types_on { was } else { d.m.disk_keys(.Page) }
     }
@@ -770,17 +754,12 @@ test "what you typed in before a dialog has the keyboard after it, also when a r
         d.m.update(opens.clone())
         if opens is .Show(_) { d.m.update(.Disk(.Open { destination: .Repository, from: "", workspace: "default" })) }
         d.show()
-        d.settle_caps()
         assert d.click("${d.m.disk_place(.Dialog)}/tools/new")
-        d.settle_caps()
         d.send(.Commit { text: "mail" })
-        d.settle_caps()
         d.press([.Enter])
-        d.settle_caps()
         assert d.m.is_picked(.Dialog, "/repositories/mail") && d.w.focused() == d.m.disk_keys(.Dialog)
         d.m.close_dialog()
         d.show()
-        d.settle_caps()
         assert d.w.focused() == typed
     }
 }

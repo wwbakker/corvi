@@ -17,25 +17,43 @@ priv fn drawn_width(text: str, font: ui.Font) -> f32 {
     scene.draft.measure_text(text, font)
 }
 
+/// Draw the window, and go on as its loop does until nothing is new. Once there is a drawing, the loop also comes by before a change is drawn.
 fn Desk.show(mut d: Desk) {
-    let _ = d.m.lay_compare()
-    let _ = d.m.mark_fields()
+    if d.w.rect_of(ui.key("window")) is .Some(_) { let _ = d.looks() }
+    for _ in 0..MOST_TURNS {
+        d.draws()
+        if !d.looks() { return }
+    }
+    // The window would never rest.
+    assert false
+}
+
+/// Draw it once, and look at nothing yet.
+fn Desk.draws(mut d: Desk) {
     // A model that was changed by hand draws only when it is told to.
     d.w.invalidate()
     let _ = d.w.step_with(d.m, mut d.shell, ui.OutlineText {}, draw)
-    // As the window's loop does: a menu is drawn once it is known where its control is.
-    let is_followed = d.m.find_cursors(mut d.w)
-    let is_on_part = d.m.find_plain_part(d.w)
-    let has_moved = d.m.find_bar(mut d.w) || is_followed || is_on_part
-    let has_taken = d.m.take_path(mut d.w)
-    let has_tip = d.m.find_tip(d.w)
-    let has_offers = d.m.find_offering(d.w)
-    let is_relaid = d.m.fit_asked(d.w)
-    let is_lit = d.m.find_words(d.w, drawn_width)
-    if d.m.find_hung(mut d.w) || is_relaid || is_lit || has_moved || has_taken || has_tip || has_offers {
-        d.w.invalidate()
-        let _ = d.w.step_with(d.m, mut d.shell, ui.OutlineText {}, draw)
+}
+
+/// In how many turns everything has to be in its place.
+priv const MOST_TURNS: u64 = 12
+
+/// Look around, and do what waited for that. True when it has to be drawn again.
+priv fn Desk.looks(mut d: Desk) -> bool {
+    let is_new = d.m.look_around(mut d.w, drawn_width)
+    if d.m.is_look_due() {
+        // Without this the loop would not come by again.
+        assert is_new
+        // The loop sends a message. Here a key that the window always hears brings it.
+        d.w.input_with(mut d.m, .Key { key: .Space, mods: ui.Mods { cmd: true } }, draw) { mut m, move _msg, move cmds => answer(mut m, .Leader(.Looked), move cmds) }
     }
+    is_new
+}
+
+/// Draw it in a window of this size.
+fn Desk.sized(mut d: Desk, w: f32, h: f32) {
+    d.m.habits.window = Room { w, h }
+    d.send(.Resize { width: w, height: h })
 }
 
 /// Click the item with this name in the open menu.
@@ -99,7 +117,7 @@ test "the smallest and the widest window draw" {
     for (w, h) in [(1.0f32, 1.0f32), (320.0, 240.0), (3840.0, 2160.0)] {
         for scene in scenes() {
             let d = Desk.opened(scene.msgs)
-            d.send(.Resize { width: w, height: h })
+            d.sized(w, h)
             assert d.w.node_count() > 60
         }
     }
@@ -163,7 +181,7 @@ test "every view of a project and a workspace opens from the strip" {
     }
     // A file of the list in a project's settings is opened among all of them.
     d.m.update(.Go(.Project { at: 1, view: .Settings }))
-    d.send(.Resize { width: 1280.0, height: 2400.0 })
+    d.sized(1280.0, 2400.0)
     assert d.click_on(place_of("body/page/work/behind/sheet/panes/view/shown/scroll/settings/prompt").index(0).child("row"))
     assert d.m.screen == .Project { at: 1, view: .Files } && d.m.open_path().ends_with(".prompt.md")
 }
@@ -336,7 +354,7 @@ test "every option of the new idea's selects is in the window" {
     for choice in [Choice.IdeaWorkspace, .IdeaHarness, .IdeaSubagents, .IdeaWorkflow] {
         let d = Desk.opened([.Go(.NewIdea)])
         // As tall as the form, which would scroll in less.
-        d.send(.Resize { width: 1280.0, height: 1000.0 })
+        d.sized(1280.0, 1000.0)
         d.m.update(.Toggle(choice))
         d.show()
         let .Some(at) = d.w.rect_of(place_of("hung/place/panel")) else { assert false; return }
@@ -394,8 +412,7 @@ test "Ctrl+Enter confirms a dialog with a text of several lines, and Enter does 
 
 /// The window with this height, and what of the dialog is not in it.
 priv fn Desk.cut_off(mut d: Desk, height: f32) -> str {
-    d.m.habits.window = Room { w: 1280.0, h: height }
-    d.send(.Resize { width: 1280.0, height })
+    d.sized(1280.0, height)
     let out: Vec<str> = []
     for name in ["title", "actions"] {
         if d.w.rect_of(place_of("dialog/middle/panel/$name")) is .Some(it) { if it.y < 0.0 || it.y + it.h > height { out.push("$name at ${it.y}") } } else { out.push("no $name") }
@@ -527,7 +544,7 @@ test "Escape closes a dialog, also one that was opened with a button and has no 
 test "the insights of a project are read with clicks and keys" {
     let d = Desk.opened([.Go(.Project { at: 1, view: .Overview })])
     // Tall enough for all of the page: what is scrolled away cannot be clicked.
-    d.send(.Resize { width: 1280.0, height: 4000.0 })
+    d.sized(1280.0, 4000.0)
     let shown = "body/page/work/behind/sheet/panes/view/shown"
     assert d.click("body/page/work/views/Insights")
     assert d.m.screen == .Project { at: 1, view: .Insights }
@@ -575,7 +592,7 @@ test "the insights of a project are read with clicks and keys" {
 
     // A graph that Corvi ships is copied into the workspace of the project.
     let other = Desk.opened([.Go(.Project { at: 2, view: .Insights })])
-    other.send(.Resize { width: 1280.0, height: 4000.0 })
+    other.sized(1280.0, 4000.0)
     other.m.sample = .None
     assert other.click_on(place_of("$insights/graphs/offered").index(0).child("add"))
     assert other.m.sent().contains("POST /config/builtins?workspace=default {\"root\":{\"_tag\":\"workspace\",\"workspace\":\"default\"},\"file\":\"ci-duration.query.md\"}")
@@ -586,7 +603,7 @@ priv fn cost_button(key: str, name: str) -> ui.Id { place_of("$SHOWN_PLACE/scrol
 
 test "what the work took is looked through with clicks, from a model to its changes and one of them, and back" {
     let d = Desk.opened([.Go(.Project { at: 1, view: .Insights })])
-    d.send(.Resize { width: 1280.0, height: 4000.0 })
+    d.sized(1280.0, 4000.0)
     let card = "$SHOWN_PLACE/scroll/insights/costs"
     assert d.click_on(cost_button("show", "Tokens"))
     assert d.click_on(cost_button("per", "Per change"))
@@ -629,7 +646,7 @@ test "what the work took is looked through with clicks, from a model to its chan
 
 test "the approaches of a benchmark are compared with a click, and then by their score" {
     let d = Desk.opened([.Go(.Project { at: 1, view: .Insights })])
-    d.send(.Resize { width: 1280.0, height: 4000.0 })
+    d.sized(1280.0, 4000.0)
     assert d.click_on(cost_button("by", "Benchmark"))
     let first = place_of("$SHOWN_PLACE/scroll/insights/costs/rows").index(0)
     // Ordinary work is more than the benchmark, and is not known by one, so it comes last.
@@ -644,7 +661,7 @@ test "the approaches of a benchmark are compared with a click, and then by their
 
 test "insights that could not be read are read again with a click or a key" {
     let d = Desk.opened([.Go(.Project { at: 1, view: .Insights }), .Insight(.Rank { kind: "command", name: "bun run test" })])
-    d.send(.Resize { width: 1280.0, height: 4000.0 })
+    d.sized(1280.0, 4000.0)
     let insights = "$SHOWN_PLACE/scroll/insights"
     let again = place_of("$insights/unread/does/again")
     let again_runs = place_of("$insights/command").index(0).child("unread").child("does").child("again")
@@ -676,8 +693,7 @@ test "a name in the header keeps room in a narrow window, and a long one moves n
         for (width, least, column) in [(NARROW + 1.0, 20.0f32, 224.0f32), (NARROW + 40.0, 60.0, 224.0), (900.0, 150.0, 224.0), (1280.0, 180.0, 224.0), (NARROW + 1.0, 20.0, 420.0), (NARROW + 40.0, 20.0, 420.0), (900.0, 20.0, 420.0)] {
             let d = Desk.opened([msg.clone()])
             d.m.widen(.Column, column)
-            d.m.habits.window = Room { w: width, h: 840.0 }
-            d.send(.Resize { width, height: 840.0 })
+            d.sized(width, 840.0)
             let before = d.w.rect_of(actions)
             let what = "${d.m.screen} at $width beside $column"
             for i in 0..d.m.changes.len() { d.m.changes[i].title = "A title that goes on and on, ".repeat(8) }
@@ -695,8 +711,7 @@ test "a name in the header keeps room in a narrow window, and a long one moves n
 
 test "a menu in the header that has no room for its word says it whole" {
     let d = Desk.opened([.Go(.Change { at: 2, view: .Dashboard }), .Pick { choice: .Step, option: 4 }])
-    d.m.habits.window = Room { w: NARROW + 1.0, h: 840.0 }
-    d.send(.Resize { width: NARROW + 1.0, height: 840.0 })
+    d.sized(NARROW + 1.0, 840.0)
     let state = place_of("body/page/head/header/${choice_key(.Step)}")
     let .Some(at) = d.w.rect_of(state) else { assert false; return }
     let whole = menu_width("Commit, PR, checks", mut d.w.slab.v)

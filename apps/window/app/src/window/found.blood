@@ -173,3 +173,13 @@ fn Model.find_caps(mut m: Model, scene: ui.Scene<Msg>) -> bool {
 
 /// Whether something waited for the controls to be looked up.
 fn Model.is_look_due(m: Model) -> bool { if m.leader.is_on { m.leader.is_found && (m.leader.goes_back || !m.leader.held.is_empty()) } else { m.typed.is_waiting() } }
+
+/// Look up what only a drawing can tell: how things lie, where controls are, and what has the keyboard. The window's loop does this at every
+/// turn, also before a change is drawn, and its tests do the same. `measure` says how wide a text is. True when it has to be drawn again.
+fn Model.look_around(mut m: Model, mut scene: ui.Scene<Msg>, measure: |str, ui.Font| -> f32) -> bool {
+    let found: Vec<bool> = [
+        m.lay_compare(), m.mark_fields(), m.fit_asked(scene), m.find_words(scene, measure), m.find_hung(mut scene), m.find_cursors(mut scene)
+        m.find_bar(mut scene), m.find_plain_part(scene), m.take_path(mut scene), m.find_caps(scene), m.find_tip(scene), m.find_offering(scene)
+    ]
+    found.any({ it => it })
+}
