@@ -314,7 +314,7 @@ fn is_no_checkout(place: str) -> bool needs { std.sys.Fs } {
     let text = (corvi_base.read_if_there("$place/.git") ?? .None) ?? return false
     if !text.starts_with("gitdir: ") { return false }
     let own = text[8..text.len()].trim()
-    let folder = if own.starts_with("/") { own.clone() } else { "$place/$own" }
+    let folder = if corvi_places.is_absolute(own) { own.clone() } else { std.path.join(place, own) }
     let all = std.path.parent(folder) ?? return false
     let shared = std.path.parent(all) ?? return false
     last_part(all) == "worktrees" && !has_entry(folder) && has_entry(shared)

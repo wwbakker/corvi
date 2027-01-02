@@ -106,7 +106,9 @@ fn Switch.look(switch: Switch, countdown: u64) needs { Agents, corvi_base.Comman
 }
 
 fn power_off() -> Vec<str> {
-    if std.os.macos() { ["osascript", "-e", "tell application \"System Events\" to shut down"] } else { ["systemctl", "poweroff"] }
+    if std.os.macos() { ["osascript", "-e", "tell application \"System Events\" to shut down"] }
+    else if std.os.windows() { ["shutdown", "/s", "/t", "0"] }
+    else { ["systemctl", "poweroff"] }
 }
 
 /// How long the countdown takes, in milliseconds.

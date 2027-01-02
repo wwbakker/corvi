@@ -119,7 +119,7 @@ priv fn Outside.run(mut o: Outside, words: Vec<str>, key: str) -> bool needs { s
 /// What brings the windows of a process to the foreground; empty where nothing can. Wayland leaves that to the desktop, and Blood's
 /// library cannot ask it.
 fn raise_command(places: corvi_places.Places, process: u32) -> Vec<str> {
-    if std.os.macos() { return [] }
+    if std.os.macos() || std.os.windows() { return [] }
     if places.set_variable("SWAYSOCK") is .Some(_) { return ["swaymsg", "[pid=$process] focus"] }
     if places.set_variable("HYPRLAND_INSTANCE_SIGNATURE") is .None { return [] }
     // One that is configured in Lua knows only the first, and one that is not only the second.
@@ -135,7 +135,7 @@ fn Outside.raise(mut o: Outside, places: corvi_places.Places) needs { std.sys.Pr
 /// Open an address in the browser of this computer. False when that is not possible.
 fn Outside.open(mut o: Outside, url: str) -> bool needs { std.sys.Process, ui.desktop.Host } {
     if (try ui.desktop.validate_open_url(url)) is .Err(_) { return false }
-    if std.os.macos() { return (try ui.desktop.open_url(url)) is .Ok(_) }
+    if std.os.macos() || std.os.windows() { return (try ui.desktop.open_url(url)) is .Ok(_) }
     o.run(["xdg-open", url.clone()], "")
 }
 
@@ -143,7 +143,7 @@ fn Outside.open(mut o: Outside, url: str) -> bool needs { std.sys.Process, ui.de
 /// moment later.
 fn Outside.look_at_clipboard(mut o: Outside, is_text: bool) needs { std.sys.Process, ui.desktop.Host } {
     o.is_bare = false
-    if !std.os.macos() {
+    if !std.os.macos() && !std.os.windows() {
         let read = "wl-paste --no-newline --type image/png 2>/dev/null || xclip -selection clipboard -target image/png -out 2>/dev/null"
         let files = "{ wl-paste --no-newline --type text/uri-list 2>/dev/null || xclip -selection clipboard -target text/uri-list -out 2>/dev/null; } | grep ^file://"
         let command = if is_text { files } else { "it=$$({ $read; } | base64 --wrap=0); if test -n \"$$it\"; then printf %s \"$$it\"; else $files; fi" }
@@ -158,7 +158,7 @@ fn Outside.look_at_clipboard(mut o: Outside, is_text: bool) needs { std.sys.Proc
 }
 
 fn Outside.notify(mut o: Outside, n: corvi_api.Notice, wher: str, now_ns: u64) needs { std.sys.Process, ui.desktop.Host } {
-    if std.os.macos() {
+    if std.os.macos() || std.os.windows() {
         let note = ui.desktop.Notification {
             title: if n.label.is_empty() { APP_NAME } else { n.label.clone() }, body: corvi_core.notice_body(n)
             subtitle: if wher.is_empty() { .None } else { .Some(wher.clone()) }, identifier: .Some(corvi_core.notice_key(n))
@@ -181,7 +181,7 @@ fn Outside.is_waiting(o: Outside, now_ns: u64) -> bool { o.helpers.len() > 0 || 
 /// Look at the programs that run, and return the keys of the notifications that were clicked.
 fn Outside.turn(mut o: Outside) -> Vec<str> needs { std.sys.Process, ui.desktop.Host } {
     let clicked: Vec<str> = []
-    if std.os.macos() {
+    if std.os.macos() || std.os.windows() {
         while (try ui.desktop.poll_notification_click()) is .Ok(.Some(key)) {
             o.shown.retain({ one => one.key != key })
             clicked.push(key)
@@ -281,7 +281,7 @@ fn Keeper.keep(mut k: Keeper, now: corvi_core.Habits) needs { std.sys.Fs } {
     let dir = parent_of(k.path)
     // These are preferences: a disk that is full should not stop the window.
     if !dir.is_empty() { let _ = try std.sys.Fs.make_dir_all(dir) }
-    if now.mono_font != k.kept.mono_font && !std.os.macos() { put_file("$dir/fonts.conf", corvi_core.fonts_file(now.mono_font, SYSTEM_FONTS)) }
+    if now.mono_font != k.kept.mono_font && !std.os.macos() && !std.os.windows() { put_file("$dir/fonts.conf", corvi_core.fonts_file(now.mono_font, SYSTEM_FONTS)) }
     put_file(k.path, std.json.encode(now))
     k.kept = now.clone()
 }

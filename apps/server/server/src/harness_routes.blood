@@ -55,10 +55,10 @@ fn profiles_to_choose(ask: corvi_web.Ask) -> corvi_web.Answer
     let folders = corvi_configuration.project_folders(workspace, project)
     if id.is_empty() { folders = [] }
     let tracked = ask.query_values("trackedRepository").filter { it => !it.is_empty() }
-    for path in tracked { if !path.starts_with("/") { fail corvi_base.wrong("repository must be an absolute path") } }
+    for path in tracked { if !corvi_places.is_absolute(path) { fail corvi_base.wrong("repository must be an absolute path") } }
     for path in ask.query_values("repository") {
         if path.is_empty() { continue }
-        if !path.starts_with("/") { fail corvi_base.wrong("repository must be an absolute path") }
+        if !corvi_places.is_absolute(path) { fail corvi_base.wrong("repository must be an absolute path") }
         for folder in corvi_configuration.checkout_folders(corvi_changes.last_part(path), path) {
             let one = folder.clone()
             // A new worktree has only what is committed.

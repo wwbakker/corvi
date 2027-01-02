@@ -9,7 +9,8 @@ Package {
     // The socket is opened with the system's own function, and AppKit has the menu bar.
     ffi: Ffi {
         symbols: ["corvi_tray_*"]
-        common: Link { c_sources: ["src/menubar.m"], c_flags: ["-Wall", "-Wextra"] }
-        macos: Link { frameworks: ["AppKit"] }
+        macos: Link { c_sources: ["src/menubar.m"], c_flags: ["-Wall", "-Wextra"], frameworks: ["AppKit"] }
+        linux: Link { c_sources: ["src/menubar.c"], c_flags: ["-Wall", "-Wextra"] }
+        windows: Link { c_sources: ["src/menubar.c"], c_flags: ["-Wall", "-Wextra"] }
     }
 }

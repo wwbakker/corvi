@@ -15,6 +15,7 @@ Package {
             lib_dirs: ["whisper/lib"]
         }
         linux: Link { libs: ["whisper", "ggml", "ggml-cpu", "ggml-base", "stdc++", "m"], ld_flags: ["-pthread"] }
+        windows: Link { libs: ["whisper", "ggml", "ggml-cpu", "ggml-base"] }
         macos: Link {
             libs: ["whisper", "ggml", "ggml-cpu", "ggml-metal", "ggml-blas", "ggml-base", "c++", "objc"]
             frameworks: ["Accelerate", "Foundation", "Metal", "MetalKit"]

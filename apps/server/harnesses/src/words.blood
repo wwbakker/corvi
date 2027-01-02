@@ -17,8 +17,6 @@ pub fn pastable(text: str) -> str {
     out
 }
 
-fn message_word(text: str) -> str { shell_word(pastable(text)) }
-
 /// The line that a terminal shows before its program starts; empty when nothing is wrong.
 pub fn warning_line(label: str, warnings: Vec<str>) -> str { if warnings.is_empty() { "" } else { "harness profile \"$label\": ${std.text.join(warnings, "; ")}" } }
 

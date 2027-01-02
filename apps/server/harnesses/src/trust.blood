@@ -24,7 +24,7 @@ fn claude_folder(places: corvi_places.Places) -> Option<str> needs { corvi_base.
     if !program.contains(ACCOUNTS) || corvi_base.program_path(places, ACCOUNT_HELPER).is_none() { return .None }
     let ran = corvi_base.Commands.run(corvi_base.Order { words: [ACCOUNT_HELPER, "claude"], seconds: .Some(2) })
     let folder = ran.text()
-    if !ran.is_ok() || (!folder.is_empty() && (!folder.starts_with("/") || folder.contains("\n"))) {
+    if !ran.is_ok() || (!folder.is_empty() && (!corvi_places.is_absolute(folder) || folder.contains("\n"))) {
         corvi_base.complain("could not look up the account of claude: ${ran.complaint()}")
         return .None
     }
@@ -52,7 +52,8 @@ fn is_gone(path: str) -> bool needs { std.sys.Fs } {
 fn trust_in(file: str, root: str, folder: str) needs { std.sys.Fs } fails { corvi_base.Refusal } {
     let root = std.sys.Fs.resolve(root) ?? std.path.normalize(root)
     let folder = std.sys.Fs.resolve(folder) ?? std.path.normalize(folder)
-    if root == "/" || !is_within(root, folder) { return }
+    // Nobody means to trust a whole disk.
+    if corvi_places.is_top(root) || !is_within(root, folder) { return }
     let config = object_at(file)?
     let projects = corvi_base.field(config, "projects") ?? corvi_base.object_of([])
     if !projects.is_object() { fail corvi_base.wrong("$file has no object of projects, and is left as it is") }

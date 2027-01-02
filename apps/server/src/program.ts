@@ -5,9 +5,13 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { Refusal, runBlood } from "@corvi/blood/node/blood";
+import { prepareLibcurl } from "./libcurl.ts";
 
 /** `apps/`, whose workspace has the window too. */
 export const WORKSPACE = fileURLToPath(new URL("../..", import.meta.url));
+
+/** A program's file name on this computer. */
+export const programName = (name: string): string => (process.platform === "win32" ? `${name}.exe` : name);
 
 /** What Corvi ships of configuration, which its program has in it: every file, by its name alone. */
 const SHIPPED = fileURLToPath(new URL("../builtins", import.meta.url));
@@ -39,14 +43,20 @@ export const blood = (args: readonly string[], quiet: boolean, slot = "server"):
 
 export const prepare = async (): Promise<void> => {
   if (spawnSync("clang", ["--version"], { stdio: "ignore" }).status !== 0)
-    throw new Refusal("Clang 19 or newer is missing");
+    throw new Refusal(
+      process.platform === "win32"
+        ? "Clang 19 or newer is missing: install it with lld-link, the MSVC Build Tools and the Windows SDK"
+        : "Clang 19 or newer is missing",
+    );
   await ship();
+  await prepareLibcurl();
   await runBlood(["pkg", "fetch"], { cwd: WORKSPACE, quiet: true });
 };
 
 /** Build the program that starts at `main`, such as `corvi_server.main`. */
 export const buildProgram = async (main: string, path: string): Promise<void> => {
   await prepare();
-  await mkdir(dirname(resolve(path)), { recursive: true });
-  await blood(["build", main, "-o", resolve(path)], true, main.replace(/\..*/, "").replaceAll("_", "-"));
+  const target = process.platform === "win32" && !path.endsWith(".exe") ? `${path}.exe` : path;
+  await mkdir(dirname(resolve(target)), { recursive: true });
+  await blood(["build", main, "-o", resolve(target)], true, main.replace(/\..*/, "").replaceAll("_", "-"));
 };

@@ -175,7 +175,7 @@ fn answer(found: corvi_web.Found, ask: corvi_web.Ask) -> corvi_web.Answer
     }
 }
 
-fn platform() -> str { if std.os.macos() { "mac" } else { "linux" } }
+fn platform() -> str { if std.os.macos() { "mac" } else if std.os.linux() { "linux" } else { "other" } }
 
 fn event_log(ask: corvi_web.Ask) -> corvi_web.Answer needs { corvi_event_log.EventLog, corvi_settings.Settings } fails { corvi_base.Refusal } {
     let query = corvi_event_log.Query { change: ask.query_value("change") ?? "", project: ask.query_value("project") ?? "" }

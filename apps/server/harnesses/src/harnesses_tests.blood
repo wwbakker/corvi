@@ -184,3 +184,28 @@ test "pi's own files are shared with the folder it gets, also a login that was w
         std.test.assert_eq("only what the user has", std.sys.Fs.exists("$folder/models.json")?, false)
     }
 }
+
+test "on Windows an agent starts in steps that no shell reads" {
+    let claude = WindowStart { folder: "/c", harness: "claude", model: "opus", prompt: "it's \"me\"\n/compact" }
+    std.test.assert_eq("claude", window_steps(claude), Steps { runs: ["claude", "--model", "opus", "--", "it's \"me\"\n/compact"] })
+    let opencode = window_steps(WindowStart { folder: "/c", harness: "opencode", prompt: "hi", new_session: "ses_1" })
+    std.test.assert_eq("a session first", opencode.makes[0..4].map { it => it.clone() }, ["opencode", "api", "--standalone", "session.create"])
+    std.test.assert_eq("opencode", opencode.runs, ["opencode", "--standalone", "--session", "ses_1", "--prompt", "hi"])
+    let with_plugin = window_steps(WindowStart { folder: "/c", harness: "opencode", prompt: "hi", new_session: "ses_1", has_plugin: true })
+    std.test.assert_eq("its plugin types the message", (with_plugin.runs.len(), value_in(with_plugin.env, "CORVI_OPENCODE_FIRST_PROMPT")), (4, "hi"))
+    let subagent = subagent_steps(SubagentStart { harness: "claude", session: "s", model: "", effort: "", prompt: "go", label: "", folder: "/c" })
+    std.test.assert_eq("goes on with its session, or makes it", (subagent.tries.clone(), subagent.runs.clone()), (["claude", "--resume", "s", "--", "go"], ["claude", "--session-id", "s", "--", "go"]))
+    subagent.says = "careful"
+    subagent.env = [("A", "é")]
+    std.test.assert_eq("as written and read", steps_in(subagent.words("/p")[2]), .Some(subagent))
+    assert steps_in("{}").is_none() && steps_in("no").is_none()
+}
+
+test "the steps of an agent end as it does" {
+    provide { std.sys.Host } {
+        let sh: fn(str) -> Vec<str> = { script => ["sh", "-c", script.clone()] }
+        std.test.assert_eq("its code", Steps { makes: sh("exit 0"), tries: sh("exit 1"), runs: sh("exit $$A"), env: [("A", "3")] }.take(), 3)
+        std.test.assert_eq("the first was all", Steps { tries: sh("exit 0"), runs: sh("exit 3") }.take(), 0)
+        std.test.assert_eq("nothing starts", Steps { makes: sh("exit 4"), runs: sh("exit 3") }.take(), 4)
+    }
+}

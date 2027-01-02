@@ -20,10 +20,19 @@ pub struct Places {
     environment: Vec<(str, str)>
 }
 
-pub fn Places.variable(places: Places, name: str) -> Option<str> {
-    for (one, value) in places.environment { if one == name { return .Some(value.clone()) } }
+/// Whether two names are of one variable. Windows does not tell capitals apart, and has `Path` where others have `PATH`.
+pub fn is_same_variable(one: str, other: str) -> bool { one == other || (is_windows() && one.lower() == other.lower()) }
+
+/// The value of a variable in an environment.
+pub fn variable_in(environment: [(str, str)], name: str) -> Option<str> {
+    for (one, value) in environment { if is_same_variable(one, name) { return .Some(value.clone()) } }
     .None
 }
+
+pub fn Places.variable(places: Places, name: str) -> Option<str> { variable_in(places.environment, name) }
+
+/// What is between the folders of a `PATH`.
+pub fn path_separator() -> str { if is_windows() { ";" } else { ":" } }
 
 /// One that is not empty.
 pub fn Places.set_variable(places: Places, name: str) -> Option<str> {
@@ -32,14 +41,85 @@ pub fn Places.set_variable(places: Places, name: str) -> Option<str> {
     if value.is_empty() { .None } else { .Some(value.clone()) }
 }
 
+/// Whether this is Windows.
+pub fn is_windows() -> bool { std.os.windows() }
+
+/// A path with slashes, whichever way the system writes them. Elsewhere than on Windows a backslash is a letter of a name.
+pub fn plain(path: str) -> str { if is_windows() { std.text.replace(path, "\\", "/") } else { path.clone() } }
+
+/// A path as the programs of this system take it, for one that reads a slash as an option.
+pub fn native(path: str) -> str { if is_windows() { std.text.replace(path, "/", "\\") } else { path.clone() } }
+
+/// A program as it is called: the end of its path, and on Windows without its extension and in lower case.
+pub fn program_name(path: str) -> str {
+    let name = std.path.file_name(plain(path)) ?? path.clone()
+    if !is_windows() { return name }
+    let lower = name.lower()
+    lower.strip_suffix(".exe") ?? lower
+}
+
+/// Whether a path is that of a whole disk: `/`, or a drive of Windows.
+pub fn is_top(path: str) -> bool {
+    let one = plain(path)
+    one == "/" || (is_windows() && (one.len() == 2 || (one.len() == 3 && one.ends_with("/"))) && one.byte(1) == ':')
+}
+
+/// A path with slashes, and in lower case on a system that does not tell capitals apart.
+pub fn folded(path: str) -> str { let one = plain(path); if is_windows() { one.lower() } else { one } }
+
+/// Whether a path is the whole path of a file or folder.
+pub fn is_absolute(path: str) -> bool { std.path.OsPath.from_str(path).is_absolute() }
+
+/// Whether `path` is `folder` or under it.
+pub fn is_within(folder: str, path: str) -> bool {
+    let (one, other) = (folded(folder), folded(path))
+    if other == one { return true }
+    if one == "/" { return true }
+    if one.ends_with("/") { return other.starts_with("$one") }
+    other.starts_with("$one/")
+}
+
+/// What is not a file anywhere.
+pub fn null_device() -> str { if is_windows() { "NUL" } else { "/dev/null" } }
+
+/// The shell of this user's terminals: the one that is named, else the system's. Git's own terminal names one by a path that only its
+/// programs understand, such as `/usr/bin/bash`.
+pub fn shell(places: Places) -> str {
+    let named = places.set_variable("SHELL") ?? ""
+    if !is_windows() { return if named.is_empty() { "/bin/sh" } else { named } }
+    if named.is_empty() || named.starts_with("/") { places.set_variable("COMSPEC") ?? "cmd.exe" } else { named }
+}
+
+/// The shell that takes a line of Corvi or a script after `-c`. On Windows that is the `sh` of Git, whatever the terminals have: neither
+/// `cmd` nor PowerShell reads such a line.
+pub fn line_shell(places: Places) -> str { if is_windows() { "sh" } else { shell(places) } }
+
 /// Where everything is with this environment.
 pub fn places_of(environment: [(str, str)]) -> Places {
     let places = Places { home: "", config: "", secrets: "", state: "", data: "", cache: "", workspaces_data: "", projects: "", environment: std.slice.to_vec(environment) }
-    let home = places.set_variable("HOME") ?? "/"
-    places.data = std.path.join(places.set_variable("XDG_DATA_HOME") ?? "$home/.local/share", "corvi")
-    places.state = std.path.join(places.set_variable("XDG_STATE_HOME") ?? "$home/.local/state", "corvi")
-    places.cache = std.path.join(places.set_variable("XDG_CACHE_HOME") ?? "$home/.cache", "corvi")
-    places.config = places.set_variable("CORVI_CONFIG") ?? "$home/.config/corvi/config.json"
+    let profile: Option<str> = match places.set_variable("USERPROFILE") {
+        .Some(profile) => Option.Some(plain(profile)),
+        .None => match (places.set_variable("HOMEDRIVE"), places.set_variable("HOMEPATH")) {
+            (Option.Some(drive), Option.Some(rest)) => Option.Some(plain("$drive$rest")),
+            _ => Option.None,
+        },
+    }
+    let named_home: Option<str> = match places.set_variable("HOME") { Option.Some(one) => Option.Some(plain(one)), Option.None => Option.None }
+    let home = (named_home ?? profile ?? "/").clone()
+    let windows_layout = is_windows() && (named_home.is_none() || places.variable("LOCALAPPDATA").is_some() || places.variable("APPDATA").is_some())
+    if windows_layout {
+        let local = plain(places.set_variable("LOCALAPPDATA") ?? "$home/AppData/Local")
+        let roaming = plain(places.set_variable("APPDATA") ?? "$home/AppData/Roaming")
+        places.data = match places.set_variable("XDG_DATA_HOME") { Option.Some(base) => std.path.join(plain(base), "corvi"), Option.None => std.path.join(local, "corvi") }
+        places.state = match places.set_variable("XDG_STATE_HOME") { Option.Some(base) => std.path.join(plain(base), "corvi"), Option.None => std.path.join(std.path.join(local, "corvi"), "state") }
+        places.cache = match places.set_variable("XDG_CACHE_HOME") { Option.Some(base) => std.path.join(plain(base), "corvi"), Option.None => std.path.join(std.path.join(local, "corvi"), "cache") }
+        places.config = match places.set_variable("CORVI_CONFIG") { Option.Some(path) => plain(path), Option.None => std.path.join(std.path.join(roaming, "corvi"), "config.json") }
+    } else {
+        places.data = std.path.join(plain(places.set_variable("XDG_DATA_HOME") ?? "$home/.local/share"), "corvi")
+        places.state = std.path.join(plain(places.set_variable("XDG_STATE_HOME") ?? "$home/.local/state"), "corvi")
+        places.cache = std.path.join(plain(places.set_variable("XDG_CACHE_HOME") ?? "$home/.cache"), "corvi")
+        places.config = match places.set_variable("CORVI_CONFIG") { Option.Some(path) => plain(path), Option.None => "$home/.config/corvi/config.json" }
+    }
     places.secrets = std.path.join(std.path.parent(places.config) ?? "", "secrets.json")
     places.workspaces_data = places.set_variable("CORVI_WORKSPACES_DATA") ?? "${places.data}/workspaces"
     places.projects = places.set_variable("CORVI_PROJECTS") ?? "$home/corvi/projects"

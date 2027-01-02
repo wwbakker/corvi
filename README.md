@@ -18,10 +18,10 @@ finished ones.
 
 ## Install
 
-Corvi runs on Apple silicon macOS and on Linux (x64 and arm64); Intel Macs are not supported. It is a
+Corvi runs on Apple silicon macOS, Linux (x64 and arm64), and Windows 10/11 (x64); Intel Macs are not supported. It is a
 native app, written in [Blood](https://github.com/anomalyco/blood) and built on your computer, for which it needs
-Git, [Bun](https://bun.sh) and Clang, and on Linux [some libraries](docs/manual/install.md#requirements). It uses `gh` and
-`az` for those integrations.
+Git, [Bun](https://bun.sh) and Clang, and on Linux and Windows [some libraries](docs/manual/install.md#requirements). It uses
+`gh` and `az` for those integrations.
 
 ```bash
 git clone https://github.com/wwbakker/corvi.git
@@ -30,8 +30,9 @@ bun run app:install
 ```
 
 `app:install` puts a real window on your machine — `~/Applications/Corvi.app` on macOS; a desktop
-entry, an icon and a `corvi` launcher on Linux — that starts its own server on a fresh port and
-stops it when the window closes. Your terminals go on without it.
+entry, an icon and a `corvi` launcher on Linux; programs and a `corvi.cmd` launcher under
+`%LOCALAPPDATA%\corvi` on Windows — that starts its own server on a fresh port and stops it when the window closes.
+Your terminals go on without it.
 
 There is no account and no cloud: Corvi is your machine, your CLIs and your credentials. Paths and integrations are
 in its settings, and [the manual](docs/manual/install.md) has the details.
@@ -60,6 +61,7 @@ See
 ## Documentation
 
 - [Installing and running](docs/manual/install.md) — requirements, the app, Linux, updating, uninstalling.
+- [Windows guide](windows-guide.md) — prerequisites and `bun run app:install` on Windows.
 - [Configuration](docs/manual/configuration.md) — the config file, environment variables,
   settings, workspaces.
 - [Changes](docs/manual/changes.md) — ideas, repositories, worktrees, states, completing.

@@ -13,8 +13,17 @@ pub shareable service Socket {
     fn connect(path: str) -> Option<std.os.Fd> from {} fails { std.sys.IoError };
 }
 
-pub layer UnixSocket: Socket needs { std.os.Libc } {
+pub layer UnixSocket: Socket needs { std.os.Libc, std.sys.Fs, std.sys.Net } {
     fn connect(path: str) -> Option<std.os.Fd> fails { std.sys.IoError } {
+        if std.os.windows() {
+            let said = (corvi_base.read_if_there("$path.port") ?? .None) ?? return .None
+            let port = std.num.parse_u64(said.trim()) ?? return .None
+            if port == 0 || port > 65_535 { return .None }
+            match move (try std.sys.Net.connect(std.sys.SocketAddr.localhost(port.to_u16()), .Some(std.os.Timespec { sec: 1, nsec: 0 }))) {
+                .Ok(fd) => return .Some(move fd)
+                .Err(_) => return .None
+            }
+        }
         match move (try std.os.unix_connect(path)) {
             .Ok(fd) => .Some(move fd)
             .Err(std.os.Errno { code }) => {

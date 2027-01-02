@@ -2,9 +2,9 @@
 
 ## Owns
 
-Installing Corvi on a computer: `src/install.ts`, with a half for macOS (`src/mac.ts`: an app bundle) and one for Linux
-(`src/linux.ts`: a folder, a launcher and a desktop entry). It builds all programs from this checkout first, and replaces
-nothing when that fails.
+Installing Corvi on a computer: `src/install.ts`, with a half for macOS (`src/mac.ts`: an app bundle), one for Linux
+(`src/linux.ts`: a folder, a launcher and a desktop entry) and one for Windows (`src/windows.ts`: a folder and a
+`corvi.cmd` launcher). It builds all programs from this checkout first, and replaces nothing when that fails.
 
 ## Does not own
 

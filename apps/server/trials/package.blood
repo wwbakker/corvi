@@ -1,4 +1,4 @@
-/// Proofs of what the server in Blood will stand on, each a test that runs on Linux and macOS.
+/// Proofs of what the server in Blood will stand on, each a test that runs on Linux and macOS, and that of TLS on Windows.
 Package {
     name: "corvi_trials"
     src: "src"

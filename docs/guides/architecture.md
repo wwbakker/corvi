@@ -7,7 +7,7 @@ What Corvi consists of, and which part may use which. The
 
 | Program | What it is | Source |
 | --- | --- | --- |
-| `corvi-window` | The app that the user opens. It starts the server beside it, and starts it again after a crash. | `apps/window` |
+| `corvi-window` | The app that the user opens. It starts the server beside it, and starts it again after a crash. On Windows the programs end in `.exe`. | `apps/window` |
 | `corvi` | The server (`corvi serve`), the command line, the MCP server for agents (`corvi mcp`) and the hooks of Claude Code and Antigravity | `apps/server` |
 | `corvi-terminal-host` | Owns the terminals, and outlives the server | `packages/terminal-host` |
 | `whisper-stream` | Turns speech into text. Optional: set up from Settings, from the phone or by `bun run voice:setup` | `apps/server/speech` |

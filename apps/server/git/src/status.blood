@@ -129,7 +129,7 @@ pub fn is_ignored(folder: str, path: str) -> bool needs { corvi_base.Commands } 
 pub fn left_out_by_user(folder: str) -> Vec<str> needs { corvi_base.Commands } fails { corvi_base.Refusal } {
     let ignored = paths_of(must(folder, ["status", "--porcelain=v2", "-z", "--untracked-files=all", "--ignored=matching"])?, .Ignored)
     if ignored.is_empty() { return [] }
-    let addable = paths_of(must(folder, ["-c", "core.excludesFile=/dev/null", "status", "--porcelain=v2", "-z", "--untracked-files=all"])?, .Untracked)
+    let addable = paths_of(must(folder, ["-c", "core.excludesFile=${corvi_places.null_device()}", "status", "--porcelain=v2", "-z", "--untracked-files=all"])?, .Untracked)
     let left_out: Vec<str> = []
     let at: u64 = 0
     // Both are sorted, and what is in a folder comes right after its name. There can be very many files in one.

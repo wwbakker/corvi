@@ -385,8 +385,15 @@ export class HostClient {
   }
 
   static async connect(socketPath: string): Promise<HostClient> {
+    const portFile = `${socketPath}.port`;
+    let target: string | { host: string; port: number } = socketPath;
+    if (process.platform === "win32" && existsSync(portFile)) {
+      const port = Number(readFileSync(portFile, "utf8").trim());
+      if (Number.isInteger(port) && port > 0 && port <= 65_535) target = { host: "127.0.0.1", port };
+    }
     const socket = await new Promise<Socket>((resolve, reject) => {
-      const candidate = connect(socketPath);
+      const candidate =
+        typeof target === "string" ? connect(target) : connect({ host: target.host, port: target.port });
       candidate.once("connect", () => resolve(candidate));
       candidate.once("error", reject);
     });
@@ -426,6 +433,7 @@ const connectAndInfo = async (socketPath: string): Promise<{ client: HostClient;
  * them once no host started before the moves can still be running. */
 const HOST_ENTRIES = [
   `/${HOST_PROGRAM}`,
+  `\\${HOST_PROGRAM}`,
   "/terminal-host/src/node/host/main.ts",
   "/workers/src/node/host/main.ts",
   "/terminals/src/node/host/main.ts",
@@ -444,7 +452,13 @@ const readOwner = (socketPath: string): HostOwner | undefined => {
 };
 
 const removeRecords = (socketPath: string): void => {
-  for (const path of [`${socketPath}.token`, `${socketPath}.pid`, `${socketPath}.owner.json`, socketPath]) {
+  for (const path of [
+    `${socketPath}.token`,
+    `${socketPath}.pid`,
+    `${socketPath}.owner.json`,
+    `${socketPath}.port`,
+    socketPath,
+  ]) {
     try {
       unlinkSync(path);
     } catch {
@@ -456,13 +470,20 @@ const removeRecords = (socketPath: string): void => {
 /** A process's command line, or nothing when there is no such process. */
 const commandLineOf = (pid: number): string => {
   try {
-    return process.platform === "linux"
-      ? readFileSync(`/proc/${pid}/cmdline`, "utf8")
-      : execFileSync("ps", ["-ww", "-o", "command=", "-p", String(pid)], {
-          encoding: "utf8",
-          stdio: ["ignore", "pipe", "ignore"],
-          timeout: 5000,
-        });
+    if (process.platform === "linux") return readFileSync(`/proc/${pid}/cmdline`, "utf8");
+    if (process.platform === "win32") {
+      const script = `(Get-CimInstance Win32_Process -Filter "ProcessId=${pid}").CommandLine`;
+      return execFileSync("powershell.exe", ["-NoProfile", "-Command", script], {
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "ignore"],
+        timeout: 5000,
+      }).trim();
+    }
+    return execFileSync("ps", ["-ww", "-o", "command=", "-p", String(pid)], {
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+      timeout: 5000,
+    });
   } catch {
     return "";
   }
@@ -513,7 +534,8 @@ type Inspection =
   | { readonly kind: "host"; readonly client: HostClient; readonly owner: HostOwner };
 
 const inspect = async (socketPath: string): Promise<Inspection> => {
-  if (!existsSync(socketPath)) return { kind: "none" };
+  if (!existsSync(socketPath) && !(process.platform === "win32" && existsSync(`${socketPath}.port`)))
+    return { kind: "none" };
   try {
     const { client, owner } = await connectAndInfo(socketPath);
     return { kind: "host", client, owner };
@@ -640,7 +662,9 @@ const spawnHost = async (options: EnsureOptions): Promise<EnsureResult> => {
 
   const deadline = Date.now() + 10_000;
   for (;;) {
-    if (existsSync(`${options.socket}.token`) && existsSync(options.socket)) {
+    const hasEndpoint =
+      existsSync(options.socket) || (process.platform === "win32" && existsSync(`${options.socket}.port`));
+    if (existsSync(`${options.socket}.token`) && hasEndpoint) {
       try {
         const { client, owner } = await connectAndInfo(options.socket);
         // Our own child is the usual case, and it is not "adopted". A host that won the bind with

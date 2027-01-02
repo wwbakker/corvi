@@ -1,5 +1,23 @@
-/* Waits until a child has ended, and leaves it to be reaped: whoever asks for its status later still
- * gets it, and its pid is nobody else's until then. Blood cannot watch SIGCHLD. */
+/* Waits until a child has ended, and leaves it to be reaped on POSIX: whoever asks for its status later still
+ * gets it, and its pid is nobody else's until then. Blood cannot watch SIGCHLD. On Windows the child's handle
+ * ends, and its status stays in the pty's own handle. */
+#ifdef _WIN32
+#include <windows.h>
+#include <stdint.h>
+
+/* 0 once `pid` has ended, or an errno. */
+int32_t corvi_wait_exit(int32_t pid) {
+    HANDLE process = OpenProcess(SYNCHRONIZE, FALSE, (DWORD)pid);
+    if (process == NULL) {
+        DWORD error = GetLastError();
+        return error == ERROR_INVALID_PARAMETER ? 0 : (int32_t)error;
+    }
+    DWORD waited = WaitForSingleObject(process, INFINITE);
+    DWORD error = waited == WAIT_OBJECT_0 ? 0 : GetLastError();
+    CloseHandle(process);
+    return (int32_t)error;
+}
+#else
 #ifdef __linux__
 #define _GNU_SOURCE
 #endif
@@ -38,3 +56,4 @@ int32_t corvi_wait_exit(int32_t pid) {
     return 0;
 #endif
 }
+#endif

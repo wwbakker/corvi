@@ -32,7 +32,7 @@ pub enum Forward {
 pub fn fast_forward(folder: str, to: str) -> Forward needs { corvi_base.Commands } fails { corvi_base.Refusal } { forward_with(folder, to, [])? }
 
 /// The same without the hooks of the repository: for one of Corvi's own.
-pub fn fast_forward_alone(folder: str, to: str) -> Forward needs { corvi_base.Commands } fails { corvi_base.Refusal } { forward_with(folder, to, ["-c", "core.hooksPath=/dev/null"])? }
+pub fn fast_forward_alone(folder: str, to: str) -> Forward needs { corvi_base.Commands } fails { corvi_base.Refusal } { forward_with(folder, to, ["-c", "core.hooksPath=${corvi_places.null_device()}"])? }
 
 fn forward_with(folder: str, to: str, options: Vec<str>) -> Forward needs { corvi_base.Commands } fails { corvi_base.Refusal } {
     let before = head(folder)
@@ -48,7 +48,7 @@ fn forward_with(folder: str, to: str, options: Vec<str>) -> Forward needs { corv
 
 /// How a file differs, as text. Staged or not, or as a whole for a file that git does not know.
 pub fn diff_of(folder: str, path: str, is_staged: bool, is_untracked: bool) -> str needs { corvi_base.Commands } fails { corvi_base.Refusal } {
-    let args: Vec<str> = if is_untracked { ["diff", "--no-index", "--", "/dev/null", path.clone()] } else if is_staged { ["diff", "--cached", "--", ":(literal)$path"] } else { ["diff", "--", ":(literal)$path"] }
+    let args: Vec<str> = if is_untracked { ["diff", "--no-index", "--", corvi_places.null_device(), path.clone()] } else if is_staged { ["diff", "--cached", "--", ":(literal)$path"] } else { ["diff", "--", ":(literal)$path"] }
     let ran = run(folder, args)
     // 1 says that there is a difference.
     if ran.code > 1 { fail corvi_base.wrong(ran.complaint()) }
@@ -91,7 +91,7 @@ pub fn commit_one(folder: str, path: str, message: str, name: str, email: str) n
 
 fn commit_as(name: str, email: str, message: str) -> Vec<str> {
     [
-        "-c", "user.name=$name", "-c", "user.email=$email", "-c", "commit.gpgSign=false", "-c", "core.hooksPath=/dev/null"
+        "-c", "user.name=$name", "-c", "user.email=$email", "-c", "commit.gpgSign=false", "-c", "core.hooksPath=${corvi_places.null_device()}"
         "commit", "--quiet", "--no-verify", "-m", message.clone()
     ]
 }
@@ -142,7 +142,7 @@ pub fn capture(folder: str, patch: str) -> Captured needs { corvi_base.Commands,
     args.push("--no-index")
     for file in files {
         if file.change != "untracked" { continue }
-        let ran = run(folder, with_paths(args, ["--output=$part", "--", "/dev/null", file.path.clone()]))
+        let ran = run(folder, with_paths(args, ["--output=$part", "--", corvi_places.null_device(), file.path.clone()]))
         if ran.code > 1 { fail corvi_base.wrong(ran.complaint()) }
         let added: Result<(), std.sys.IoError> = try {
             let bytes = std.sys.Fs.read(part)?

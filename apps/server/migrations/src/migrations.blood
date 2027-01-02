@@ -199,10 +199,10 @@ fn repositories_by_address(folder: str, places: corvi_places.Places, mut reports
     let is_changed = false
     for written in corvi_base.texts_in(corvi_base.field(fields, "repositories") ?? .Null) {
         let one = places.expand(written.trim())
-        let is_repository = one.starts_with("/") && kind_at("$one/.git")?.is_some()
+        let is_repository = corvi_places.is_absolute(one) && kind_at("$one/.git")?.is_some()
         let address: Option<corvi_git.Address> = if is_repository { corvi_git.origin_of(one) } else { .None }
         let now = if address is .Some(it) { it.url.clone() } else { written.clone() }
-        if address.is_some() { is_changed = true } else if one.starts_with("/") {
+        if address.is_some() { is_changed = true } else if corvi_places.is_absolute(one) {
             reports.push(Report {
                 title: "A project's repository is still a folder"
                 detail: "$path: $one ${why_no_address(one, is_repository)}. A project names a repository by the address it is cloned from: take it out, and add it again once it has one."

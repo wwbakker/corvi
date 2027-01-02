@@ -1,0 +1,137 @@
+/// Starting an agent on Windows, where no shell can: `cmd` and PowerShell do not read the lines that `sh` does, and the `sh` of Git
+/// makes a path of Windows of each argument that begins with a slash, such as `/compact`. So `corvi launch` does these steps itself.
+namespace corvi_harnesses
+
+/// What happens in the terminal of an agent, in this order. What is empty is left out.
+@derive(Eq, Show)
+pub struct Steps {
+    /// Said first.
+    says: str = ""
+    /// Has to end well before the agent starts. What it prints is only shown when it does not.
+    makes: Vec<str> = []
+    /// When this ends well, that was all.
+    tries: Vec<str> = []
+    runs: Vec<str>
+    env: Vec<(str, str)> = []
+}
+
+/// The same as the line of `window_command`.
+pub fn window_steps(start: WindowStart) -> Steps {
+    if !start.makes_session() { return Steps { runs: window_words(start, { word => word.clone() }) } }
+    let steps = opencode_steps(start.new_session, opencode_session(start.new_session, "", start.model, start.folder))
+    if start.has_plugin { steps.env = [("CORVI_OPENCODE_SESSION_ID", start.new_session.clone()), ("CORVI_OPENCODE_FIRST_PROMPT", pastable(start.prompt))] }
+    else { steps.runs.append_cloned(["--prompt", pastable(start.prompt)]) }
+    steps
+}
+
+/// The same as `subagent_words`.
+pub fn subagent_steps(start: SubagentStart) -> Steps {
+    match start.harness {
+        "claude" => {
+            let rest = chosen(start.model, start.effort)
+            if !start.prompt.is_empty() { rest.append_cloned(["--", pastable(start.prompt)]) }
+            let steps = Steps { tries: ["claude", "--resume", start.session.clone()], runs: ["claude", "--session-id", start.session.clone()] }
+            steps.tries.append_cloned(rest)
+            steps.runs.append_cloned(rest)
+            steps
+        }
+        "opencode" => {
+            let steps = opencode_steps(start.session, opencode_session(start.session, start.label, start.model, start.folder))
+            steps.env = [("CORVI_OPENCODE_SESSION_ID", start.session.clone())]
+            steps
+        }
+        _ => Steps { runs: subagent_words(start) }
+    }
+}
+
+fn opencode_steps(id: str, session: str) -> Steps {
+    Steps { makes: ["opencode", "api", "--standalone", "session.create", "--data", session.clone()], runs: ["opencode", "--standalone", "--session", id.clone()] }
+}
+
+/// What a terminal is started with to do them.
+pub fn Steps.words(steps: Steps, programs: str) -> Vec<str> { ["$programs/corvi.exe", "launch", steps.written()] }
+
+fn Steps.written(steps: Steps) -> str {
+    corvi_base.object_of([
+        ("says", corvi_base.text_value(steps.says)), ("makes", corvi_base.texts_value(steps.makes)), ("tries", corvi_base.texts_value(steps.tries)), ("runs", corvi_base.texts_value(steps.runs))
+        ("env", corvi_base.object_of(steps.env.map { it => (it.0.clone(), corvi_base.text_value(it.1)) }))
+    ]).encode()
+}
+
+/// None when this was not written by `Steps.written`.
+fn steps_in(text: str) -> Option<Steps> {
+    let value = (try std.json.Value.parse(text)).ok() ?? return .None
+    let steps = Steps { says: corvi_base.text_field(value, "says") ?? "", makes: texts_at(value, "makes"), tries: texts_at(value, "tries"), runs: texts_at(value, "runs") }
+    for (name, one) in corvi_base.fields_of(corvi_base.field(value, "env") ?? .Null) { if one is .Str { value } { steps.env.push((name.clone(), value.clone())) } }
+    if steps.runs.is_empty() { .None } else { .Some(steps) }
+}
+
+fn texts_at(value: std.json.Value, key: str) -> Vec<str> { corvi_base.texts_in(corvi_base.field(value, key) ?? .Null) }
+
+/// `corvi launch <steps>`. Answers the code that the agent ended with.
+pub fn launch(text: str) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Signals, std.sys.Stdio } {
+    let Some(steps) = steps_in(text) else {
+        std.sys.Stdio.eprintln("usage: corvi launch <steps> — starts an agent in a terminal, which Corvi does by itself")
+        return 2
+    }
+    // Ctrl-C reaches every program of a terminal, and is the agent's to hear.
+    let signals = try std.sys.Signals.open([.Int])
+    let code = steps.take()
+    if move signals is .Ok(it) { let _ = try std.sys.Signals.close(move it) }
+    code
+}
+
+fn Steps.take(steps: Steps) -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let env = std.sys.Env.vars()
+    if !steps.says.is_empty() { let _ = try std.sys.Stdio.write_out("${steps.says}\n") }
+    if !steps.makes.is_empty() {
+        let code = run_here(steps.makes, env, true)
+        if code != 0 { return code }
+    }
+    corvi_base.set_variables(mut env, steps.env)
+    if !steps.tries.is_empty() && run_here(steps.tries, env, false) == 0 { return 0 }
+    run_here(steps.runs, env, false)
+}
+
+/// Runs a program in this terminal, and waits for it.
+fn run_here(words: [str], env: [(str, str)], is_quiet: bool) -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let command = match (try corvi_base.command_of(one_line_each(words, env), corvi_places.variable_in(env, "PATH") ?? "")) {
+        .Ok(it) => it
+        .Err(refusal) => {
+            std.sys.Stdio.eprintln(refusal.message())
+            return 127
+        }
+    }
+    let all: Vec<str> = []
+    for (name, value) in env { all.push("$name=$value") }
+    command.env = .Some(all)
+    let stream: std.sys.Stream = if is_quiet { .Capture } else { .Inherit }
+    let options = std.sys.SpawnOptions { stdin: if is_quiet { .Null } else { .Inherit }, stdout: stream.clone(), stderr: stream, own_group: false, reset_sigpipe: true }
+    let ended = try {
+        let child = std.sys.spawn_io(command, options)?
+        std.sys.IoChild.close(move child)?
+    }
+    match ended {
+        .Ok(it) => {
+            let code: u8 = match it.status {
+                .Code { code } => code
+                .Signal { number } => if number < 128 { 128 + number } else { 255 }
+                .Unknown => 1
+            }
+            if is_quiet && code != 0 { std.sys.Stdio.eprintln("${it.stdout}${it.stderr}".trim()) }
+            code
+        }
+        .Err(error) => {
+            std.sys.Stdio.eprintln("could not run ${words[0]}: ${error.kind.message()}")
+            127
+        }
+    }
+}
+
+/// A batch file, as npm installs programs on Windows, takes no text of more than one line: there a message loses its line ends, which is
+/// better than an agent that does not start.
+fn one_line_each(words: [str], env: [(str, str)]) -> Vec<str> needs { std.sys.Fs } {
+    let all = std.slice.to_vec(words)
+    if !corvi_base.runs_as_batch(words[0], corvi_places.variable_in(env, "PATH") ?? "") { return all }
+    all.map { it => it.replace("\r", "").replace("\n", " ") }
+}

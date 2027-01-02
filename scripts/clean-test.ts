@@ -44,20 +44,24 @@ export const runOfEntry = (name: string): string | undefined =>
 
 /** Whether it is a server or a terminal host of Corvi, the only programs that may be ended here. */
 const isOurs = (command: string): boolean =>
-  /(?:^|\/)corvi[a-z-]*(?: --corvi-test-run=\S+)? serve(?: |$)|\/corvi-terminal-host --socket /.test(command);
+  /(?:^|\/)corvi[a-z-]*(?:\.exe)?(?: --corvi-test-run=\S+)? serve(?: |$)|\/corvi-terminal-host(?:\.exe)? --socket /.test(
+    command,
+  );
 
 /** The run that started a process, when it is one of ours and says so. A folder counts directly under one of `roots` alone,
  * and for a terminal host only its socket does: a checkout can be called `corvi-1.2`. */
 export const runOf = (command: string, roots: readonly string[]): string | undefined => {
-  if (!isOurs(command)) return undefined;
-  const marked = MARK.exec(command)?.[1];
+  const plain = command.replaceAll("\\", "/");
+  if (!isOurs(plain)) return undefined;
+  const marked = MARK.exec(plain)?.[1];
   if (marked !== undefined) return marked;
   // The terminals of a host are of who has its socket, wherever its program is.
-  const said = command
-    .replace(/^.*?(?=\/corvi-terminal-host --socket )\S* --socket /, "")
+  const said = plain
+    .replace(/^.*?(?=\/corvi-terminal-host(?:\.exe)? --socket )\S* --socket /, "")
     .replace(/\/{2,}/g, "/");
   for (const root of roots) {
-    const start = `${root.replace(/\/{2,}/g, "/").replace(/\/$/, "")}/`;
+    const plainRoot = root.replaceAll("\\", "/");
+    const start = `${plainRoot.replace(/\/{2,}/g, "/").replace(/\/$/, "")}/`;
     for (let at = said.indexOf(start); at !== -1; at = said.indexOf(start, at + 1)) {
       const name = said.slice(at + start.length).split("/", 1)[0]!;
       const run = at === 0 || said[at - 1] === " " ? FOLDER.exec(name)?.[1] : undefined;
@@ -74,14 +78,26 @@ export const mayRemove = ({ all, run }: Asked, of: string | undefined): boolean 
   all || (run !== undefined && of === run);
 
 type Running = { readonly pid: number; readonly command: string };
-const running = (): readonly Running[] =>
-  Bun.spawnSync(["ps", "-Aww", "-o", "pid=,command="])
+const running = (): readonly Running[] => {
+  if (process.platform === "win32") {
+    const script =
+      'Get-CimInstance Win32_Process | ForEach-Object { if ($_.CommandLine) { "$($_.ProcessId)`t$($_.CommandLine)" } }';
+    return Bun.spawnSync(["powershell.exe", "-NoProfile", "-Command", script])
+      .stdout.toString()
+      .split(/\r?\n/)
+      .flatMap((line) => {
+        const [, pid, command] = /^\s*(\d+)\t(.*)$/.exec(line) ?? [];
+        return command === undefined ? [] : [{ pid: Number(pid), command }];
+      });
+  }
+  return Bun.spawnSync(["ps", "-Aww", "-o", "pid=,command="])
     .stdout.toString()
     .split("\n")
     .flatMap((line) => {
       const [, pid, command] = /^\s*(\d+)\s+(.*)$/.exec(line) ?? [];
       return command === undefined ? [] : [{ pid: Number(pid), command }];
     });
+};
 
 const goesOn = (run: string, roots: readonly string[]): boolean =>
   roots.some((root) => {

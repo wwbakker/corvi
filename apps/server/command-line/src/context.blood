@@ -63,7 +63,7 @@ fn Context.of_owner(context: Context, rest: str, asked: [(str, str)]) -> str fai
 }
 
 /// A path as the caller sees it, whole.
-fn Context.path(context: Context, path: str) -> str { std.path.normalize(if path.starts_with("/") { path.clone() } else { "${context.folder}/$path" }) }
+fn Context.path(context: Context, path: str) -> str { std.path.normalize(if corvi_places.is_absolute(path) { path.clone() } else { "${context.folder}/$path" }) }
 
 fn encoded(text: str) -> str {
     let out = ""

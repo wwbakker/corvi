@@ -16,7 +16,7 @@ import { buildWindow } from "./window-program.ts";
 const CHECKOUT = fileURLToPath(new URL("../../..", import.meta.url));
 const OUT = fileURLToPath(new URL("../out", import.meta.url));
 /** The window as it is built, and as it is called in the folder. */
-export const WINDOW = join(OUT, "corvi-window");
+export const WINDOW = join(OUT, process.platform === "win32" ? "corvi-window.exe" : "corvi-window");
 
 /** What each harness loads from Corvi. */
 const FOR_HARNESSES = ["antigravity", "claude", "opencode", "pi"];
@@ -25,7 +25,7 @@ const LEFT_OUT = new Set(["AGENTS.md", "node_modules", "test"]);
 
 /** Build every program, and answer the files that belong in the folder. */
 export const buildParts = async (): Promise<readonly string[]> => {
-  const server = join(OUT, "corvi");
+  const server = join(OUT, process.platform === "win32" ? "corvi.exe" : "corvi");
   const window = await buildWindow(WINDOW);
   await buildProgram("corvi_server.main", server);
   const host = spawnSync("bun", ["run", "build:host"], {
@@ -34,6 +34,34 @@ export const buildParts = async (): Promise<readonly string[]> => {
   });
   if (host.status !== 0) throw new Refusal("the terminal host could not be built");
   return [...window, server, hostProgram()];
+};
+
+/** The same on Windows, where a program that runs can be renamed, but not replaced or deleted. So what was there goes to a
+ * folder beside it, which the next install removes when nothing in it runs any more. When one of them cannot be moved, all
+ * are put back: programs of two versions do not fit each other. */
+const swapOnWindows = async (names: readonly string[], fresh: string, folder: string): Promise<void> => {
+  const old = `${basename(folder)}.old-`;
+  for (const name of await readdir(dirname(folder)))
+    if (name.startsWith(old))
+      await rm(join(dirname(folder), name), { recursive: true, force: true }).catch(() => undefined);
+  const aside = await mkdtemp(join(dirname(folder), old));
+  const undo: (() => Promise<void>)[] = [];
+  const move = async (from: string, to: string): Promise<void> => {
+    await rename(from, to);
+    undo.unshift(() => rename(to, from));
+  };
+  try {
+    for (const name of names) {
+      const place = join(folder, name);
+      if ((await lstat(place).catch(() => undefined)) !== undefined) await move(place, join(aside, name));
+      await move(join(fresh, name), place);
+    }
+  } catch (failure) {
+    for (const back of undo) await back();
+    throw failure;
+  } finally {
+    await rm(aside, { recursive: true, force: true }).catch(() => undefined);
+  }
 };
 
 /** Put the parts in `folder`, which is Corvi's own: what does not belong there goes. Every one is replaced whole, so that
@@ -52,13 +80,15 @@ export const placeParts = async (parts: readonly string[], folder: string): Prom
     await writeFile(join(fresh, "checkout"), `${resolve(CHECKOUT)}\n`);
     await mkdir(folder, { recursive: true });
     const names = await readdir(fresh);
-    for (const name of names) {
-      const place = join(folder, name);
-      const there = await lstat(place).catch(() => undefined);
-      // A folder cannot be renamed over another one.
-      if (there?.isDirectory() === true) await rename(place, join(fresh, `${name}.old`));
-      await rename(join(fresh, name), place);
-    }
+    if (process.platform === "win32") await swapOnWindows(names, fresh, folder);
+    else
+      for (const name of names) {
+        const place = join(folder, name);
+        const there = await lstat(place).catch(() => undefined);
+        // A folder cannot be renamed over another one.
+        if (there?.isDirectory() === true) await rename(place, join(fresh, `${name}.old`));
+        await rename(join(fresh, name), place);
+      }
     for (const name of await readdir(folder))
       if (!names.includes(name)) await rm(join(folder, name), { recursive: true, force: true });
   } finally {

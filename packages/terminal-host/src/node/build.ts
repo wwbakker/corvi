@@ -17,7 +17,9 @@ import { HOST_PACKAGE, hostBuildId, hostProgram } from "./host-identity.ts";
 const CLANG =
   process.platform === "darwin"
     ? "Clang is missing: run `xcode-select --install`"
-    : "Clang 19 or newer is missing: install it with this system's package manager (its package is called `clang`)";
+    : process.platform === "win32"
+      ? "Clang 19 or newer is missing: install it with lld-link, the MSVC Build Tools and the Windows SDK"
+      : "Clang 19 or newer is missing: install it with this system's package manager (its package is called `clang`)";
 
 /** Run rather than looked for: macOS has a `clang` that only says to install the real one. */
 const hasClang = (): boolean => spawnSync("clang", ["--version"], { stdio: "ignore" }).status === 0;
@@ -31,7 +33,8 @@ const prepare = async (): Promise<void> => {
   await blood(["pkg", "fetch"], true);
 };
 
-/** Build the host of these sources, and remove those of others. A host that runs keeps its program. */
+/** Build the host of these sources, and remove those of others. A host that runs keeps its program: Windows does not delete
+ * that, and a later build does. */
 const build = async (): Promise<void> => {
   const id = hostBuildId();
   const program = hostProgram(id);
@@ -47,7 +50,10 @@ const build = async (): Promise<void> => {
     await rm(fresh, { force: true });
   }
   for (const other of await readdir(all))
-    if (other !== id) await rm(join(all, other), { recursive: true, force: true });
+    if (other !== id)
+      await rm(join(all, other), { recursive: true, force: true }).catch((failure: unknown) => {
+        if (process.platform !== "win32") throw failure;
+      });
   console.error(`built the terminal host ${id}`);
 };
 
@@ -56,7 +62,8 @@ const test = async (): Promise<void> => {
   await blood(["check"], false);
   await blood(["test"], false);
   // Once more as the program runs, with every use of memory watched. What a seed drives runs only in Blood's own way.
-  await blood(["test", "--asan", "--skip-tag", "seeded"], false);
+  // Windows has no AddressSanitizer runtime in Blood's Clang setup.
+  if (process.platform !== "win32") await blood(["test", "--asan", "--skip-tag", "seeded"], false);
 };
 
 await (process.argv.includes("--test") ? test() : build()).catch((failure: unknown) => {

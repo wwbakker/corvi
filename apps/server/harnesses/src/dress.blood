@@ -83,8 +83,8 @@ fn opencode_layer(env: [(str, str)], skills: str) -> str {
 fn claude_plugins(existing: str, integrations: str, skills: str) -> str {
     let all: Vec<str> = ["$integrations/claude"]
     if !skills.is_empty() { all.push(skills.clone()) }
-    for one in existing.split(":") { if !one.is_empty() && !all.contains(one) { all.push(one.clone()) } }
-    std.text.join(all, ":")
+    for one in existing.split(corvi_places.path_separator()) { if !one.is_empty() && !all.contains(one) { all.push(one.clone()) } }
+    std.text.join(all, corvi_places.path_separator())
 }
 
 /// The environment of a terminal, ready for every harness.

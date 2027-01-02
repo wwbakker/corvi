@@ -16,6 +16,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 
+const slashed = (path: string): string => path.replaceAll("\\", "/");
+
 const EXTENSIONS = ["", ".ts", ".md", ".json", ".blood"];
 const TOP = "apps|assets|docs|integrations|packages|scripts|tests|\\.github";
 const PATH = new RegExp(`\`((?:\\.\\.?|${TOP})/[A-Za-z0-9_.\\-/]*)(?::\\d+)?\``, "g");
@@ -76,12 +78,21 @@ export const problemsIn = (root: string, files: readonly string[]): readonly str
   );
 
   // Not what the disk has: a build leaves files there that a fresh checkout is without.
-  const known = new Set(files);
+  const known = new Set(files.map(slashed));
   const folders = new Set(["."]);
-  for (const file of files)
-    for (let folder = dirname(file); !folders.has(folder); folder = dirname(folder)) folders.add(folder);
+  const above = (path: string): string => {
+    const at = path.lastIndexOf("/");
+    return at <= 0 ? "." : path.slice(0, at);
+  };
+  for (const raw of files) {
+    let folder = above(slashed(raw));
+    while (!folders.has(folder)) {
+      folders.add(folder);
+      folder = above(folder);
+    }
+  }
   const isThere = (path: string): boolean => {
-    const named = relative(root, path) || ".";
+    const named = slashed(relative(root, path)) || ".";
     if (folders.has(named)) return true;
     return !path.endsWith("/") && EXTENSIONS.some((extension) => known.has(named + extension));
   };

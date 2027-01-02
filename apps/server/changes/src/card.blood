@@ -18,7 +18,8 @@ fn openers(places: corvi_places.Places) -> Vec<(str, str, Vec<str>)> needs { std
     if std.os.macos() { return [("open-idea", "Open in IntelliJ", ["open", "-a", "IntelliJ IDEA"]), ("open-finder", "Open in Finder", ["open"])] }
     let all: Vec<(str, str, Vec<str>)> = []
     if corvi_base.program_path(places, "idea").is_some() { all.push(("open-idea", "Open in IntelliJ", ["idea"])) }
-    all.push(("open-files", "Open in Files", ["xdg-open"]))
+    if std.os.windows() { all.push(("open-files", "Open in File Explorer", ["explorer"])) }
+    else { all.push(("open-files", "Open in Files", ["xdg-open"])) }
     all
 }
 
@@ -145,9 +146,11 @@ pub fn run_card(change: Change, action: str, path: str) -> bool
         if id != action { continue }
         if present(change, checkout).is_none() { fail corvi_base.wrong("there is no checkout at ${change.place_of(checkout)}") }
         let all: Vec<str> = words.clone()
-        all.push(change.place_of(checkout))
+        all.push(corvi_places.native(change.place_of(checkout)))
         let ran = corvi_base.Commands.run(corvi_base.Order { words: all, may_stay: true })
-        if !ran.is_ok() { fail corvi_base.wrong(ran.complaint()) }
+        // File Explorer ends with 1 also when it opened the folder.
+        let is_opened = ran.is_ok() || (words[0] == "explorer" && ran.code == 1)
+        if !is_opened { fail corvi_base.wrong(ran.complaint()) }
         return false
     }
     fail corvi_base.wrong("no action \"$action\"")
