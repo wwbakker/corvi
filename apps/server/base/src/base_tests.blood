@@ -340,7 +340,7 @@ test "a batch file and the sh of Git run on Windows" {
             std.test.assert_eq("sh", Commands.run(order(["sh", "-c", "echo $$0; exit 2", "a b"])), Ran { code: 2, out: "a b\n", err: "" })
             let ran = Commands.run(order(["say", "two words", "%PATH%", "a&b", "é"]))
             std.test.assert_eq("its code", (ran.code, ran.err), (3, ""))
-            std.test.assert_eq("its words", ran.out, "two words|%PATH%|a&b|é|")
+            std.test.assert_eq("its words, not ${ran.out.trim()}", ran.out, "two words|%PATH%|a&b|é|")
         }
     }
 }

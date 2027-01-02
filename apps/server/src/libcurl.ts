@@ -21,14 +21,27 @@ const SHA256 = "879678355aba249bff88332d297dae28c606dbd435720faa52d166c2abf15ef4
 /** Where `tls/package.blood` looks. */
 const PLACE = fileURLToPath(new URL("../tls/curl", import.meta.url));
 
-/** Only HTTPS, over SChannel. */
+/** With the TLS of Windows. */
 const FLAGS = [
   ...["-O2", "-w", "-D_WIN32_WINNT=0x0A00", "-DBUILDING_LIBCURL", "-DCURL_STATICLIB", "-DHAVE_CONFIG_H"],
-  ...["-DHTTP_ONLY", "-DUSE_SCHANNEL", "-DUSE_WINDOWS_SSPI"],
+  ...["-DUSE_SCHANNEL", "-DUSE_WINDOWS_SSPI"],
 ];
 
-/** What CMake would find out of Windows and Clang, as curl says it in `CMake/win32-cache.cmake`. */
+/** What CMake would find out of Windows and Clang, as curl says it in `CMake/win32-cache.cmake`, and only HTTP and WebSockets. */
 const CONFIG = `
+#define CURL_DISABLE_DICT 1
+#define CURL_DISABLE_FILE 1
+#define CURL_DISABLE_FTP 1
+#define CURL_DISABLE_GOPHER 1
+#define CURL_DISABLE_IMAP 1
+#define CURL_DISABLE_LDAP 1
+#define CURL_DISABLE_LDAPS 1
+#define CURL_DISABLE_MQTT 1
+#define CURL_DISABLE_POP3 1
+#define CURL_DISABLE_RTSP 1
+#define CURL_DISABLE_SMTP 1
+#define CURL_DISABLE_TELNET 1
+#define CURL_DISABLE_TFTP 1
 #define CURL_OS "x86_64-pc-win32"
 #define HAVE_ATOMIC 1
 #define HAVE_BOOL_T 1
