@@ -9,6 +9,7 @@ Package {
         Dep { name: "corvi_core", source: .Path { path: "../core" } },
         Dep { name: "corvi_editor", source: .Path { path: "../editor" } },
         Dep { name: "corvi_flow", source: .Path { path: "../../flow" } },
+        Dep { name: "corvi_glass", source: .Path { path: "../../glass" }, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] },
         Dep { name: "corvi_icons", source: .Path { path: "../icons" } },
         Dep { name: "corvi_look", source: .Path { path: "../look" } },
         Dep { name: "corvi_places", source: .Path { path: "../../places" }, caps: [.Fs, .Process] },

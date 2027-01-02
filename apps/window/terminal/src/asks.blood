@@ -3,8 +3,9 @@ namespace corvi_desktop
 
 @derive(Eq, Show)
 pub enum Ask {
-    /// Show the terminal at this address of Corvi's server, and stop showing it. Neither starts or ends a shell.
-    Join { id: str, path: str, cols: u64, rows: u64 }
+    /// Show the terminal at this address of Corvi's server, and stop showing it. Neither starts or ends a shell. Its size is then
+    /// that of this window, unless this one `follows` and another client leads.
+    Join { id: str, path: str, cols: u64, rows: u64, follows: bool }
     Leave { id: str }
     Write { id: str, data: Vec<u8> }
     Resize { id: str, cols: u64, rows: u64 }
@@ -12,12 +13,14 @@ pub enum Ask {
 
 @derive(Eq, Show)
 pub enum Said {
-    /// The whole screen, before what is printed from now on.
-    Screen { id: str, data: str }
+    /// The whole screen, before what is printed from now on. It comes again when another client changed its columns and rows, or
+    /// when this window leads from then on, which is to decide them, or does not any more. Without `size` it has those it was
+    /// asked for.
+    Screen { id: str, data: str, size: Option<(u64, u64)>, leads: bool }
     Printed { id: str, data: Vec<u8> }
     /// The shell is gone.
     Ended { id: str }
-    /// Another window shows it now.
+    /// Another window shows it now. Only an older server says so, of another computer.
     Detached { id: str }
     /// The connection was lost, not the terminal.
     Dropped { id: str }

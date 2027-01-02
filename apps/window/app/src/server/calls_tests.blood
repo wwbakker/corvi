@@ -111,7 +111,7 @@ test "a terminal of a real server shows its screen, takes what is typed, and pri
         let .Some(pane) = std.sys.Env.var("BLOOD_CORVI_PANE") else { assert false; return }
         let feeds = Feeds.to(host)
         let said: Vec<Said> = []
-        feeds.ask(.Join { id: "a", path: "/changes/$change/terminal/socket?session=$pane", cols: 80, rows: 24 }, mut said)
+        feeds.ask(.Join { id: "a", path: "/changes/$change/terminal/socket?session=$pane", cols: 80, rows: 24, follows: false }, mut said)
         // Before the connection is there: it is kept until it is.
         feeds.ask(.Write { id: "a", data: bytes_in(std.bytes.of_str("echo \"o\"k; exit\r").view_of()) }, mut said)
         let has_screen = false

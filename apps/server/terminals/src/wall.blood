@@ -1,13 +1,16 @@
 /// The screens of all terminals that somebody looked at since the server started. Each is followed by a thread with a
-/// connection of its own: a terminal that prints a lot, or whose client is slow, holds up no other.
+/// connection of its own: a terminal that prints a lot, or whose client is slow, holds up no other. Any number of clients can have
+/// a terminal open. One of them leads: its room is the size of the terminal, and the others draw it in that size.
 namespace corvi_terminals
 
 /// The size of a terminal of which nobody knows the size.
 const USUAL_COLS: u64 = 100
 const USUAL_ROWS: u64 = 30
-/// How much may wait for a client before its program has to wait too, and how long that may last.
+/// How much may wait for the client that leads before its program has to wait too, and how long that may last.
 const MOST_WAITING: u64 = 1_048_576
 const SLOW_MS: u64 = 5_000
+/// How much may wait for one that does not lead: nothing waits for that one. A whole screen has to fit in it.
+const MOST_BEHIND: u64 = 4_194_304
 /// How often the screen of a terminal that prints is written down.
 const SAVE_MS: u64 = 5_000
 
@@ -36,10 +39,14 @@ struct Pane {
     has_gap: bool = false
     is_dirty: bool = false
     saved_at: u64 = 0
-    /// The one client that has it open, and its number.
-    viewer: Option<corvi_web.Postbox> = .None
-    viewer_number: u64 = 0
+    /// The clients that have it open, in the order in which they came.
+    viewers: Vec<Viewer> = []
+    /// The number of the one whose room is the size of the terminal; 0 when nobody has it open.
+    leader: u64 = 0
 }
+
+/// A client that has a terminal open.
+linear struct Viewer { number: u64, post: corvi_web.Postbox }
 
 /// A terminal whose screen is up to date, for a thread that keeps it so.
 linear struct Followed { link: Link, waker: std.sys.Waker, key: str }
@@ -59,17 +66,29 @@ fn Wall.new(places: corvi_places.Places) -> Wall {
 
 fn Wall.share(wall: Wall) -> Wall { Wall { folder: wall.folder.clone(), held: wall.held.share(), bell: wall.bell.share() } }
 
-fn let_go(move viewer: Option<corvi_web.Postbox>, last: Option<str>) {
-    if move viewer is .Some(post) {
-        if last is .Some(kind) { let _ = post.send(.Text { text: corvi_base.object_of([("type", corvi_base.text_value(kind))]).encode() }) }
-        let _ = post.send(.End)
-        corvi_web.Postbox.release(move post)
+/// Ends the connection of a client, after the word `exit` when the terminal ended.
+fn let_go(move post: corvi_web.Postbox, has_ended: bool) {
+    if has_ended { let _ = post.send(.Text { text: corvi_base.object_of([("type", corvi_base.text_value("exit"))]).encode() }) }
+    let _ = post.send(.End)
+    corvi_web.Postbox.release(move post)
+}
+
+fn let_all_go(move viewers: Vec<Viewer>, has_ended: bool) {
+    std.Vec.drain_with(move viewers) { move one =>
+        let Viewer { post, .. } = move one
+        let_go(move post, has_ended)
     }
 }
 
 fn Pane.release(move pane: Pane) {
-    let Pane { viewer, .. } = move pane
-    let_go(move viewer, .None)
+    let Pane { viewers, .. } = move pane
+    let_all_go(move viewers, false)
+}
+
+/// Who leads next, when `leader` may have gone: the one that came last of those that are left.
+fn next_leader(leader: u64, left: [u64]) -> u64 {
+    if left.is_empty() { return 0 }
+    if left.any({ it => it == leader }) { leader } else { left[left.len() - 1] }
 }
 
 fn Followed.release(move one: Followed) needs { std.sys.Net, std.sys.Poll } {
@@ -276,7 +295,7 @@ fn Follower.work(move follower: Follower) needs { std.sys.Clock, std.sys.Net, st
         match one.link.next(corvi_web.now_ms() + 3_600_000) {
             .Line { value } => {
                 if wall.take(key, value) { break }
-                wall.wait_for_viewer(key)
+                wall.wait_for_viewers(key)
             }
             .Woken => { if wall.is_closing() { break } }
             .Late => {}
@@ -325,16 +344,16 @@ fn Wall.hire(wall: Wall) needs { std.sys.Clock, std.sys.Net, std.sys.Poll, std.s
 
 fn Wall.is_closing(wall: Wall) -> bool { wall.held.with_mutex { mut held => held.is_closing } }
 
-/// Nobody follows it any more. Unless it ended, its client can come back for it: its connection ends without a word, since
-/// `detached` would say that another client has the terminal, and then it does not come back by itself.
+/// Nobody follows it any more. Unless it ended, its clients can come back for it: their connections end without a word, and then
+/// they do that by themselves.
 fn Wall.loosen(wall: Wall, key: str) {
-    let viewer: Option<corvi_web.Postbox> = wall.held.with_mutex { mut held =>
-        let at = held.at(key) ?? return .None
-        if held.panes[at].phase is .Ended { .. } { return .None }
+    let viewers: Vec<Viewer> = wall.held.with_mutex { mut held =>
+        let at = held.at(key) ?? return []
+        if held.panes[at].phase is .Ended { .. } { return [] }
         held.panes[at].phase = .Loose
-        std.mem.replace(mut held.panes[at].viewer, .None)
+        held.panes[at].take_viewers()
     }
-    let_go(move viewer, .None)
+    let_all_go(move viewers, false)
 }
 
 /// Takes in what the host says of a terminal. True when that was its end.
@@ -362,116 +381,175 @@ fn Wall.print(wall: Wall, key: str, from: u64, bytes: [u8]) {
         feed(mut held.panes[at].terminal, news)
         held.panes[at].received = from + bytes.len()
         held.panes[at].is_dirty = true
-        if held.panes[at].viewer is .Some(post) { let _ = post.send(.Bytes { bytes: news }) }
+        for one in held.panes[at].viewers { let _ = one.post.send(.Bytes { bytes: news.clone() }) }
     }
 }
 
 /// Keeps what it showed last, without the terminal around it.
 fn Wall.finish(wall: Wall, key: str, end: End) {
-    let viewer: Option<corvi_web.Postbox> = wall.held.with_mutex { mut held =>
-        let at = held.at(key) ?? return .None
+    let viewers: Vec<Viewer> = wall.held.with_mutex { mut held =>
+        let at = held.at(key) ?? return []
         held.panes[at].last = drawing(mut held.panes[at].terminal)
         held.panes[at].rows = .Some(rows_of(held.panes[at].terminal, corvi_api.MOST_ROWS_ABOVE))
         held.panes[at].terminal = fresh(1, 1)
         held.panes[at].is_dirty = true
         held.panes[at].phase = .Ended { end: end.clone() }
-        std.mem.replace(mut held.panes[at].viewer, .None)
+        held.panes[at].take_viewers()
     }
-    let_go(move viewer, .Some("exit"))
+    let_all_go(move viewers, true)
 }
 
-/// Reads no more from the host while the client has much to take. The program then has to wait, as in any terminal. One
-/// that takes nothing at all is let go: when it comes back it gets the screen as it is then.
-fn Wall.wait_for_viewer(wall: Wall, key: str) needs { std.sys.Clock } {
+/// Reads no more from the host while the client that leads has much to take. The program then has to wait, as in any terminal.
+/// One that takes nothing at all is let go, and any other as soon as it is far behind: it may hold up nobody. When it comes
+/// back it gets the screen as it is then.
+fn Wall.wait_for_viewers(wall: Wall, key: str) needs { std.sys.Clock } {
     let until = corvi_web.now_ms() + SLOW_MS
     loop {
-        let waiting = wall.held.with_mutex { mut held =>
-            let at = held.at(key) ?? return 0
-            if held.is_closing { return 0 }
-            if held.panes[at].viewer is .Some(post) { post.waiting() } else { 0 }
-        }
-        if waiting <= MOST_WAITING { return }
-        if corvi_web.now_ms() > until {
-            let viewer: Option<corvi_web.Postbox> = wall.held.with_mutex { mut held =>
-                let at = held.at(key) ?? return .None
-                std.mem.replace(mut held.panes[at].viewer, .None)
+        let is_late = corvi_web.now_ms() > until
+        let must_wait = wall.held.with_mutex { mut held =>
+            let at = held.at(key) ?? return false
+            if held.is_closing { return false }
+            let leader = held.panes[at].leader
+            let is_slow = false
+            let lost: Vec<u64> = []
+            for one in held.panes[at].viewers {
+                let waiting = one.post.waiting()
+                if one.number != leader { if waiting > MOST_BEHIND { lost.push(one.number) } }
+                else if waiting > MOST_WAITING { if is_late { lost.push(one.number) } else { is_slow = true } }
             }
-            if move viewer is .Some(post) {
-                post.close()
-                corvi_web.Postbox.release(move post)
-            }
-            return
+            held.panes[at].drop_viewers(lost, true)
+            is_slow
         }
+        if !must_wait { return }
         std.sys.Clock.sleep(std.time.millis(5))
     }
 }
 
 // --- looking ---------------------------------------------------------------------------------------------------------
 
-/// Gives a client the screen, and from then on all that is printed. It takes the place of another one. Answers its number,
-/// and whether the program has to draw again. When nobody follows the terminal any more, the client is let go before it gets
-/// a screen that would stay as it is, and comes back.
-fn Wall.show(wall: Wall, session: Session, cols: u64, rows: u64, move post: corvi_web.Postbox) -> (u64, bool) {
+/// The first thing a client hears, and again when the size changed without its doing or it has another part: the whole screen,
+/// which has `cols` and `rows`, and whether this client leads.
+fn Pane.tell(mut pane: Pane, numbers: [u64]) {
+    if numbers.is_empty() { return }
+    let drawn = if pane.received == 0 { "" } else { pane.drawn() }
+    let (cols, rows) = pane.size()
+    for leads in [true, false] {
+        let told: Vec<u64> = []
+        for number in numbers { if (number == pane.leader) == leads { told.push(number) } }
+        if told.is_empty() { continue }
+        let said = corvi_base.object_of([
+            ("type", corvi_base.text_value(if drawn.is_empty() { "reset" } else { "snapshot" })), ("sessionId", corvi_base.text_value(pane.id)), ("incarnation", std.json.Value.from_u64(pane.incarnation))
+            ("cols", std.json.Value.from_u64(cols)), ("rows", std.json.Value.from_u64(rows)), ("leads", corvi_base.flag_value(leads))
+        ])
+        if !drawn.is_empty() { said = corvi_base.with_field(said, "data", corvi_base.text_value(drawn)) }
+        let text = said.encode()
+        for one in pane.viewers { if told.any({ it => it == one.number }) { let _ = one.post.send(.Text { text: text.clone() }) } }
+    }
+}
+
+fn Pane.numbers(pane: Pane) -> Vec<u64> { pane.viewers.map { one => one.number } }
+
+fn Pane.take_viewers(mut pane: Pane) -> Vec<Viewer> {
+    pane.leader = 0
+    std.mem.replace(mut pane.viewers, [])
+}
+
+/// These clients are gone, or are let go without a word. When one of them led another one does, and is told.
+fn Pane.drop_viewers(mut pane: Pane, numbers: [u64], is_cut_off: bool) {
+    for number in numbers {
+        let at = pane.viewers.find_index({ one => one.number == number }) ?? continue
+        if move (try pane.viewers.remove(at)) is .Ok(one) {
+            let Viewer { post, .. } = move one
+            if is_cut_off { post.close() }
+            corvi_web.Postbox.release(move post)
+        }
+    }
+    let next = next_leader(pane.leader, pane.numbers())
+    if next == pane.leader { return }
+    pane.leader = next
+    if next != 0 { pane.tell([next]) }
+}
+
+/// How a client was given a screen: its number, whether its size is that of the terminal, and whether the program has to draw again.
+struct Shown { number: u64, leads: bool, has_gap: bool }
+
+/// Gives a client the screen, and from then on all that is printed. It leads, so its size is that of the terminal, unless it
+/// `follows` and another one leads already. When nobody follows the terminal any more, the client is let go before it gets a
+/// screen that would stay as it is, and comes back.
+fn Wall.show(wall: Wall, session: Session, cols: u64, rows: u64, follows: bool, move post: corvi_web.Postbox) -> Shown {
     let key = session.key()
-    let (before, number, has_gap): (Option<corvi_web.Postbox>, u64, bool) = wall.held.with_mutex { mut held =>
+    wall.held.with_mutex { mut held =>
         held.viewers += 1
         let number = held.viewers
         let at = match held.at(key) {
             .Some(at) => at
             .None => {
-                let_go(.Some(move post), .None)
-                return (.None, number, false)
+                let_go(move post, false)
+                return Shown { number, leads: false, has_gap: false }
             }
         }
+        let leads = !follows || held.panes[at].leader == 0
+        let before = held.panes[at].leader
         // Also when the client is let go: the program gets this size in any case.
-        held.panes[at].resize(cols, rows)
+        let is_resized = leads && held.panes[at].resize(cols, rows)
         if held.panes[at].phase is .Loose {
-            let_go(.Some(move post), .None)
-            return (.None, number, false)
+            let_go(move post, false)
+            return Shown { number, leads, has_gap: false }
         }
-        let drawn = if held.panes[at].received == 0 { "" } else { held.panes[at].drawn() }
-        let first = corvi_base.object_of([
-            ("type", corvi_base.text_value(if drawn.is_empty() { "reset" } else { "snapshot" })), ("sessionId", corvi_base.text_value(session.id)), ("incarnation", std.json.Value.from_u64(session.incarnation))
-        ])
-        if !drawn.is_empty() { first = corvi_base.with_field(first, "data", corvi_base.text_value(drawn)) }
-        let _ = post.send(.Text { text: first.encode() })
+        held.panes[at].viewers.push(Viewer { number, post: move post })
+        if leads { held.panes[at].leader = number }
+        let told: Vec<u64> = [number]
+        if leads { for other in held.panes[at].numbers() { if other != number && (is_resized || other == before) { told.push(other) } } }
+        held.panes[at].tell(told)
         if held.panes[at].phase is .Ended { .. } {
-            let_go(.Some(move post), .Some("exit"))
-            return (.None, number, false)
+            let_all_go(held.panes[at].take_viewers(), true)
+            return Shown { number, leads, has_gap: false }
         }
+        if !leads { return Shown { number, leads, has_gap: false } }
         let has_gap = held.panes[at].has_gap
         held.panes[at].has_gap = false
-        held.panes[at].viewer_number = number
-        (std.mem.replace(mut held.panes[at].viewer, .Some(move post)), number, has_gap)
+        Shown { number, leads, has_gap }
     }
-    let_go(move before, .Some("detached"))
-    (number, has_gap)
 }
 
 /// The client is gone.
 fn Wall.leave(wall: Wall, key: str, number: u64) {
-    let viewer: Option<corvi_web.Postbox> = wall.held.with_mutex { mut held =>
-        let at = held.at(key) ?? return .None
-        if held.panes[at].viewer_number != number { return .None }
-        std.mem.replace(mut held.panes[at].viewer, .None)
-    }
-    if move viewer is .Some(post) { corvi_web.Postbox.release(move post) }
-}
-
-fn Wall.resize(wall: Wall, key: str, cols: u64, rows: u64) {
     wall.held.with_mutex { mut held =>
         let at = held.at(key) ?? return
-        held.panes[at].resize(cols, rows)
+        held.panes[at].drop_viewers([number], false)
+    }
+}
+
+/// The client that leads has another size, which the others are told. False when this one does not lead.
+fn Wall.resize(wall: Wall, key: str, number: u64, cols: u64, rows: u64) -> bool {
+    wall.held.with_mutex { mut held =>
+        let at = held.at(key) ?? return false
+        if held.panes[at].leader != number { return false }
+        if held.panes[at].resize(cols, rows) {
+            let others = held.panes[at].numbers()
+            others.retain({ it => it != number })
+            held.panes[at].tell(others)
+        }
+        true
+    }
+}
+
+/// The size of a terminal's screen.
+fn Wall.size(wall: Wall, key: str) -> Option<(u64, u64)> {
+    wall.held.with_mutex { mut held =>
+        let at = held.at(key) ?? return .None
+        .Some(held.panes[at].size())
     }
 }
 
 /// What is printed from now on is for that size, and drawn wrong in another: so it is written down without waiting, for a
-/// server that takes over from one that crashed.
-fn Pane.resize(mut pane: Pane, cols: u64, rows: u64) {
-    if pane.size() == (cols, rows) { return }
+/// server that takes over from one that crashed. False when it had that size.
+fn Pane.resize(mut pane: Pane, cols: u64, rows: u64) -> bool {
+    if pane.size() == (cols, rows) { return false }
     if pane.rows.is_none() { pane.terminal.resize(rows, cols) }
     pane.is_dirty = true
     pane.saved_at = 0
+    true
 }
 
 fn Wall.rows(wall: Wall, key: str, above: u64) -> Option<Rows> {

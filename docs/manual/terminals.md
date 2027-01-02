@@ -13,9 +13,15 @@ change ends its sessions. A machine reboot ends them all; agents can then
 A window is created only by an explicit open (**+**, a split) or by work you started (a script run, a
 subagent). Arriving at a change or its dashboard starts nothing.
 
-**One window at a time.** Opening the same terminal elsewhere takes it over: the first window keeps its
-last screen, says the terminal is open in another window, and offers **Take over**. A pane whose shell
-exited says that this shell ended; the change's other terminals are unaffected. Starting, connecting
+**In several places at once.** Any number of windows and phones can have the same terminal open. All show what it prints, and you
+can type in each. A program has one size, so one of them decides the columns and rows: the one that had it open first. The others draw
+that size, in smaller text when it does not fit, and offer **Take over** (**Use it here** on the phone), which has the size decided there.
+When it does not fit in the smallest text either, you see the part with the cursor. Scroll or drag to see the rest; typing brings you back.
+
+When the one that decided the size closes, or is a phone that is put away, another that still has the terminal open decides. A window keeps
+each terminal that it showed open, also out of sight.
+
+A pane whose shell exited says that this shell ended; the change's other terminals are unaffected. Starting, connecting
 and reconnecting are connection states, not lost shells, and recover by themselves.
 
 **The host's age.** Every checkout on this machine shares one host. When the running one was started by
@@ -167,8 +173,8 @@ fails, or another wrapper sets `CLAUDE_CONFIG_DIR` only when it runs `claude`, t
   the change is open; the files travel with the change into the archive.
 - Programs can show images, as kitty graphics.
   Every pane is started with `PI_IMAGE_PROTOCOL=kitty`, the one pi's fullscreen mode draws, unless
-  a harness profile or your environment already sets it. Taking a terminal over, or opening Corvi again, starts
-  without the images until the program draws them again.
+  a harness profile or your environment already sets it. Taking a terminal over, a size that another window changed, and opening Corvi again
+  leave the images out until the program draws them again.
 - Cmd/Ctrl-F finds in the terminal: `Enter` and Shift-Enter go to the next and the previous one, **Aa** minds
   capitals, and `Escape` goes back to the shell. Cmd/Ctrl +/-/0 changes the
   [text size](interface.md#text-size), as does the right-click menu, and a click on a link

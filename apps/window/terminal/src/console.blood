@@ -12,8 +12,15 @@ pub struct Console {
     priv scrolled: f32 = 0.0
     pub width: f32 = 0.0
     pub height: f32 = 0.0
+    /// The pane is not laid out in that room yet, as its columns and rows or its cells are new.
+    pub is_unfit: bool = true
     pub has_ended: bool = false
     pub link: Joining = Joining.Joined
+    /// Whether the room here is the size of the terminal, for every client that shows it. Otherwise it has the columns and rows of
+    /// another one.
+    pub leads: bool = true
+    /// Which part is shown of a terminal that is larger than the room.
+    pub glass: corvi_glass.Glass = corvi_glass.Glass {}
     /// How often the connection was lost since a screen came.
     pub tries: u64 = 0
 }
@@ -24,7 +31,7 @@ pub enum Joining {
     Joined
     /// The connection was lost, and is made again at this time.
     Lost { again_ns: u64 }
-    /// Another window shows it.
+    /// Another window shows it, on a server that shows it in one only.
     Elsewhere
     /// Its shell has ended.
     Ended
@@ -79,16 +86,51 @@ pub fn Console.dress(mut c: Console, p: Palette) {
     write_in(mut c.pane, p)
 }
 
-/// The cells have another size. The same room now holds another number of them.
+/// The cells have another size. The same room holds another number of them, once it is laid out again.
 pub fn Console.measured(mut c: Console, cell: ui.terminal.CellMetrics, pt: f32) {
     c.pane.set_metrics(cell, pt)
-    c.width = 0.0
+    c.is_unfit = true
 }
 
-/// Something was printed.
+/// Something was printed. What it asks of its terminal is answered by the client that leads, or it would hear it twice.
 pub fn Console.print(mut c: Console, data: [u8], fonts: IconFont, now_ns: u64, mut wanted: Vec<ui.terminal.PaneAction>) {
     c.meet_icons(data, fonts)
     c.pane.feed_deferred(data, now_ns, mut wanted)
+    if !c.leads { keep_silent(mut wanted) }
+}
+
+/// Leaves out what would be sent to the program.
+pub fn keep_silent(mut wanted: Vec<ui.terminal.PaneAction>) { wanted.retain({ it => !(it is .SendBytes(_)) }) }
+
+/// The columns and rows that there is room for here, with `more` under it. Before there is a room those that it has.
+pub fn Console.own_grid(c: Console, cell: ui.terminal.CellMetrics, more: f32) -> vt.GridSize {
+    if c.width > 0.0 && c.height > 0.0 { cell.grid_for(c.width, c.height + more) } else { c.pane.term.size() }
+}
+
+/// Draws the columns and rows that another client decided in the room that is here: in the largest text in which they fit, but no
+/// larger than `pt`, of which `cell` is the cell.
+pub fn Console.shrink_to_room(mut c: Console, cell: ui.terminal.CellMetrics, pt: f32, cell_at: |f32| -> Option<ui.terminal.CellMetrics>) {
+    let (fitting, size) = corvi_glass.fitted(c.room(), c.pane.term.size(), cell, pt, cell_at)
+    c.pane.set_metrics(fitting, size)
+}
+
+pub fn Console.room(c: Console) -> ui.Size { ui.Size { w: c.width, h: c.height } }
+
+/// Keep the cursor in sight when the terminal is larger than the room, which only that of another client is. What the pane asks is
+/// drawn over the room, so then it is shown from its first cell.
+pub fn Console.look(mut c: Console) {
+    let has_moved = if c.leads || c.pane.overlay is .SafePaste(_) {
+        std.mem.replace(mut c.glass, corvi_glass.Glass {}) != corvi_glass.Glass {}
+    } else { c.glass.follow(c.room(), c.pane.term.size(), c.pane.metrics, c.pane.term.cursor()) }
+    if has_moved { c.pane.dirty = true }
+}
+
+/// The wheel moved by this many points, or a touchpad: see another part of a terminal that is larger than the room. False when it is
+/// for the program.
+pub fn Console.drag(mut c: Console, dx: f32, dy: f32) -> bool {
+    if c.leads || !c.glass.drag(c.room(), c.pane.term.size(), c.pane.metrics, dx, dy) { return false }
+    c.pane.dirty = true
+    true
 }
 
 /// The whole screen came, for this pane that is empty. Answers the pane that it was on.
@@ -99,7 +141,8 @@ pub fn Console.start_over(mut c: Console, move fresh: ui.terminal.PaneState, dat
     c.icons = []
     c.letters = corvi_core.Letters {}
     c.print(std.bytes.of_str(data).view_of(), fonts, now_ns, mut ignored)
-    c.width = 0.0
+    c.is_unfit = true
+    c.glass = corvi_glass.Glass {}
     c.tries = 0
     old
 }

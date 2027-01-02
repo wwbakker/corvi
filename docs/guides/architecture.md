@@ -42,6 +42,7 @@ the window and the phone app are in one: `apps/workspace.blood`.
 | Other ways in | `command-line`, `hooks` |
 | The program | `server`: every address and who answers it, and what starts and stops with the server |
 
+- `apps/glass` is what the window and the phone app share: how a terminal is seen that is larger than its room.
 - `apps/api`, `apps/text`, `apps/flow` and `apps/places` belong to neither the server nor the window, and both use them. Only
   `places` does I/O: it reads which servers run.
 - A subject that needs something of one above it, declares a service for it, and the program provides that. So

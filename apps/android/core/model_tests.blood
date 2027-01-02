@@ -191,7 +191,7 @@ priv fn attached() -> Model {
     press(mut m, .OpenChange("new"), mut out)
     press(mut m, .OpenTerminal { owner: .Change { id: "new" }, session: "p1" }, mut out)
     m.laid_out(Grid { cols: 50, rows: 30 }, mut out)
-    let _ = on_socket(mut m, .Screen(""))
+    let _ = on_socket(mut m, .Screen(Screenful { text: "" }))
     m
 }
 
@@ -202,8 +202,8 @@ test "a terminal is attached once its grid is known, at that size" {
     press(mut m, .OpenTerminal { owner: .Change { id: "new" }, session: "p1" }, mut out)
     assert out.is_empty() && (m.terminal.link is .Opening)
     m.laid_out(Grid { cols: 50, rows: 30 }, mut out)
-    assert out == [Command.Attach { socket: 1, owner: .Change { id: "new" }, session: "p1", grid: Grid { cols: 50, rows: 30 }, delay_ms: 0 }]
-    assert on_socket(mut m, .Screen("")).is_empty()
+    assert out == [Command.Attach { socket: 1, owner: .Change { id: "new" }, session: "p1", grid: Grid { cols: 50, rows: 30 }, follows: true, delay_ms: 0 }]
+    assert on_socket(mut m, .Screen(Screenful { text: "" })).is_empty()
     assert m.terminal.link is .Live
 }
 
@@ -215,7 +215,7 @@ test "a grid that changed while connecting is told once connected" {
     assert out.is_empty()
     // The screen that comes is drawn for the grid the attach named, and the app shows it in that one.
     assert m.terminal.grid == Option.Some(Grid { cols: 50, rows: 30 })
-    assert on_socket(mut m, .Screen("")) == [Command.Resize(Grid { cols: 50, rows: 14 })]
+    assert on_socket(mut m, .Screen(Screenful { text: "" })) == [Command.Resize(Grid { cols: 50, rows: 14 })]
 }
 
 test "a connection that ends before a screen came counts as failed" {
@@ -256,10 +256,16 @@ test "one closed connection is joined again quietly, a second in a row is a lost
     assert m.is_joining()
     let _ = on_socket(mut m, .Closed { missing: false })
     assert !m.is_joining()
-    let _ = on_socket(mut m, .Screen("back"))
+    let _ = on_socket(mut m, .Screen(Screenful { text: "back" }))
     assert m.terminal.link is .Live
     let _ = on_socket(mut m, .Closed { missing: false })
     assert m.is_joining()
+}
+
+test "a phone that leads has the lead back after a short loss" {
+    let m = attached()
+    let out = on_socket(mut m, .Closed { missing: false })
+    assert out.len() == 1 && out[0] is .Attach { follows: false, .. }
 }
 
 test "without the server a terminal waits, and comes back with it" {
@@ -268,19 +274,30 @@ test "without the server a terminal waits, and comes back with it" {
     receive(mut m, .Offline("gone"), mut out)
     assert on_socket(mut m, .Closed { missing: false }).is_empty()
     assert m.terminal.link is .Lost
+    out = []
     receive(mut m, .Online, mut out)
     assert m.terminal.link is .Connecting
+    // The phone led before it was away. Meanwhile somebody else may.
+    assert out.any({ one => one is .Attach { follows: true, .. } })
 }
 
-test "a terminal another page took is left there until it is taken back" {
+test "the grid is another client's until it is asked for, or that one is gone" {
     let m = attached()
     let out: Vec<Command> = []
-    assert on_socket(mut m, .Detached).is_empty()
-    assert on_socket(mut m, .Closed { missing: false }).is_empty()
-    receive(mut m, .Online, mut out)
-    assert m.terminal.link is .Detached
+    let wide = Grid { cols: 200, rows: 50 }
+    assert on_socket(mut m, .Screen(Screenful { text: "wide", grid: .Some(wide), leads: false })).is_empty()
+    assert (m.terminal.link is .Live) && m.terminal.grid == Option.Some(wide)
+    // The keyboard slides in: that is this phone's own matter.
+    m.laid_out(Grid { cols: 50, rows: 14 }, mut out)
+    assert out.is_empty()
+    // A connection that is made again leaves the grid to the other one.
+    let again = on_socket(mut m, .Closed { missing: false })
+    assert again.len() == 1 && again[0] is .Attach { follows: true, .. }
+    assert on_socket(mut m, .Screen(Screenful { text: "wide", grid: .Some(wide), leads: false })).is_empty()
     press(mut m, .TakeOver, mut out)
-    assert m.terminal.link is .Connecting
+    assert out.len() == 1 && out[0] is .Attach { grid, follows: false, .. } && grid == Grid { cols: 50, rows: 14 }
+    // The other one went: the grid that it left is not that of the room here.
+    assert on_socket(mut m, .Screen(Screenful { text: "", grid: .Some(wide) })) == [Command.Resize(Grid { cols: 50, rows: 14 })]
 }
 
 test "a session that is over is not tried again" {
@@ -316,13 +333,16 @@ test "a socket's frames and commands cross to the shell and back" {
     let data = std.bytes.Bytes.new()
     data.push_u32_le(7)
     data.push_str("{\"type\":\"snapshot\",\"data\":\"hi\",\"incarnation\":1,\"sessionId\":\"p1\"}")
-    assert event_of(9, data.view_of()) == Option.Some(Event.Socket(7, .Screen("hi")))
+    assert event_of(9, data.view_of()) == Option.Some(Event.Socket(7, .Screen(Screenful { text: "hi" })))
+    let followed: Vec<u8> = [7, 0, 0, 0]
+    followed.push_str("{\"type\":\"reset\",\"cols\":200,\"rows\":50,\"leads\":false}")
+    assert event_of(9, followed.view_of()) == Option.Some(Event.Socket(7, .Screen(Screenful { text: "", grid: .Some(Grid { cols: 200, rows: 50 }), leads: false })))
     assert event_of(10, [7, 0, 0, 0, 1]) == Option.Some(Event.Socket(7, .Closed { missing: true }))
     assert event_of(10, [7, 0]) is .None
-    let (attach, target) = encode(.Attach { socket: 3, owner: .Change { id: "a b" }, session: "s/1", grid: Grid { cols: 50, rows: 30 }, delay_ms: 500 })
+    let (attach, target) = encode(.Attach { socket: 3, owner: .Change { id: "a b" }, session: "s/1", grid: Grid { cols: 50, rows: 30 }, follows: true, delay_ms: 500 })
     assert attach == 4
     assert std.bytes.load_u32_le(target.view_of(), 4) == 500
-    assert std.text.from_utf8_lossy(target.view_of()[8..target.len()]) == "/api/changes/a%20b/terminal/socket?session=s%2F1&cols=50&rows=30"
+    assert std.text.from_utf8_lossy(target.view_of()[8..target.len()]) == "/api/changes/a%20b/terminal/socket?session=s%2F1&cols=50&rows=30&follow=1"
     let (_, resize) = encode(.Resize(Grid { cols: 50, rows: 30 }))
     assert std.text.from_utf8_lossy(resize.view_of()) == "{\"type\":\"resize\",\"cols\":50,\"rows\":30}"
 }

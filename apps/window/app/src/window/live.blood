@@ -50,24 +50,29 @@ const LARGE_PT: f32 = 30.0
 /// wants between lines, in whole pixels. A line cuts off what sticks out of it, so with less the tails of the letters would go.
 fn line_of(pt: f32, above: f32, below: f32, scale: f32) -> (f32, f32) { ((above * pt * scale).round() / scale, (below * pt * scale).round() / scale) }
 
+/// A cell of the terminal in this font and size of text.
+priv fn cell_in(handle: u64, mono: u8, pt: f32, scale: f32) -> Option<ui.terminal.CellMetrics> needs { ui.WindowHost } {
+    let width = ui.WindowHost.measure_text(handle, std.bytes.of_str("MMMMMMMMMM").view_of(), pt, mono.to_u64(), [])
+    let slots: [f32; 4] = [0.0; 4]
+    // In a large size, since the small ones come rounded.
+    let got = ui.WindowHost.font_metrics(handle, LARGE_PT, mono.to_u64(), mut slots)
+    if got != ui.FONT_METRICS_LEN || !std.f32.is_finite(width) || width <= 0.0 { return .None }
+    let large = ui.engine.txa_metrics_from_host(got, slots, LARGE_PT)
+    let (ascent, descent) = line_of(pt, large.ascent / LARGE_PT, large.descent / LARGE_PT, scale)
+    .Some(ui.terminal.CellMetrics {
+        cell_w: width / 10.0, cell_h: ascent + descent, ascent, descent
+        pad_x: 12.0, pad_y: 10.0, scale_factor: scale
+    })
+}
+
 /// Measure a cell of the terminal in the font that is there, when the text size or the screen is another one.
 priv fn Live.measure(mut s: Live, handle: u64) needs { ui.WindowHost } {
     let scale = density(handle)
     if s.measured_pt == s.m.terminal_pt && s.measured_at == scale { return }
-    let pt = s.m.terminal_pt.to_f32()
-    let width = ui.WindowHost.measure_text(handle, std.bytes.of_str("MMMMMMMMMM").view_of(), pt, s.m.mono.to_u64(), [])
-    let slots: [f32; 4] = [0.0; 4]
-    // In a large size, since the small ones come rounded.
-    let got = ui.WindowHost.font_metrics(handle, LARGE_PT, s.m.mono.to_u64(), mut slots)
-    if got != ui.FONT_METRICS_LEN || !std.f32.is_finite(width) || width <= 0.0 { return }
-    let large = ui.engine.txa_metrics_from_host(got, slots, LARGE_PT)
-    let (ascent, descent) = line_of(pt, large.ascent / LARGE_PT, large.descent / LARGE_PT, scale)
+    let cell = cell_in(handle, s.m.mono, s.m.terminal_pt.to_f32(), scale) ?? return
     s.measured_pt = s.m.terminal_pt
     s.measured_at = scale
-    s.m.measured(ui.terminal.CellMetrics {
-        cell_w: width / 10.0, cell_h: ascent + descent, ascent, descent
-        pad_x: 12.0, pad_y: 10.0, scale_factor: scale
-    })
+    s.m.measured(cell)
 }
 
 /// Give the texts on screen the room they got. True when one lies otherwise now.
@@ -253,7 +258,10 @@ fn Live.look(mut s: Live, mut slot: ui.app.WindowSlot<ui.app.Main, Msg>) -> Need
     s.m.blink.watch(of, is_typing, s.m.now_ns)
     if s.m.fly(slot.session.scene) { is_fit = true }
     let asked = s.m.asks.len()
-    if slot.session.scene.rect_of(s.m.pane_area()) is .Some(room) { s.m.fit(room.w, room.h) }
+    if slot.session.scene.rect_of(s.m.pane_area()) is .Some(room) {
+        let (mono, scale) = (s.m.mono, s.measured_at)
+        s.m.fit(room.w, room.h, { pt => cell_in(host, mono, pt, scale) })
+    }
     let .Some(at) = s.m.front() else { return need.and(DRAW_AND_LOOK.when(is_fit)) }
     let has_pictures = s.m.consoles[at].pane.has_pending_media_sync()
     if has_pictures { s.m.consoles[at].pane.sync_gpu_media(mut slot.sh) }

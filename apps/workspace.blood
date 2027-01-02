@@ -8,10 +8,11 @@
 /// - `api`: the shapes that all of them share; `api/phone` has those that the phone app uses too.
 /// - `text`, `flow` and `places`: what the server and the window share, and belongs to neither: JSON and YAML as text, the rules
 ///   and files of a workflow, and where the folders are and which servers run.
+/// - `glass`: what the window and the phone app share: how a terminal is seen that is larger than its room.
 Workspace {
     toolchain: "0.0.30"
     members: [
-        "api", "api/phone", "text", "flow", "places",
+        "api", "api/phone", "text", "flow", "places", "glass",
         "android/core", "android/app",
         "window/core", "window/icons", "window/theme", "window/look", "window/tray", "window/editor", "window/workflow", "window/terminal", "window/app",
         "server/base", "server/calls", "server/change-workflow", "server/changes", "server/command-line", "server/configuration", "server/devices", "server/event-log", "server/feedback", "server/files", "server/git", "server/harnesses", "server/history", "server/hooks", "server/insights", "server/migrations", "server/orchestrator", "server/power", "server/projects", "server/questions", "server/remotes", "server/schedules", "server/scripts", "server/server", "server/settings", "server/speech", "server/subagents", "server/tailscale", "server/terminals", "server/tls", "server/trackers", "server/trials", "server/updates", "server/voice", "server/web",

@@ -310,16 +310,16 @@ fn terminal_pane(m: Model, p: Palette, has_view: bool, mut v: ui.View<Msg>) {
 /// What is so about the connection of the terminal in front, when it is not simply there.
 priv fn joining(m: Model, p: Palette, mut v: ui.View<Msg>) {
     let .Some(link) = m.link_in_front() else { return }
-    if link is .Joined { return }
+    if link is .Joined && !m.follows() { return }
     if link is .Ended {
         let st = v.style(ui.Style { bg: .Some(p.raise), pad: ui.Insets.xy(12.0, 0.0) })
-        v.row("ended", ui.Box { h: .Fixed(40.0), align: .Center, style: st }) { mut v => say(mut v, "text", "This shell has ended.", 12.5, ui.FACE_REGULAR, p.muted) }
+        v.row("ended", ui.Box { h: .Fixed(JOINING_H), align: .Center, style: st }) { mut v => say(mut v, "text", "This shell has ended.", 12.5, ui.FACE_REGULAR, p.muted) }
         return
     }
     let st = v.style(ui.Style { bg: .Some(p.raise), pad: ui.Insets.xy(12.0, 0.0) })
-    v.row("joining", ui.Box { h: .Fixed(40.0), gap: 10.0, align: .Center, style: st }) { mut v =>
-        if link is .Elsewhere {
-            say(mut v, "text", "This terminal is open in another window.", 12.5, ui.FACE_REGULAR, p.muted)
+    v.row("joining", ui.Box { h: .Fixed(JOINING_H), gap: 10.0, align: .Center, style: st }) { mut v =>
+        if link is .Elsewhere | .Joined {
+            say(mut v, "text", if link is .Joined { "Another window or phone decides the size." } else { "This terminal is open in another window." }, 12.5, ui.FACE_REGULAR, p.muted)
             push(mut v)
             button(mut v, p, "take", "Take over", .Primary, .TakeBack)
         } else { say(mut v, "text", "The connection was lost. Trying again…", 12.5, ui.FACE_REGULAR, p.warn) }

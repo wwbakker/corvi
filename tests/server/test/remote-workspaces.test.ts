@@ -270,7 +270,7 @@ test("a terminal there is watched and typed in through this server", async () =>
 
   // Someone else opens it there: this one is told, in words.
   const other = await view(there.server().url, "changes/FAR-1");
-  await socket.until("the word", ({ text }) => text().includes('"type":"detached"'));
+  await socket.until("the word", ({ text }) => text().includes('"leads":false'));
   other.close();
   // A socket the far server refuses is told as its failure, whatever its reason.
   const nothing = "/remote/far/api/changes/NOTHING/terminal/socket";

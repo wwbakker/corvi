@@ -34,15 +34,15 @@ import { buildParts, placeParts, WINDOW } from "./parts.ts";
 import { branchTried, farIn, SANDBOX, TO_TRY, triedOn, withSandbox } from "./server.ts";
 import { APP, buildWindow, fetchPackages, requireClang } from "./window-program.ts";
 
-/** The window's packages, seen from the app's. Left out, a command takes the server's packages
- * too, and those need libraries that the window does not. */
-const OURS = "..";
+/** The window's packages, seen from the app's, and what it shares with the phone app. Left out, a command takes the
+ * server's packages too, and those need libraries that the window does not. */
+const OURS = ["..", "../../glass"];
 /** All of Corvi, as an installed one has it. */
 const TOGETHER = fileURLToPath(new URL("../out/app", import.meta.url));
 
 const checkTypes = async (): Promise<void> => {
   await fetchPackages();
-  await runBlood(["check", OURS], { cwd: APP });
+  await runBlood(["check", ...OURS], { cwd: APP });
 };
 
 /** Runs a command on a bus of its own, whose address the tray's test gets under a name that no desktop sets: on the bus of
@@ -79,8 +79,8 @@ const test = async (args: readonly string[]): Promise<void> => {
   const left = leaving(unbuilt === undefined ? withoutBus : ["server", ...withoutBus]);
   // One by one: beside a name that some test has, Blood passes over one that none has.
   for (const name of names)
-    await runBlood(["test", OURS, "-k", name, ...left, "--list"], { cwd: APP, quiet: true });
-  const command = ["test", OURS, ...names.flatMap((name) => ["-k", name]), ...left, ...flags];
+    await runBlood(["test", ...OURS, "-k", name, ...left, "--list"], { cwd: APP, quiet: true });
+  const command = ["test", ...OURS, ...names.flatMap((name) => ["-k", name]), ...left, ...flags];
   if (unbuilt === undefined)
     return withSandbox(
       ({ url, root, change, pane }) =>

@@ -4,6 +4,8 @@ namespace corvi_desktop
 
 /// A screen of 5,000 rows with colours is a few megabytes.
 priv const LARGEST_SCREEN: u64 = 67_108_864
+/// No terminal of a server has more columns or rows.
+priv const LARGEST_SIDE: u64 = 1_000
 priv const FEED_READS: u64 = 65_536
 priv const FEED_READS_AT_ONCE: u64 = 1_048_576
 
@@ -18,6 +20,15 @@ priv struct SizeFrame {
 priv struct ServerFrame {
     @std.Json(rename: "type") kind: str
     @std.Json(omit_empty) data: str
+    /// The size of the screen, and whether this window decides it. An older server, of another computer, says neither: there it always does.
+    cols: Option<u64>
+    rows: Option<u64>
+    leads: Option<bool>
+}
+
+priv fn ServerFrame.size(frame: ServerFrame) -> Option<(u64, u64)> {
+    let (cols, rows) = (frame.cols?, frame.rows?)
+    if cols == 0 || rows == 0 || cols > LARGEST_SIDE || rows > LARGEST_SIDE { .None } else { .Some((cols, rows)) }
 }
 
 priv linear struct Feed {
@@ -86,12 +97,12 @@ fn Feeds.take_kept(mut f: Feeds, id: str) -> Vec<u8> {
     found
 }
 
-priv fn Feeds.join(mut f: Feeds, id: str, path: str, cols: u64, rows: u64, mut said: Vec<Said>) needs { std.sys.Net, std.sys.Random } {
+priv fn Feeds.join(mut f: Feeds, id: str, path: str, cols: u64, rows: u64, follows: bool, mut said: Vec<Said>) needs { std.sys.Net, std.sys.Random } {
     let early = f.take_kept(id)
     f.leave(id)
     let (own, source) = corvi_core.routed(path)
     let config = http.WsClientConfig { max_frame_bytes: LARGEST_SCREEN, max_message_bytes: LARGEST_SCREEN }
-    let Ok(client) = try http.WsClient.connect(f.host, "${corvi_core.api_of(source)}$own&cols=$cols&rows=$rows", nonce(), [], .None, config) else { return }
+    let Ok(client) = try http.WsClient.connect(f.host, "${corvi_core.api_of(source)}$own&cols=$cols&rows=$rows${if follows { "&follow=1" } else { "" }}", nonce(), [], .None, config) else { return }
     let Ok(address) = try std.sys.SocketAddr.parse(f.host) else { return }
     let Ok(fd) = try std.sys.Net.connect(address, .Some(std.os.Timespec { sec: 1, nsec: 0 })) else {
         f.lose(id, early, mut said)
@@ -117,7 +128,7 @@ priv fn Feeds.drop(mut f: Feeds, at: u64) needs { std.sys.Net } {
 
 pub fn Feeds.ask(mut f: Feeds, ask: Ask, mut said: Vec<Said>) needs { std.sys.Net, std.sys.Random } {
     match ask {
-        .Join { id, path, cols, rows } => f.join(id, path, cols, rows, mut said)
+        .Join { id, path, cols, rows, follows } => f.join(id, path, cols, rows, follows, mut said)
         .Leave { id } => {
             f.kept.retain({ one => one.id != id })
             f.leave(id)
@@ -195,7 +206,7 @@ priv fn Feed.take(mut f: Feed, event: http.WsEvent, mut said: Vec<Said>) needs {
         .Message(.Text(text)) => {
             let Ok(frame) = try std.json.decode<ServerFrame>(text) else { return }
             match frame.kind {
-                "snapshot" | "reset" => said.push(.Screen { id: f.id.clone(), data: frame.data.clone() })
+                "snapshot" | "reset" => said.push(.Screen { id: f.id.clone(), data: frame.data.clone(), size: frame.size(), leads: frame.leads ?? true })
                 "exit" => {
                     f.is_final = true
                     said.push(.Ended { id: f.id.clone() })

@@ -26,7 +26,7 @@ It pairs as a device, like a browser on another machine does.
 The API. Its types are in `../api/phone` (`corvi_phone_api`), which has only those that the app uses, and shares the
 namespace `corvi_api` with the rest in `../api`. To use another one, move it to `../api/phone`: that package is part of the
 app's version, and the rest of the API is not. The icons are the window's (`../window/icons`), and so are the colours, the sky
-and the raven (`../window/theme`). `test/shell.test.ts` holds what goes without these types, such as what the
+and the raven (`../window/theme`). How a terminal is seen that is larger than the screen is in `../glass`, which the window uses too. `test/shell.test.ts` holds what goes without these types, such as what the
 Java code reads, to `apps/api/shapes.json`.
 
 ## Entrypoints
@@ -77,14 +77,14 @@ The emulator hears speech through its gRPC call `injectAudio`; start it with `-g
 - `core/model.blood` does no I/O. It answers an event with commands, and the shell carries them out.
 - The numbers in `core/shell.blood` and those in `Shell`, `TerminalLink`, `Dictation` and `Updater` are one
   protocol: change both together.
-- The app's version name is a hash of its sources (`src/inputs.ts`), with `../api/phone`, `../window/icons`, `../window/theme` and the workspace and lock file of `apps`, and the version code never changes. Another
+- The app's version name is a hash of its sources (`src/inputs.ts`), with `../api/phone`, `../glass`, `../window/icons`, `../window/theme` and the workspace and lock file of `apps`, and the version code never changes. Another
   name than the server offers means an update, also to an older one. A source file that is left out of the hash changes the
   app without an update.
 - An update is installed only when every byte is what the server promised, and only when the user asks.
 - News from the server says what changed, not how. The app reads that again, and reads everything when
   the connection comes back.
-- `Shell`'s network is open only while the app can be seen. That also leaves a terminal to the computer
-  when the phone is put away: one page at a time is live on a session. `NoticeService` alone goes on, with
+- `Shell`'s network is open only while the app can be seen. That also gives a terminal the size of the
+  computer's window again when the phone is put away. `NoticeService` alone goes on, with
   one connection that carries nothing but notices, and only while Android lets them be shown.
 - `NoticeService` keeps the id of the last message, and only after it showed what the message holds: the
   next connection gives it back, and the server tells the rest. The server pings every minute, so silence means a lost connection.

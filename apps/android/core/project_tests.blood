@@ -120,9 +120,9 @@ test "a project's terminal is reached under its workspace, and Back leaves it fo
     let _ = does(mut m, .OpenTerminal { owner: SHOP, session: "p9" })
     let out: Vec<Command> = []
     m.laid_out(Grid { cols: 50, rows: 30 }, mut out)
-    assert out == [Command.Attach { socket: 1, owner: SHOP, session: "p9", grid: Grid { cols: 50, rows: 30 }, delay_ms: 0 }]
+    assert out == [Command.Attach { socket: 1, owner: SHOP, session: "p9", grid: Grid { cols: 50, rows: 30 }, follows: true, delay_ms: 0 }]
     let (_, target) = encode(out[0])
-    assert std.text.from_utf8_lossy(target.view_of()[8..target.len()]) == "/api/projects/client/shop/terminal/socket?session=p9&cols=50&rows=30"
+    assert std.text.from_utf8_lossy(target.view_of()[8..target.len()]) == "/api/projects/client/shop/terminal/socket?session=p9&cols=50&rows=30&follow=1"
     assert m.viewing() == "project/client/shop" && m.open_change().is_empty()
     assert does(mut m, .Back) == [Command.Detach]
     assert (m.screen is .Project) && m.viewing() == "project/client/shop"

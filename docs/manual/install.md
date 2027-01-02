@@ -66,7 +66,7 @@ bun run app:try                                 # with a server and files of its
 bun run app:try --drawn                         # the same without a server: made-up work, with something on every page
 ```
 
-A terminal is live in one window at a time.
+A terminal can be open [in several windows](terminals.md#sessions-and-attachment) at once.
 
 ### What the window does not do
 

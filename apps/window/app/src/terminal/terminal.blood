@@ -28,8 +28,12 @@ priv fn Model.pane_look(m: Model) -> PaneLook { PaneLook { palette: m.palette(),
 /// Whether the server of this terminal is known not to answer.
 priv fn Model.is_cut_off(m: Model, serial: u64) -> bool { m.terminals.any({ t => t.serial == serial && !m.answers(corvi_core.source_of(m.windows_key(t.owner))) }) }
 
-/// Ask Corvi's server for this terminal, in the size it has here.
-priv fn Model.join(mut m: Model, at: u64, rows: u64, cols: u64) {
+/// The height of the bar that says what is so about the connection.
+const JOINING_H: f32 = 40.0
+
+/// Ask Corvi's server for this terminal, in the size that there is room for here, with `more` under it.
+priv fn Model.join(mut m: Model, at: u64, follows: bool, more: f32) {
+    let size = m.consoles[at].own_grid(m.cell, more)
     let serial = m.consoles[at].serial
     if m.is_cut_off(serial) {
         // The window says so at its top.
@@ -40,7 +44,7 @@ priv fn Model.join(mut m: Model, at: u64, rows: u64, cols: u64) {
     for t in m.terminals {
         if t.serial == serial {
             let path = "${m.socket_path(t.owner)}?session=${corvi_core.escaped(t.pane)}"
-            m.asks.push(.Join { id: session_of(serial), path, cols, rows })
+            m.asks.push(.Join { id: session_of(serial), path, cols: size.cols, rows: size.rows, follows })
         }
     }
 }
@@ -48,28 +52,42 @@ priv fn Model.join(mut m: Model, at: u64, rows: u64, cols: u64) {
 /// How the terminal in front is connected.
 fn Model.link_in_front(m: Model) -> Option<Joining> { if m.front() is .Some(at) { .Some(m.consoles[at].link) } else { .None } }
 
-/// Take a terminal back that another window shows.
+/// Whether another client decides the size of the terminal in front.
+fn Model.follows(m: Model) -> bool { m.front() is .Some(at) && !m.consoles[at].leads }
+
+/// Have the size of the terminal in front decided here, and no longer by another client.
 fn Model.take_back(mut m: Model) {
     let .Some(at) = m.front() else { return }
-    let size = m.consoles[at].pane.term.size()
-    m.join(at, size.rows, size.cols)
+    // The bar that this was asked in goes then.
+    m.join(at, false, JOINING_H)
 }
 
-/// Give the terminal in front the room it was laid out in. The first time starts its session, in that size.
-fn Model.fit(mut m: Model, width: f32, height: f32) {
+/// Give the terminal in front the room it was laid out in. The first time starts its session, in that size. `cell_at` measures a
+/// cell of the terminal in another size of text.
+fn Model.fit(mut m: Model, width: f32, height: f32, cell_at: |f32| -> Option<ui.terminal.CellMetrics>) {
     let .Some(serial) = m.shown() else { return }
     let size = m.cell.grid_for(width, height)
     let at = match m.console_of(serial) {
         .Some(at) => at
         .None => {
             m.consoles.push(Console.of(serial, fresh_pane(m.pane_look(), size.rows, size.cols)))
-            m.join(m.consoles.len() - 1, size.rows, size.cols)
+            let at = m.consoles.len() - 1
+            m.consoles[at].width = width
+            m.consoles[at].height = height
+            // Looking at a terminal changes nothing for who has it open already.
+            m.join(at, true, 0.0)
             return
         }
     }
-    if m.consoles[at].width == width && m.consoles[at].height == height { return }
+    if !m.consoles[at].is_unfit && m.consoles[at].width == width && m.consoles[at].height == height { return }
     m.consoles[at].width = width
     m.consoles[at].height = height
+    m.consoles[at].is_unfit = false
+    if !m.consoles[at].leads {
+        m.consoles[at].shrink_to_room(m.cell, m.terminal_pt.to_f32(), cell_at)
+        m.consoles[at].look()
+        return
+    }
     m.give(at, .Resize { width_pt: width, height_pt: height })
 }
 
@@ -94,15 +112,20 @@ fn Model.press(mut m: Model, input: ui.terminal.PaneInput) {
     m.give(at, input)
 }
 
-fn Model.scroll(mut m: Model, input: ui.terminal.PaneInput, left: f32) {
+fn Model.scroll(mut m: Model, input: ui.terminal.PaneInput, left: f32, moved: (f32, f32)) {
     let .Some(at) = m.front() else { return }
+    if m.consoles[at].drag(moved.0, moved.1) { return }
     m.consoles[at].keep(left)
     if input is .Scroll { delta_lines, .. } && delta_lines != 0 { m.give(at, input) }
 }
 
 fn Model.give(mut m: Model, at: u64, input: ui.terminal.PaneInput) {
     let wanted: Vec<ui.terminal.PaneAction> = []
+    m.consoles[at].glass.hear(input)
     m.consoles[at].pane.handle_input(input, m.now_ns, mut wanted)
+    m.consoles[at].look()
+    // Which window has the keyboard is told of one client, as a program knows of one terminal.
+    if input is .Focus(_) && !m.consoles[at].leads { keep_silent(mut wanted) }
     m.perform(at, wanted)
 }
 
@@ -122,10 +145,12 @@ fn Model.hear(mut m: Model, said: Said) {
             m.consoles[at].has_ended = true
             m.consoles[at].link = .Ended
         }
-        .Screen { id, data } => {
+        .Screen { id, data, size, leads } => {
             let .Some(at) = m.console_named(id) else { return }
-            let size = m.consoles[at].pane.term.size()
-            let fresh = fresh_pane(m.pane_look(), size.rows, size.cols)
+            let had = m.consoles[at].pane.term.size()
+            let (cols, rows) = size ?? (had.cols, had.rows)
+            m.consoles[at].leads = leads
+            let fresh = fresh_pane(m.pane_look(), rows, cols)
             let old = m.consoles[at].start_over(move fresh, data, m.icon_font, m.now_ns)
             // Its pictures are let go of by the loop.
             m.gone.push(Console.of(0, move old))
@@ -149,7 +174,10 @@ priv fn Model.console_named(m: Model, id: str) -> Option<u64> {
 
 /// Take the output that was heard onto the screen: once for all that came together.
 fn Model.refresh(mut m: Model) {
-    for at in 0..m.consoles.len() { m.consoles[at].pane.flush_snapshot() }
+    for at in 0..m.consoles.len() {
+        m.consoles[at].pane.flush_snapshot()
+        m.consoles[at].look()
+    }
     m.paint_marks()
 }
 
@@ -167,8 +195,7 @@ fn Model.tick(mut m: Model, now_ns: u64) {
         m.consoles[at].pane.tick(now_ns, mut wanted)
         m.perform(at, wanted)
         if m.consoles[at].link is .Lost { again_ns } && now_ns >= again_ns {
-            let size = m.consoles[at].pane.term.size()
-            m.join(at, size.rows, size.cols)
+            m.join(at, !m.consoles[at].leads, 0.0)
         }
     }
 }
@@ -250,7 +277,7 @@ priv fn question_heard(m: Model, at: u64, mut v: ui.View<Msg>) {
 
 priv fn pane_heard(m: Model, mut v: ui.View<Msg>) {
     let front = m.front()
-    v.col("pane", ui.Box { w: .Fill, h: .Fill }) { mut v => if front is .Some(at) { ui.terminal.view_pane(m.consoles[at].pane, mut v) } }
+    v.col("pane", ui.Box { w: .Fill, h: .Fill }) { mut v => if front is .Some(at) { m.consoles[at].glass.through(m.consoles[at].room(), m.consoles[at].pane, mut v) } }
     let .Some(at) = front else { return }
     v.cursor(if m.consoles[at].pane.hover is .Some(_) { .Pointer } else { .Text })
     v.on_input { move e =>
@@ -263,7 +290,7 @@ priv fn pane_heard(m: Model, mut v: ui.View<Msg>) {
         if m.has_menus() && e.kind is .Up { button: .Right } { return .Pass }
         if e.kind is .Mods { return .Send(.Touched) }
         let .Some(input) = heard_by(m.consoles[at], e) else { return .Pass }
-        if e.kind is .Wheel { dy, precise, .. } { return .Send(.Scroll { input, left: m.consoles[at].kept(dy, precise) }) }
+        if e.kind is .Wheel { dx, dy, precise } { return .Send(.Scroll { input, left: m.consoles[at].kept(dy, precise), moved: m.consoles[at].wheeled(dx, dy, precise) }) }
         .Send(.Press(input))
     }
     v.describe(0, "Terminal")

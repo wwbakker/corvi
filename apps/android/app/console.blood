@@ -16,6 +16,16 @@ struct Console {
     font_pt: f32 = FONT_PT
     /// The font size the cells were last measured at; 0 before the first time.
     measured_pt: f32 = 0.0
+    /// The cells at that size. Those of the pane are smaller when it has the grid of another client.
+    cell: ui.terminal.CellMetrics
+    /// Whether the room here decides the grid.
+    leads: bool = true
+    /// Which part is shown of a grid that is larger than the room.
+    glass: corvi_glass.Glass = corvi_glass.Glass {}
+    /// The height of what is said over the terminal, which goes when this phone decides the grid.
+    notice_h: f32 = 0.0
+    /// Another client's grid came, and its cells are not made to fit yet.
+    is_unfit: bool = false
     width: f32 = 0.0
     height: f32 = 0.0
     /// The next key is typed with Ctrl.
@@ -41,9 +51,13 @@ priv fn new_pane(rows: u64, cols: u64) -> ui.terminal.PaneState {
     pane
 }
 
-fn Console.new() -> Console { Console { pane: new_pane(24, 80), tracker: ui.terminal.InputTracker.new() } }
+fn Console.new() -> Console {
+    let pane = new_pane(24, 80)
+    let cell = pane.metrics
+    Console { pane, cell, tracker: ui.terminal.InputTracker.new() }
+}
 
-/// What the pane wants done. Input goes out only while the session is this phone's.
+/// What the pane wants done. Input goes out only while the phone is connected to the session.
 priv fn Console.perform(mut c: Console, actions: Vec<ui.terminal.PaneAction>, m: corvi.Model, mut out: Vec<Outgoing>) {
     for action in actions {
         match action {
@@ -68,6 +82,7 @@ fn Console.settle(mut c: Console, m: corvi.Model, mut out: Vec<Outgoing>) {
 
 fn Console.input(mut c: Console, input: ui.terminal.PaneInput, m: corvi.Model, mut out: Vec<Outgoing>) {
     let actions: Vec<ui.terminal.PaneAction> = []
+    c.glass.hear(input)
     c.pane.handle_input(input, c.now_ns, mut actions)
     c.perform(actions, m, mut out)
 }
@@ -75,23 +90,48 @@ fn Console.input(mut c: Console, input: ui.terminal.PaneInput, m: corvi.Model, m
 fn Console.output(mut c: Console, data: [u8], m: corvi.Model, mut out: Vec<Outgoing>) {
     let actions: Vec<ui.terminal.PaneAction> = []
     c.pane.feed_deferred(data, c.now_ns, mut actions)
+    // What a program asks of its terminal is answered by the client that leads, or it would hear it twice.
+    if !c.leads { actions.retain({ it => !(it is .SendBytes(_)) }) }
     c.perform(actions, m, mut out)
 }
 
 /// Start over with an empty pane of exactly this grid. It grows or shrinks to its room after that: a
 /// pane applies a new size only after a pause.
 priv fn Console.start(mut c: Console, grid: corvi.Grid) {
-    let (metrics, text_pt) = (c.pane.metrics, c.measured_pt)
     c.pane = new_pane(grid.rows, grid.cols)
-    if text_pt > 0.0 { c.pane.set_metrics(metrics, text_pt) }
+    c.glass = corvi_glass.Glass {}
+    if c.measured_pt > 0.0 { c.pane.set_metrics(c.cell, c.measured_pt) }
     let ignored: Vec<ui.terminal.PaneAction> = []
-    c.pane.handle_input(.Resize { width_pt: c.width, height_pt: c.height }, c.now_ns, mut ignored)
+    if c.leads { c.pane.handle_input(.Resize { width_pt: c.width, height_pt: c.height }, c.now_ns, mut ignored) }
+    c.is_unfit = !c.leads
+}
+
+/// Draw another client's grid in the largest text in which all of it is in the room, but no larger than the phone's own.
+priv fn Console.shrink(mut c: Console, handle: u64) needs { ui.WindowHost } {
+    c.is_unfit = false
+    let (cell, pt) = corvi_glass.fitted(c.room(), c.pane.term.size(), c.cell, c.measured_pt, { pt => cell_in(handle, pt) })
+    c.pane.set_metrics(cell, pt)
+}
+
+fn Console.room(c: Console) -> ui.Size { ui.Size { w: c.width, h: c.height } }
+
+/// Keep the cursor in sight when the grid is larger than the room, which only that of another client is.
+priv fn Console.look(mut c: Console) {
+    if !c.leads && c.glass.follow(c.room(), c.pane.term.size(), c.pane.metrics, c.pane.term.cursor()) { c.pane.dirty = true }
+}
+
+/// A finger moved what is on the screen by this much: see another part of a grid that is larger than the room. False when it is for the program.
+fn Console.drag(mut c: Console, dx: f32, dy: f32) -> bool {
+    if c.leads || !c.glass.drag(c.room(), c.pane.term.size(), c.pane.metrics, -dx, -dy) { return false }
+    c.pane.dirty = true
+    true
 }
 
 /// Start over with a screen the server drew for this grid. In another one its lines and its cursor
 /// would not meet, and the program would draw over the wrong lines. Nothing the screen holds is
 /// answered: its questions were answered when the program asked them.
-fn Console.show(mut c: Console, screen: str, grid: corvi.Grid) {
+fn Console.show(mut c: Console, screen: str, grid: corvi.Grid, leads: bool) {
+    c.leads = leads
     c.start(grid)
     let ignored: Vec<ui.terminal.PaneAction> = []
     c.pane.feed_deferred(std.bytes.of_str(screen).view_of(), c.now_ns, mut ignored)
@@ -142,8 +182,9 @@ fn Console.typed(mut c: Console, text: str, m: corvi.Model, mut out: Vec<Outgoin
     }
 }
 
+/// The grid that there is room for here, once this phone decides it.
 fn Console.grid(c: Console) -> corvi.Grid {
-    let size = c.pane.metrics.grid_for(c.width, c.height)
+    let size = c.cell.grid_for(c.width, c.height + if c.leads { 0.0 } else { c.notice_h })
     corvi.Grid { cols: size.cols, rows: size.rows }
 }
 
@@ -152,20 +193,26 @@ fn Console.zoom(mut c: Console, ratio: f32) {
     c.font_pt = std.num.min<f32>(MAX_FONT_PT, std.num.max<f32>(MIN_FONT_PT, c.font_pt * ratio))
 }
 
-/// Measure the cells when the font changed: they follow the phone's own monospace font. The host is
-/// asked by its handle, because a view's window does not hold one and would measure nothing.
-priv fn Console.measure(mut c: Console, handle: u64, text_pt: f32) needs { ui.WindowHost } {
-    if c.measured_pt == text_pt { return }
+/// The cells of a font size. They follow the phone's own monospace font. The host is asked by its handle, because a view's
+/// window does not hold one and would measure nothing.
+priv fn cell_in(handle: u64, text_pt: f32) -> Option<ui.terminal.CellMetrics> needs { ui.WindowHost } {
     let sample = ui.WindowHost.measure_text(handle, std.bytes.of_str("MMMMMMMMMM").view_of(), text_pt, ui.FACE_MONO.to_u64(), [])
     let slots: [f32; 4] = [0.0; 4]
     let got = ui.WindowHost.font_metrics(handle, text_pt, ui.FACE_MONO.to_u64(), mut slots)
-    if got != ui.FONT_METRICS_LEN || !std.f32.is_finite(sample) || sample <= 0.0 { return }
+    if got != ui.FONT_METRICS_LEN || !std.f32.is_finite(sample) || sample <= 0.0 { return .None }
     let font = ui.engine.txa_metrics_from_host(got, slots, text_pt)
-    c.measured_pt = text_pt
-    c.pane.set_metrics(ui.terminal.CellMetrics {
+    .Some(ui.terminal.CellMetrics {
         cell_w: sample / 10.0, cell_h: font.line_h() * 1.05, ascent: font.ascent, descent: font.descent,
         pad_x: 4.0, pad_y: 2.0, scale_factor: density(handle)
-    }, text_pt)
+    })
+}
+
+/// Measure the cells when the font changed.
+priv fn Console.measure(mut c: Console, handle: u64, text_pt: f32) needs { ui.WindowHost } {
+    if c.measured_pt == text_pt { return }
+    c.cell = cell_in(handle, text_pt) ?? return
+    c.measured_pt = text_pt
+    c.pane.set_metrics(c.cell, text_pt)
 }
 
 /// Pixels per point of the screen the view is on.
@@ -176,16 +223,18 @@ priv fn density(handle: u64) -> f32 needs { ui.WindowHost } {
 
 /// Fit the pane to the room it was given. The model hears of a new grid once the size has settled:
 /// the keyboard slides in over many frames, and each size told would redraw the program.
-fn Console.fit(mut c: Console, handle: u64, text_pt: f32, room: ui.Rect, mut m: corvi.Model, mut out: Vec<corvi.Command>) needs { ui.WindowHost } {
+fn Console.fit(mut c: Console, handle: u64, text_pt: f32, room: ui.Rect, notice_h: f32, mut m: corvi.Model, mut out: Vec<corvi.Command>) needs { ui.WindowHost } {
     let measured = c.measured_pt
     c.measure(handle, text_pt)
-    let changed = c.width != room.w || c.height != room.h || c.measured_pt != measured
+    let changed = c.width != room.w || c.height != room.h || c.notice_h != notice_h || c.measured_pt != measured
     c.width = room.w
     c.height = room.h
+    c.notice_h = notice_h
     let actions: Vec<ui.terminal.PaneAction> = []
-    if changed { c.pane.handle_input(.Resize { width_pt: room.w, height_pt: room.h }, c.now_ns, mut actions) }
     if m.terminal.link is .Opening {
-        // The last terminal's screen is not this one's.
+        // The last terminal's screen, and who decided its grid, is not this one's. First of all: once the model has the grid
+        // it is not opening any more.
+        c.leads = true
         let grid = c.grid()
         c.start(grid)
         c.tracker = ui.terminal.InputTracker.new()
@@ -193,11 +242,18 @@ fn Console.fit(mut c: Console, handle: u64, text_pt: f32, room: ui.Rect, mut m: 
         c.asking = ""
         c.ctrl = false
         m.laid_out(grid, mut out)
+    } else if c.leads {
+        if changed { c.pane.handle_input(.Resize { width_pt: room.w, height_pt: room.h }, c.now_ns, mut actions) }
+    } else if changed || c.is_unfit {
+        c.shrink(handle)
+        // The grid for when this phone is to decide it.
+        m.laid_out(c.grid(), mut out)
     }
     c.pane.tick(c.now_ns, mut actions)
     for action in actions {
         if action is .ResizePty { size, .. } { m.laid_out(corvi.Grid { cols: size.cols, rows: size.rows }, mut out) }
     }
+    c.look()
 }
 
 /// Whether the pane has something to draw or do shortly.

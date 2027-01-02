@@ -708,17 +708,18 @@ priv fn terminal_screen(m: corvi.Model, console: Console, space: Space, mut v: u
     let notice = match m.terminal.link {
         .Lost | .Connecting => if m.is_joining() { "" }
             else if !m.online && !m.problem.is_empty() { m.problem.clone() } else { "Connecting again…" }
-        .Detached => "This terminal is open somewhere else."
         .Ended => "This terminal has ended."
         _ => ""
     }
+    let follows = !m.terminal.leads && m.terminal.link is .Live
+    if follows { notice = "Another window or phone decides the size." }
     if !notice.is_empty() {
         v.col("notice", ui.Box { w: .Fill, gap: 8.0, pad: ui.Insets.xy(12.0, 8.0) }) { mut v =>
-            v.text("text", notice, quiet)
-            if m.terminal.link is .Detached { action(mut v, space, "take-over", "Use it here", true, .TakeOver) }
+            v.text("text", notice, if follows { v.style(space.type_of(14.0, ui.FACE_REGULAR, space.colors.muted)) } else { quiet })
+            if follows { action(mut v, space, "take-over", "Use it here", true, .TakeOver) }
         }
     }
-    v.col("pane", ui.Box { w: .Fill, h: .Fill }) { mut v => ui.terminal.view_pane(console.pane, mut v) }
+    v.col("pane", ui.Box { w: .Fill, h: .Fill }) { mut v => console.glass.through(console.room(), console.pane, mut v) }
     v.describe_label("Show the keyboard")
     v.on_click(.ShowKeyboard)
     // The bar of a recording takes the place of the keys.

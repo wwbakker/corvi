@@ -126,13 +126,19 @@ priv fn answered_of(data: [u8]) -> Option<Event> {
     .Some(.Answered(resource_of(tag)?, status, body))
 }
 
+/// No terminal of a server has more columns or rows.
+priv const LARGEST_SIDE: u64 = 1_000
+
+priv fn grid_in(frame: TerminalFrame) -> Option<Grid> {
+    let (cols, rows) = (frame.cols?, frame.rows?)
+    if cols == 0 || rows == 0 || cols > LARGEST_SIDE || rows > LARGEST_SIDE { .None } else { .Some(Grid { cols, rows }) }
+}
+
 /// A frame this app does not know is skipped, as the page does.
 priv fn frame_of(text: str) -> Option<SocketEvent> {
     let frame = try { std.json.decode<TerminalFrame>(text)? } catch { std.json.Bad { .. } => return .None }
     match frame.kind {
-        "snapshot" => .Some(.Screen(frame.data.clone()))
-        "reset" => .Some(.Screen(""))
-        "detached" => .Some(.Detached)
+        "snapshot" | "reset" => .Some(.Screen(Screenful { text: frame.data.clone(), grid: grid_in(frame), leads: frame.leads ?? true }))
         "exit" => .Some(.Ended)
         _ => .None
     }
@@ -242,10 +248,10 @@ pub fn encode(command: Command) -> (u32, std.bytes.Bytes) {
             (READ, out)
         }
         .Forget => (FORGET, out)
-        .Attach { socket, owner, session, grid, delay_ms } => {
+        .Attach { socket, owner, session, grid, follows, delay_ms } => {
             out.push_u32_le(socket)
             out.push_u32_le(delay_ms)
-            out.push_str("${owner.path()}/terminal/socket?session=${url_encoded(session)}&cols=${grid.cols}&rows=${grid.rows}")
+            out.push_str("${owner.path()}/terminal/socket?session=${url_encoded(session)}&cols=${grid.cols}&rows=${grid.rows}${if follows { "&follow=1" } else { "" }}")
             (ATTACH, out)
         }
         .Detach => (DETACH, out)

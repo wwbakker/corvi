@@ -7,6 +7,10 @@ pub struct TerminalFrame {
     @std.Json(rename: "type") kind: str
     /// The screen as escape sequences, in a snapshot.
     @std.Json(omit_empty) data: str
+    /// The grid of the screen, and whether this phone decides it.
+    cols: Option<u64>
+    rows: Option<u64>
+    leads: Option<bool>
 }
 
 @derive(std.Json)

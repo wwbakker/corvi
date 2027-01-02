@@ -9,6 +9,7 @@ Package {
     caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler]
     deps: [
         Dep { name: "corvi_core", source: .Path { path: "../core" } }
+        Dep { name: "corvi_glass", source: .Path { path: "../../glass" }, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
         Dep { name: "corvi_look", source: .Path { path: "../look" } }
         Dep { name: "corvi_theme", source: .Path { path: "../theme" } }
         Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }

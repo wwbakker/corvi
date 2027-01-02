@@ -28,8 +28,7 @@ pub enum Screen {
     Settings
 }
 
-/// How the open terminal is connected. Only one page at a time is live on a session, as on the
-/// desktop: attaching here detaches it there, and the other way around.
+/// How the open terminal is connected. Others can show it at the same time.
 @derive(Copy, Eq, Show)
 pub enum Link {
     /// No terminal is open.
@@ -40,8 +39,6 @@ pub enum Link {
     Live
     /// The connection went; it is tried again by itself.
     Lost
-    /// Another page took the session. It is taken back only when asked.
-    Detached
     /// The session is over.
     Ended
 }
@@ -54,8 +51,11 @@ pub struct Terminal {
     socket: u32 = 0
     /// Connections in a row that ended before a screen came.
     failures: u32 = 0
-    /// The grid the session was last told of.
+    /// The grid of the session, as far as is known here.
     grid: Option<Grid> = .None
+    /// Whether that is the grid there is room for here. Otherwise it is another client's, drawn here as it is, until the user asks
+    /// for it.
+    leads: bool = true
 }
 
 @derive(Copy, Eq, Show)
@@ -64,13 +64,17 @@ pub struct Grid { cols: u64, rows: u64 }
 /// What a terminal's socket says, its output aside.
 @derive(Eq, Show)
 pub enum SocketEvent {
-    /// The whole screen, before the live output; empty when there is nothing on it.
-    Screen(str)
-    Detached
+    /// The whole screen, before the live output; empty when there is nothing on it. It comes again when another client changed the
+    /// grid, or when this one leads from then on or not any more.
+    Screen(Screenful)
     Ended
     /// The socket closed. `missing`: the server has no such session.
     Closed { missing: bool }
 }
+
+/// A screen, the grid it was drawn for, unless that is the one it was asked for, and whether the grid is this client's to decide.
+@derive(Eq, Show)
+pub struct Screenful { text: str, grid: Option<Grid> = .None, leads: bool = true }
 
 /// What the user picked for a question, before it is sent.
 @derive(Eq, Show)
@@ -151,7 +155,7 @@ pub enum Command {
     Read(Resource)
     Forget
     /// Connect to a session after a delay, closing any earlier socket.
-    Attach { socket: u32, owner: Owner, session: str, grid: Grid, delay_ms: u32 }
+    Attach { socket: u32, owner: Owner, session: str, grid: Grid, follows: bool, delay_ms: u32 }
     Detach
     Resize(Grid)
     /// Answers to a change's questions, as the JSON the server takes.
@@ -193,7 +197,7 @@ pub enum Msg {
     OpenTerminal { owner: Owner, session: str }
     /// Open a terminal in the project on screen.
     NewTerminal
-    /// Take the terminal back from the page that has it.
+    /// Have the size of the terminal decided here, and no longer by another client.
     TakeOver
     /// Pick a choice of a question of the open change.
     Pick(u64, str)
@@ -525,8 +529,7 @@ fn Model.open_terminal(mut m: Model, owner: Owner, session: str) {
     m.screen = .Terminal
 }
 
-/// Go where a notification leads: to the page of the change or the project, and not to its terminal,
-/// which would take that from the computer.
+/// Go where a notification leads: to the page of the change or the project, and not to its terminal.
 priv fn Model.open_from_notice(mut m: Model, about: Option<Owner>, mut out: Vec<Command>) {
     if (m.screen is .Pair) || (m.screen is .Starting) { return }
     // What was picked for its questions stays.
@@ -536,21 +539,22 @@ priv fn Model.open_from_notice(mut m: Model, about: Option<Owner>, mut out: Vec<
     m.show(owner, mut out)
 }
 
-/// Attach the open terminal once the grid it is shown in is known.
-priv fn Model.attach(mut m: Model, delay_ms: u32, mut out: Vec<Command>) {
+/// Attach the open terminal once the grid it is shown in is known. It gets that grid, unless this client `follows` and another
+/// one leads: only the user takes the lead from another, and a phone whose connection fell away for a moment has it back.
+priv fn Model.attach(mut m: Model, follows: bool, delay_ms: u32, mut out: Vec<Command>) {
     let .Some(grid) = m.grid else { return }
     m.sockets += 1
     m.terminal.socket = m.sockets
     m.terminal.link = .Connecting
     m.terminal.grid = .Some(grid)
-    out.push(.Attach { socket: m.sockets, owner: m.terminal.owner.clone(), session: m.terminal.session.clone(), grid, delay_ms })
+    out.push(.Attach { socket: m.sockets, owner: m.terminal.owner.clone(), session: m.terminal.session.clone(), grid, follows, delay_ms })
 }
 
 /// The grid the terminal's part of the screen has room for.
 pub fn Model.laid_out(mut m: Model, grid: Grid, mut out: Vec<Command>) {
     m.grid = .Some(grid)
     match m.terminal.link {
-        .Opening => m.attach(0, mut out)
+        .Opening => m.attach(true, 0, mut out)
         .Live => m.tell_grid(mut out)
         _ => {}
     }
@@ -558,6 +562,7 @@ pub fn Model.laid_out(mut m: Model, grid: Grid, mut out: Vec<Command>) {
 
 priv fn Model.tell_grid(mut m: Model, mut out: Vec<Command>) {
     let .Some(grid) = m.grid else { return }
+    if !m.terminal.leads { return }
     if m.terminal.grid == Option.Some(grid) { return }
     m.terminal.grid = .Some(grid)
     out.push(.Resize(grid))
@@ -582,22 +587,23 @@ priv fn retry_ms(failures: u32) -> u32 {
 priv fn Model.socket_event(mut m: Model, socket: u32, event: SocketEvent, mut out: Vec<Command>) {
     if !m.is_socket(socket) { return }
     match event {
-        // The server's first word, drawn for the grid the attach named. That may have changed since.
-        .Screen(_) => {
+        // The room here may have changed since the grid that it is drawn for.
+        .Screen(screen) => {
             m.terminal.link = .Live
+            m.terminal.leads = screen.leads
+            if screen.grid is .Some(_) { m.terminal.grid = screen.grid }
             m.terminal.failures = 0
             m.tell_grid(mut out)
         }
-        .Detached => m.terminal.link = .Detached
         .Ended => m.terminal.link = .Ended
         .Closed { missing } => {
             // After a word about why, the close that follows adds nothing.
-            if (m.terminal.link is .Detached) || (m.terminal.link is .Ended) { return }
+            if m.terminal.link is .Ended { return }
             if missing { m.terminal.link = .Ended; return }
             m.terminal.link = .Lost
             m.terminal.failures += 1
             // Without the server there is nothing to try: `Online` attaches again.
-            if m.online { m.attach(retry_ms(m.terminal.failures), mut out) }
+            if m.online { m.attach(!m.terminal.leads, retry_ms(m.terminal.failures), mut out) }
         }
     }
 }
@@ -655,7 +661,8 @@ priv fn Model.received(mut m: Model, move event: Event, mut out: Vec<Command>) {
             m.read_all(mut out)
             out.push(.ReadOffer)
             m.voice.look(mut out)
-            if m.terminal.link is .Lost { m.attach(0, mut out) }
+            // The phone may have been put away for long, and another client has the lead since.
+            if m.terminal.link is .Lost { m.attach(true, 0, mut out) }
             if (m.screen is .NewChange) && !m.form.is_ready() { m.form.load(mut out) }
         }
         .Offline(reason) => {
@@ -744,7 +751,7 @@ priv fn Model.pressed(mut m: Model, msg: Msg, mut out: Vec<Command>) {
         .Fold(key) => m.fold(key, mut out)
         .OpenTerminal { owner, session } => m.open_terminal(owner, session)
         .NewTerminal => m.make_terminal(mut out)
-        .TakeOver => m.attach(0, mut out)
+        .TakeOver => m.attach(false, 0, mut out)
         .Pick(id, label) => {
             m.drafts.insert(id, Draft.Picked(label.clone()))
             if m.writing == id { m.writing = 0 }

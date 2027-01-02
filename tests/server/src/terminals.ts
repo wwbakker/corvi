@@ -24,6 +24,8 @@ export type Viewer = Socket & {
   /** Type into the terminal, as keys: a line ends with `\r`. */
   readonly type: (keys: string) => void;
   readonly resize: (cols: number, rows: number) => void;
+  /** Wait until the last screen it was sent has this size, and says whether it leads. */
+  readonly stands: (cols: number, rows: number, leads: boolean) => Promise<void>;
   /** Wait until the output, or the snapshot it began with, holds `text`. */
   readonly shows: (text: string) => Promise<void>;
 };
@@ -32,12 +34,19 @@ export type Viewer = Socket & {
 export const view = async (
   url: string,
   owner: string,
-  query: { readonly cols?: number; readonly rows?: number; readonly session?: string } = {},
+  query: {
+    readonly cols?: number;
+    readonly rows?: number;
+    readonly session?: string;
+    /** Join without taking the lead from another viewer. */
+    readonly follow?: boolean;
+  } = {},
 ): Promise<Viewer> => {
   const search = new URLSearchParams({
     cols: String(query.cols ?? 80),
     rows: String(query.rows ?? 24),
     ...(query.session === undefined ? {} : { session: query.session }),
+    ...(query.follow === true ? { follow: "1" } : {}),
   });
   const socket = await openSocket(url, `/api/${owner}/terminal/socket?${search}`);
   const frames = (): readonly Frame[] =>
@@ -58,6 +67,11 @@ export const view = async (
     output,
     type: (keys) => socket.send(new TextEncoder().encode(keys)),
     resize: (cols, rows) => socket.send(JSON.stringify({ type: "resize", cols, rows })),
+    stands: (cols, rows, leads) =>
+      socket.until(`a screen of ${cols}x${rows}, ${leads ? "leading" : "following"}`, () => {
+        const last = frames().findLast(({ type }) => type === "snapshot" || type === "reset");
+        return last?.cols === cols && last.rows === rows && last.leads === leads;
+      }),
     shows: (text) =>
       socket.until(`"${text}" in the terminal`, () =>
         ((frames()[0]?.data as string | undefined) ?? "").concat(output()).includes(text),
