@@ -249,7 +249,7 @@ test "only what you edited is saved, and what changed elsewhere reaches the rest
     m.update(.Triage(.Save))
     std.test.assert_eq("saved", m.sent(), "PATCH /backlog/e1?workspace=default {\"tags\":[\"ui\",\"list\"]}\n")
     m.update(.Triage(.Write { part: .Agent, text: "pi" }))
-    m.granted(.EntrySaved, 200, entry_json("e1", ",\"description\":\"Slow lists\",\"details\":\"Why\"$PLAIN_ORIGIN").replace("\"tags\":[]", "\"tags\":[\"ui\",\"list\"]"))
+    m.granted(.EntrySaved { entry: "e1" }, 200, entry_json("e1", ",\"description\":\"Slow lists\",\"details\":\"Why\"$PLAIN_ORIGIN").replace("\"tags\":[]", "\"tags\":[\"ui\",\"list\"]"))
     assert m.unsaved_parts() == [.Agent] && m.typed_part(.Tags) == "ui, list"
 }
 
@@ -281,7 +281,7 @@ test "a mark for pickup needs a workflow and a repository, and remembers the wor
     m.update(.Triage(.Save))
     std.test.assert_eq("marked", m.sent(), "PATCH /backlog/e1?workspace=default {\"metadata\":{\"repositories\":[{\"path\":\"/r/web\",\"location\":\"new\",\"branch\":{\"kind\":\"change\"}}]},\"pickup\":{\"workflow\":\"workspace:feature\"}}\n")
     let marked = entry_json("e1", ",\"description\":\"Slow\",\"pickup\":{\"workflow\":\"workspace:feature\"},\"metadata\":{\"workspace\":\"default\",\"repositories\":[{\"path\":\"/r/web\",\"location\":\"new\",\"branch\":{\"kind\":\"change\"}}]}")
-    m.granted(.EntrySaved, 200, marked)
+    m.granted(.EntrySaved { entry: "e1" }, 200, marked)
     assert m.unsaved_parts().is_empty()
     m.update(.Triage(.Mark(false)))
     m.update(.Triage(.Save))
@@ -303,27 +303,27 @@ test "an entry is commented, marked, merged, turned into a change and deleted" {
     m.update(.CommentEntry)
     std.test.assert_eq("comment", m.sent(), "POST /backlog/e1/comments?workspace=default {\"text\":\"Yes\",\"source\":\"user\"}\n")
     assert m.words(ENTRY_COMMENT) == "Yes"
-    m.granted(.Commented, 201, entry_json("e1", ",\"description\":\"Slow\",\"comments\":[{\"id\":\"c1\",\"source\":\"user\",\"text\":\"Yes\",\"createdAt\":\"x\"}]$PLAIN_ORIGIN"))
+    m.granted(.Commented { entry: "e1", text: "Yes" }, 201, entry_json("e1", ",\"description\":\"Slow\",\"comments\":[{\"id\":\"c1\",\"source\":\"user\",\"text\":\"Yes\",\"createdAt\":\"x\"}]$PLAIN_ORIGIN"))
     assert m.words(ENTRY_COMMENT).is_empty() && m.shelf.entries[0].comments.len() == 1
     m.update(.Triage(.DropComment("c1")))
     m.update(.MarkEntry("done"))
     m.update(.Triage(.DropPicture("a b.png")))
     std.test.assert_eq("done", m.sent(), "DELETE /backlog/e1/comments/c1?workspace=default \nPATCH /backlog/e1?workspace=default {\"status\":\"done\"}\nDELETE /backlog/e1/images/a%20b.png?workspace=default \n")
-    m.granted(.Entry, 200, "{}")
+    m.granted(.Entry { entry: "e1" }, 200, "{}")
     m.update(.Triage(.AskMerge))
     assert m.mergeable() == [1]
     m.update(.Triage(.PickMerge("e2")))
     m.update(.Triage(.Merge))
     std.test.assert_eq("merge", m.sent(), "POST /backlog/e1/merge?workspace=default {\"sources\":[\"e2\"]}\n")
-    m.granted(.EntryMerged { turn: m.over.turn }, 200, "{\"entry\":${entry_json("e1", ",\"description\":\"Slow\"$PLAIN_ORIGIN")},\"merged\":[\"e2\"]}")
+    m.granted(.EntryMerged { entry: "e1", turn: m.over.turn }, 200, "{\"entry\":${entry_json("e1", ",\"description\":\"Slow\"$PLAIN_ORIGIN")},\"merged\":[\"e2\"]}")
     assert m.dialog() is .None
     m.update(.Flip(.ConvertAgent))
     m.update(.ConvertEntry)
     std.test.assert_eq("convert", m.sent(), "POST /backlog/e1/convert?workspace=default {\"startAgent\":true}\n")
-    m.granted(.Converted, 201, "{\"entry\":${entry_json("e1", ",\"description\":\"Slow\"$PLAIN_ORIGIN")},\"changeId\":\"b\",\"agentProblem\":\"no harness\"}")
+    m.granted(.Converted { entry: "e1" }, 201, "{\"entry\":${entry_json("e1", ",\"description\":\"Slow\"$PLAIN_ORIGIN")},\"changeId\":\"b\",\"agentProblem\":\"no harness\"}")
     m.adopt(lists())
     assert m.is_at_backlog() && m.opened.problem.contains("its agent did not start: no harness")
-    m.granted(.Converted, 201, "{\"entry\":${entry_json("e1", ",\"description\":\"Slow\"$PLAIN_ORIGIN")},\"changeId\":\"b\"}")
+    m.granted(.Converted { entry: "e1" }, 201, "{\"entry\":${entry_json("e1", ",\"description\":\"Slow\"$PLAIN_ORIGIN")},\"changeId\":\"b\"}")
     m.adopt(lists())
     assert m.open_change() == .Some(1)
     m.update(.Back)
@@ -344,7 +344,7 @@ priv fn at_converting() -> (Model, str) {
 
 test "an entry whose change has an agent makes place for the list" {
     let (m, started) = at_converting()
-    m.granted(.Converted, 201, started)
+    m.granted(.Converted { entry: "e1" }, 201, started)
     assert m.opened.id.is_empty() && m.is_at_backlog()
     std.test.assert_eq("told", m.notice, "The change b is made. Its agent starts once the change is set up.")
     // The change does not open once it is there.
@@ -355,17 +355,17 @@ test "an entry whose change has an agent makes place for the list" {
 test "an entry that became a change stays open over what closing it would lose" {
     let (edited, started) = at_converting()
     edited.update(.Triage(.Write { part: .Tags, text: "ui" }))
-    edited.granted(.Converted, 201, started)
+    edited.granted(.Converted { entry: "e1" }, 201, started)
     assert edited.opened.id == "e1" && edited.unsaved_parts() == [.Tags] && !edited.notice.is_empty()
 
     let (commented, _) = at_converting()
     commented.write_on(ENTRY_COMMENT, .Text("Yes"), Room { w: 500.0, h: 60.0 })
-    commented.granted(.Converted, 201, started)
+    commented.granted(.Converted { entry: "e1" }, 201, started)
     assert commented.opened.id == "e1" && commented.words(ENTRY_COMMENT) == "Yes"
 
     let (asking, _) = at_converting()
     asking.update(.Show(.NewEntry))
-    asking.granted(.Converted, 201, started)
+    asking.granted(.Converted { entry: "e1" }, 201, started)
     assert asking.opened.id == "e1" && asking.dialog() == .Some(.NewEntry)
 }
 
@@ -451,19 +451,19 @@ test "a mark for pickup that you took off does not keep an entry that became a c
     assert m.unsaved_parts() == [.Pickup]
     m.update(.Flip(.ConvertAgent))
     m.update(.ConvertEntry)
-    m.granted(.Converted, 201, "{\"entry\":${entry_json("e1", ",\"description\":\"Slow\",\"convertedTo\":\"b\"$PLAIN_ORIGIN")},\"changeId\":\"b\",\"agentStarted\":true}")
+    m.granted(.Converted { entry: "e1" }, 201, "{\"entry\":${entry_json("e1", ",\"description\":\"Slow\",\"convertedTo\":\"b\"$PLAIN_ORIGIN")},\"changeId\":\"b\",\"agentStarted\":true}")
     assert m.opened.id.is_empty() && m.shelf.entries[0].converted_to == "b"
 }
 
 test "an agent that starts while you look elsewhere leaves you there" {
     let (m, started) = at_converting()
     m.update(.OpenEntry("e2"))
-    m.granted(.Converted, 201, started)
+    m.granted(.Converted { entry: "e1" }, 201, started)
     assert m.opened.id == "e2" && !m.notice.is_empty()
 
     let (away, _) = at_converting()
     away.update(.Go(.Events))
-    away.granted(.Converted, 201, started)
+    away.granted(.Converted { entry: "e1" }, 201, started)
     away.adopt(lists())
     assert away.screen is .Events && away.opened.id.is_empty()
 }
@@ -861,7 +861,7 @@ test "an entry goes to another project, with the one repository of that when it 
     let asked = m.sent()
     assert asked.contains("\"project\":\"other\"") && asked.contains("\"repositories\":[{\"path\":\"/r/api\"")
     // Elsewhere it went to a third one meanwhile.
-    m.granted(.EntrySaved, 409, "{\"error\":\"no\"}")
+    m.granted(.EntrySaved { entry: "e1" }, 409, "{\"error\":\"no\"}")
     m.gives(entry_json("e1", ",\"description\":\"Slow\",\"project\":\"two\"$given"))
     assert m.conflicts() == [.Project]
     m.update(.Triage(.TakeTheirs))
@@ -949,7 +949,7 @@ test "what an entry has on the server is what another project puts back, also af
         std.test.assert_eq("moved, $i", m.paths_of_entry(), "/r/api")
         if is_saved {
             m.update(.Triage(.Save))
-            m.granted(.EntrySaved, 200, now)
+            m.granted(.EntrySaved { entry: "e1" }, 200, now)
             std.test.assert_eq("saved, $i", m.unsaved_parts().len(), 0)
         } else { m.gives(now) }
         for (id, paths) in picks {
@@ -972,7 +972,7 @@ test "a repository that you took out stays out until what an entry has is what t
         }
         m.update(.ToggleRepository("/r/web"))
         m.update(.Triage(.Write { part: .Project, text: "other" }))
-        if is_saved { m.granted(.EntrySaved, 200, now.replace("Slow", "Slower")) } else { m.gives(now) }
+        if is_saved { m.granted(.EntrySaved { entry: "e1" }, 200, now.replace("Slow", "Slower")) } else { m.gives(now) }
         m.update(.Triage(.Write { part: .Project, text: "two" }))
         std.test.assert_eq("saved: $is_saved", m.paths_of_entry(), paths)
     }
@@ -1038,7 +1038,7 @@ test "what an entry waits for is chosen from open work, and saved with the rest 
     m.update(.Triage(.Save))
     std.test.assert_eq("saved", m.sent(), "PATCH /backlog/e1?workspace=default {\"waitsFor\":[\"e2\",\"a\"]}\n")
     // A circle is the server's to find, and what was picked stays to be changed.
-    m.granted(.EntrySaved, 400, "{\"error\":\"backlog entry e1 cannot wait for a\"}")
+    m.granted(.EntrySaved { entry: "e1" }, 400, "{\"error\":\"backlog entry e1 cannot wait for a\"}")
     assert m.opened.problem == "backlog entry e1 cannot wait for a" && m.opened.waits().len() == 2
     m.update(.Triage(.Wait("a")))
     assert m.unsaved_parts().is_empty()
@@ -1235,14 +1235,159 @@ test "a merge that is done after its dialog was closed leaves the one that is op
     m.update(.CloseDialog)
     m.update(.Triage(.AskMerge))
     assert m.over.merging.is_empty()
-    m.granted(.EntryMerged { turn }, 200, "{\"entry\":${entry_json("e1", ",\"description\":\"Slow\"$PLAIN_ORIGIN")},\"merged\":[\"e2\"]}")
+    m.granted(.EntryMerged { entry: "e1", turn }, 200, "{\"entry\":${entry_json("e1", ",\"description\":\"Slow\"$PLAIN_ORIGIN")},\"merged\":[\"e2\"]}")
     assert m.dialog() == .Some(.MergeEntries)
     m.update(.Show(.NewEntry))
-    m.granted(.EntryMerged { turn }, 409, "{\"error\":\"It is gone.\"}")
+    m.granted(.EntryMerged { entry: "e1", turn }, 409, "{\"error\":\"It is gone.\"}")
     assert m.dialog() == .Some(.NewEntry) && m.new_entry.problem.is_empty() && m.notice == "The entries were not merged: It is gone."
     m.update(.Triage(.AskMerge))
-    m.granted(.EntryMerged { turn: m.over.turn }, 409, "{\"error\":\"It is gone.\"}")
+    m.granted(.EntryMerged { entry: "e1", turn: m.over.turn }, 409, "{\"error\":\"It is gone.\"}")
     assert m.dialog() == .Some(.MergeEntries) && m.opened.problem == "It is gone."
+}
+
+/// The entries `s1` and `s2` of one project, with a comment on the first on its way, and the second open.
+priv fn commented_and_left() -> Model {
+    let m = at_two_projects()
+    m.update(.OpenEntry("s1"))
+    m.write_on(ENTRY_COMMENT, .Text("Yes"), Room { w: 500.0, h: 60.0 })
+    m.update(.CommentEntry)
+    m.update(.OpenEntry(""))
+    m.update(.OpenEntry("s2"))
+    m.write_on(ENTRY_COMMENT, .Text("Half a thought"), Room { w: 500.0, h: 60.0 })
+    m
+}
+
+test "an answer about an entry that you left does nothing to the one that is open" {
+    let m = commented_and_left()
+    m.opened.is_busy = true
+    m.granted(.Commented { entry: "s1", text: "Yes" }, 201, entry_json("s1", ",\"description\":\"Slow\",\"project\":\"shop\",\"comments\":[{\"id\":\"c1\",\"source\":\"user\",\"text\":\"Yes\",\"createdAt\":\"x\"}]$PLAIN_ORIGIN"))
+    assert m.opened.id == "s2" && m.words(ENTRY_COMMENT) == "Half a thought" && m.opened.is_busy && m.notice.is_empty()
+    assert m.shelf.entries.any({ one => one.id == "s1" && one.comments.len() == 1 })
+    m.granted(.Entry { entry: "s1" }, 409, "{\"error\":\"no\"}")
+    assert m.opened.problem.is_empty() && m.opened.is_busy && m.notice == "“Slow”: no"
+    m.granted(.Converted { entry: "s1" }, 201, "{\"entry\":${entry_json("s1", ",\"description\":\"Slow\",\"project\":\"shop\",\"convertedTo\":\"b\"$PLAIN_ORIGIN")},\"changeId\":\"b\"}")
+    assert m.opened.id == "s2" && m.awaited.is_empty() && m.notice == "The change b is made."
+}
+
+test "nothing of an entry is left in the next one, or in the list" {
+    let m = at_two_projects()
+    m.update(.OpenEntry("s1"))
+    m.update(.Triage(.Mark(true)))
+    m.update(.ToggleRepository("/r/web"))
+    m.opened.problem = "no"
+    m.opened.is_busy = true
+    m.update(.OpenEntry("s2"))
+    assert m.unsaved_parts().is_empty() && m.opened.repositories.is_empty() && m.opened.problem.is_empty() && !m.opened.is_busy
+    m.update(.OpenEntry(""))
+    assert m.opened.id.is_empty() && m.opened.page.is_empty() && !m.opened.has_form
+}
+
+test "what you add to a comment while it is sent is not lost" {
+    let m = at_two_projects()
+    m.update(.OpenEntry("s1"))
+    m.write_on(ENTRY_COMMENT, .Text("Yes"), Room { w: 500.0, h: 60.0 })
+    m.update(.CommentEntry)
+    m.write_on(ENTRY_COMMENT, .Text(", but"), Room { w: 500.0, h: 60.0 })
+    let typed = m.words(ENTRY_COMMENT)
+    m.granted(.Commented { entry: "s1", text: "Yes" }, 201, entry_json("s1", ",\"description\":\"Slow\",\"project\":\"shop\"$PLAIN_ORIGIN"))
+    assert typed != "Yes" && m.words(ENTRY_COMMENT) == typed
+}
+
+test "the open entry and a new one each have their own trouble" {
+    let m = at_two_projects()
+    m.update(.OpenEntry("s1"))
+    m.update(.Triage(.Write { part: .Tags, text: "ui" }))
+    m.update(.Triage(.Save))
+    m.update(.Show(.NewEntry))
+    assert m.opened.is_busy && !m.new_entry.is_busy
+    m.granted(.EntrySaved { entry: "s1" }, 409, "{\"error\":\"no\"}")
+    assert m.opened.problem == "no" && !m.opened.is_busy && m.new_entry.problem.is_empty()
+    // One that is on its way is not added again by closing its dialog and opening it.
+    m.update(.Type { field: .EntryTitle, text: "Dark" })
+    m.update(.Triage(.TakeUp(false)))
+    let _ = m.sent()
+    m.update(.AddEntry)
+    m.update(.CloseDialog)
+    m.update(.Show(.NewEntry))
+    m.update(.AddEntry)
+    assert m.new_entry.is_busy && m.sent().split("POST /backlog?").len() == 2
+    m.update(.CloseDialog)
+    m.granted(.EntryMade { is_picture: false }, 400, "{\"error\":\"no\"}")
+    assert m.notice == "no" && m.opened.problem == "no" && !m.new_entry.is_busy
+}
+
+test "the pictures of a new entry stay as they are while it is sent" {
+    let d = Desk.opened([.Go(.Project { at: 1, view: .Backlog }), .Show(.NewEntry)])
+    d.m.update(.Type { field: .EntryTitle, text: "Dark" })
+    for name in ["a.png", "b.png"] { d.m.take_entry_picture(name, [1]) }
+    d.show()
+    let drop = place_of("dialog/middle/panel/fields/inside/rest/inside/pictures-0/picture-0/name/drop")
+    assert d.is_there_at(drop)
+    d.m.new_entry.is_busy = true
+    d.show()
+    assert !d.is_there_at(drop)
+    d.m.update(.Triage(.DropPicture("a.png")))
+    d.m.update(.Triage(.PastePicture))
+    assert d.m.new_entry.enclosed.len() == 2 && !d.m.picture_ask.is_wanted
+    // The open entry has nothing to do with it, and the other way round.
+    d.m.new_entry.is_busy = false
+    d.m.opened.is_busy = true
+    d.m.update(.Triage(.DropPicture("a.png")))
+    assert d.m.new_entry.enclosed.len() == 1
+}
+
+test "an entry that is on its way is not cleared when its title was" {
+    let m = at_two_projects()
+    m.update(.Show(.NewEntry))
+    m.update(.Type { field: .EntryTitle, text: "Dark" })
+    m.update(.Triage(.TakeUp(false)))
+    m.update(.AddEntry)
+    m.update(.Type { field: .EntryTitle, text: "" })
+    m.update(.CloseDialog)
+    m.update(.Show(.NewEntry))
+    assert m.new_entry.is_busy && m.has_new_entry()
+}
+
+test "the change that an entry became does not take you away from another page" {
+    let first = entry_json("s1", ",\"description\":\"Slow\",\"project\":\"shop\"$PLAIN_ORIGIN")
+    for (problem, told) in [("", "The change b is made."), (",\"agentProblem\":\"no harness\"", "“Slow”: The change b was made, but its agent did not start: no harness")] {
+        let m = at_two_projects()
+        m.update(.OpenEntry("s1"))
+        m.update(.ConvertEntry)
+        m.update(.Go(.Events))
+        m.granted(.Converted { entry: "s1" }, 201, "{\"entry\":$first,\"changeId\":\"b\"$problem}")
+        std.test.assert_eq("told", m.notice, told)
+        assert m.awaited.is_empty() && m.screen == .Events && m.opened.problem.is_empty() == problem.is_empty()
+    }
+}
+
+test "the change that is activated from an entry does not take you away from another page" {
+    let change = "\"change\":{\"id\":\"b\",\"branch\":\"b\",\"createdAt\":\"x\",\"state\":\"\"},\"provision\":[],\"refresh\":[],\"restored\":[]"
+    for (status, body, told) in [(200u64, "{$change}", "The change b is active again."), (409, "{\"error\":\"no\"}", "“Slow”: no")] {
+        let m = at_backlog(done_json(RESTS))
+        m.update(.OpenEntry("e1"))
+        m.update(.ConvertEntry)
+        m.update(.Go(.Events))
+        m.granted(.Activated { change: "b", entry: "e1" }, status, body)
+        std.test.assert_eq("told", m.notice, told)
+        assert m.screen == .Events && !m.opened.is_busy
+    }
+    // One that is activated from its own page is not asked for again, and the entry does not wait for it.
+    let m = at_backlog(done_json(RESTS))
+    m.update(.OpenEntry("e1"))
+    m.at_work.push("b")
+    m.update(.ConvertEntry)
+    assert !m.opened.is_busy && m.sent().is_empty()
+}
+
+test "a save that is refused while you are elsewhere is told there" {
+    let m = at_two_projects()
+    m.update(.OpenEntry("s1"))
+    m.update(.Triage(.Write { part: .Tags, text: "ui" }))
+    m.update(.Triage(.Save))
+    m.update(.Go(.Events))
+    m.granted(.EntrySaved { entry: "s1" }, 409, "{\"error\":\"no\"}")
+    assert m.notice == "“Slow”: no" && m.opened.problem == "no" && m.unsaved_parts() == [.Tags]
 }
 
 test "a search for entries to merge reads the finished ones too" {

@@ -373,14 +373,15 @@ priv fn comments_part(m: Model, p: Palette, one: corvi_api.BacklogEntry, mut v: 
 priv fn pictures_part(m: Model, p: Palette, one: corvi_api.BacklogEntry, mut v: ui.View<Msg>) {
     let all: Vec<(str, str)> = []
     for name in one.images { all.push((picture_path(one, name), name.clone())) }
-    picture_rows(m, p, all, mut v)
+    picture_rows(m, p, all, m.opened.is_busy, true, mut v)
 }
 
-/// Small pictures with their names, four beside each other, and the button that adds one.
-priv fn picture_rows(m: Model, p: Palette, all: Vec<(str, str)>, mut v: ui.View<Msg>) {
+/// Small pictures with their names, four beside each other, and the button that adds one. Those of a new entry are sent one after
+/// another, and cannot be deleted meanwhile.
+priv fn picture_rows(m: Model, p: Palette, all: Vec<(str, str)>, is_busy: bool, can_delete: bool, mut v: ui.View<Msg>) {
     v.row("pictures-head", ui.Box { h: .Fixed(30.0), gap: 10.0, align: .Center }) { mut v =>
         heading(mut v, "title", "PICTURES (${all.len()})", p.muted)
-        button(mut v, p, "paste", "Paste picture", if m.opened.is_busy { .Off } else { .Plain }, .Triage(.PastePicture))
+        button(mut v, p, "paste", "Paste picture", if is_busy { .Off } else { .Plain }, .Triage(.PastePicture))
         clipped(mut v, "help", "What you copied: a screenshot, or a picture's file.", 12.0, ui.FACE_REGULAR, p.muted)
     }
     let first: u64 = 0
@@ -398,7 +399,7 @@ priv fn picture_rows(m: Model, p: Palette, all: Vec<(str, str)>, mut v: ui.View<
                     }
                     v.row("name", ui.Box { h: .Fixed(22.0), gap: 4.0, align: .Center }) { mut v =>
                         clipped(mut v, "text", name, 11.5, ui.FACE_REGULAR, p.muted)
-                        icon_button(mut v, p, "drop", .Close, "Delete $name", p.muted, false, .Triage(.DropPicture(name.clone())))
+                        if can_delete { icon_button(mut v, p, "drop", .Close, "Delete $name", p.muted, false, .Triage(.DropPicture(name.clone()))) }
                     }
                 }
             }
@@ -473,7 +474,7 @@ fn new_backlog(m: Model, p: Palette, mut v: ui.View<Msg>) {
             v.col("inside", ui.Box { gap: 8.0 }) { mut v =>
                 let all: Vec<(str, str)> = []
                 for one in m.new_entry.enclosed { all.push((enclosed_name(one.name), one.name.clone())) }
-                picture_rows(m, p, all, mut v)
+                picture_rows(m, p, all, m.new_entry.is_busy, !m.new_entry.is_busy, mut v)
                 heading(mut v, "repositories-title", "REPOSITORIES", p.muted)
                 repository_picker(m, p, .Dialog, true, mut v)
             }

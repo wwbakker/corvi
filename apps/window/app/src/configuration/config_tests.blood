@@ -297,7 +297,7 @@ test "an agent that lacks an example prompt is told of with a button that copies
 test "what a workspace lacks is copied in from any page, by the server that has the workspace" {
     let made = "{\"change\":{\"id\":\"b\",\"branch\":\"b\",\"workspace\":\"default\",\"createdAt\":\"x\"},\"provision\":[{\"integration\":\"agent\",\"ok\":false,\"error\":\"no prompt\",\"lacks\":\"workflow.prompt.md\"}],\"refresh\":[]}"
     let converted = "{\"entry\":{\"id\":\"e1\",\"kind\":\"idea\",\"status\":\"done\",\"source\":\"user\",\"description\":\"Slow\",\"tags\":[],\"images\":[],\"createdAt\":\"x\",\"updatedAt\":\"x\",\"metadata\":{\"workspace\":\"default\",\"repositories\":[]}},\"changeId\":\"b\",\"agentProblem\":\"no prompt\",\"agentLacks\":\"workflow.prompt.md\"}"
-    for (screen, then, body) in [(Msg.Go(.NewIdea), Then.Provisioned { idea: .Some(0) }, made), (Msg.Go(.Project { at: 0, view: .Backlog }), Then.Converted, converted)] {
+    for (screen, then, body) in [(Msg.Go(.NewIdea), Then.Provisioned { idea: .Some(0) }, made), (Msg.Go(.Project { at: 0, view: .Backlog }), Then.Converted { entry: "e1" }, converted)] {
         for source in ["", "acme"] {
             let m = Model.empty()
             m.adopt(lists())

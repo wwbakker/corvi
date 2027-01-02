@@ -246,10 +246,12 @@ fn Model.activate_change(mut m: Model, id: str, starts_agent: bool, entry: str) 
 
 fn Model.activated(mut m: Model, change: str, entry: str, status: u64, body: str) {
     m.at_work.retain({ one => one != change })
-    if !entry.is_empty() { m.opened.is_busy = false }
+    let is_open = !entry.is_empty() && m.opened.id == entry
+    let is_shown = is_open && m.is_entry_shown()
+    if is_open { m.opened.is_busy = false }
     if status < 200 || status >= 300 {
         let why = corvi_core.refusal_of(status, body)
-        if !entry.is_empty() && m.opened.id == entry { m.opened.problem = why } else { m.notice = why }
+        if entry.is_empty() { m.notice = why } else { m.tell_of_entry(entry, why) }
         return
     }
     for what in [corvi_core.Topic.Changes, .Backlog, .Questions] { m.outdate(what) }
@@ -257,12 +259,13 @@ fn Model.activated(mut m: Model, change: str, entry: str, status: u64, body: str
     let name = corvi_core.plain(change)
     let has_started = it.agent_started == .Some(true)
     // You are where you asked for it, or you left that page meanwhile.
-    if !entry.is_empty() && m.opened.id == entry {
+    if is_open {
         if has_started { m.close_handed_over(entry) }
-        else if it.agent_problem.is_empty() && m.can_leave_entry() && m.place_of(change) is .Some(at) { m.go(.Change { at, view: m.view_kept(at) }) }
+        else if is_shown && it.agent_problem.is_empty() && m.can_leave_entry() && m.place_of(change) is .Some(at) { m.go(.Change { at, view: m.view_kept(at) }) }
     }
     let said: Vec<str> = []
     if has_started { said.push("The change $name is active again. Its agent starts once the change is set up.") }
+    else if !entry.is_empty() && !is_shown && it.agent_problem.is_empty() { said.push("The change $name is active again.") }
     if !it.agent_problem.is_empty() { said.push("The change $name is active again, but its agent did not start: ${it.agent_problem}") }
     let trouble = corvi_core.reopening_trouble(it.provision.view_of(), it.restored.view_of())
     if !trouble.is_empty() { said.push("Not everything worked: $trouble") }

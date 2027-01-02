@@ -28,13 +28,14 @@ pub enum Then {
     Entries { workspace: str }
     AllEntries { workspace: str }
     EntryRead { entry: str }
-    Entry
-    EntrySaved
+    /// What was asked of this entry, which need not be open any more: something of it is different, its form was saved, others were merged
+    /// into it in the dialog of this turn, this comment was added, or it became a change.
+    Entry { entry: str }
+    EntrySaved { entry: str }
+    EntryMerged { entry: str, turn: u64 }
+    Commented { entry: str, text: str }
+    Converted { entry: str }
     EntryMade { is_picture: bool }
-    /// The `turn` is that of the dialog in which they were picked.
-    EntryMerged { turn: u64 }
-    Commented
-    Converted
     /// The new entry has its mark for automated pickup.
     EntryMarked
     /// A picture of an entry.
@@ -249,7 +250,7 @@ priv fn Model.take_in(mut m: Model, then: Then, status: u64, body: str) {
         }
         .Kept { name } => m.kept(name, status, body)
         .Answers { change } => m.answers_sent(change, status, body)
-        .Entry | .EntrySaved | .EntryMade { .. } | .EntryMarked | .EntryMerged { .. } | .Commented | .Converted | .EntryPicture { .. } => m.entry_heard(then, status, body)
+        .Entry { .. } | .EntrySaved { .. } | .EntryMade { .. } | .EntryMarked | .EntryMerged { .. } | .Commented { .. } | .Converted { .. } | .EntryPicture { .. } => m.entry_heard(then, status, body)
         // What could not be read is not old by that: it would be read again without end.
         .Flow { .. } => if is_good { m.shelve(then, body) } else if status != 0 { m.notice = corvi_core.refusal_of(status, body) }
         .FlowSent { change } => {

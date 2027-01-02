@@ -91,8 +91,8 @@ fn Model.new_entry_workflow(m: Model) -> str {
 
 /// The dialog of a new entry: an empty one for the project you are in or used last, unless one was begun before.
 fn Model.begin_backlog(mut m: Model) {
+    // While it is on its way it stays busy, or it could be added twice.
     m.new_entry.problem = ""
-    m.new_entry.is_busy = false
     m.lay_out(NEW_DETAILS, "markdown", "")
     if !m.has_new_entry() {
         m.clear_entry()

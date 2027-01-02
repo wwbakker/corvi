@@ -242,7 +242,7 @@ fn Model.unsaved_parts(m: Model) -> Vec<EntryPart> { if m.open_entry() is .Some(
 fn Model.has_comment_begun(m: Model) -> bool { !m.words(ENTRY_COMMENT).trim().is_empty() }
 
 /// Whether a new entry was begun. Closing its dialog keeps it.
-fn Model.has_new_entry(m: Model) -> bool { !(m.text(.EntryTitle).trim().is_empty() && m.words(NEW_DETAILS).trim().is_empty() && m.new_entry.enclosed.is_empty()) }
+fn Model.has_new_entry(m: Model) -> bool { m.new_entry.is_busy || !m.new_entry.made.is_empty() || !(m.text(.EntryTitle).trim().is_empty() && m.words(NEW_DETAILS).trim().is_empty() && m.new_entry.enclosed.is_empty()) }
 
 fn Model.conflicts(m: Model) -> Vec<EntryPart> { if m.open_entry() is .Some(one) { m.opened.conflicts(one, m.typed_parts()) } else { [] } }
 
@@ -313,10 +313,10 @@ fn Model.triage_deed(mut m: Model, move deed: TriageDeed) {
         }
         .SearchOthers(text) => m.over.other_search = move text
         .PickMerge(id) => if m.over.merging.contains(id) { m.over.merging.retain({ one => one != id }) } else { m.over.merging.push(move id) }
-        .Merge => if !m.over.merging.is_empty() && !m.opened.is_busy { m.ask_of_entry("POST", "/merge", std.json.encode(corvi_api.BacklogMerge { sources: m.over.merging.clone() }), .EntryMerged { turn: m.over.turn }) }
-        .DropComment(id) => m.ask_of_entry("DELETE", "/comments/${corvi_core.escaped(id)}", "", .Entry)
-        .PastePicture => m.picture_ask.is_wanted = true
-        .DropPicture(name) => if m.dialog() == .Some(.NewEntry) { m.new_entry.enclosed.retain({ one => one.name != name }) } else { m.ask_of_entry("DELETE", "/images/${corvi_core.escaped(name)}", "", .Entry) }
+        .Merge => if !m.over.merging.is_empty() && !m.opened.is_busy { m.ask_of_entry("POST", "/merge", std.json.encode(corvi_api.BacklogMerge { sources: m.over.merging.clone() }), .EntryMerged { entry: m.opened.id.clone(), turn: m.over.turn }) }
+        .DropComment(id) => m.ask_of_entry("DELETE", "/comments/${corvi_core.escaped(id)}", "", .Entry { entry: m.opened.id.clone() })
+        .PastePicture => if !m.is_picture_held() { m.picture_ask.is_wanted = true }
+        .DropPicture(name) => if m.is_picture_held() {} else if m.dialog() == .Some(.NewEntry) { m.new_entry.enclosed.retain({ one => one.name != name }) } else { m.ask_of_entry("DELETE", "/images/${corvi_core.escaped(name)}", "", .Entry { entry: m.opened.id.clone() }) }
         .ShowPicture(path) => {
             m.open_dialog(.EntryPicture)
             m.over.picture = move path
@@ -335,17 +335,17 @@ fn Model.triage_deed(mut m: Model, move deed: TriageDeed) {
 /// The workflows a change in this project can follow, or with an empty one in its workspace; none while they were not read.
 fn Model.workflows_in(m: Model, workspace: str, project: str) -> Vec<corvi_api.WorkflowChoice> { if m.shelf.wizards.get_view(wizard_key(workspace, project)) is .Some(it) { it.workflows.clone() } else { [] } }
 
-fn Model.mark_entry(mut m: Model, status: str) { m.ask_of_entry("PATCH", "", std.json.encode(corvi_api.BacklogPatch { status: .Some(status.clone()) }), .Entry) }
+fn Model.mark_entry(mut m: Model, status: str) { m.ask_of_entry("PATCH", "", std.json.encode(corvi_api.BacklogPatch { status: .Some(status.clone()) }), .Entry { entry: m.opened.id.clone() }) }
 
 fn Model.comment_entry(mut m: Model) {
     let text = m.words(ENTRY_COMMENT).trim()
     if text.is_empty() || m.opened.is_busy { return }
-    m.ask_of_entry("POST", "/comments", std.json.encode(corvi_api.NewComment { text }), .Commented)
+    m.ask_of_entry("POST", "/comments", std.json.encode(corvi_api.NewComment { text: text.clone() }), .Commented { entry: m.opened.id.clone(), text })
 }
 
 fn Model.delete_entry(mut m: Model) {
     m.settle()
-    m.ask_of_entry("DELETE", "", "", .Entry)
+    m.ask_of_entry("DELETE", "", "", .Entry { entry: m.opened.id.clone() })
     m.look_at_entry("")
 }
 
@@ -353,11 +353,13 @@ fn Model.delete_entry(mut m: Model) {
 fn Model.convert_entry(mut m: Model) {
     if m.opened.is_busy { return }
     if m.open_entry() is .Some(one) && corvi_core.inactive_change(one) is .Some(change) {
+        // It is activated already, from its own page.
+        if m.at_work.contains(change) { return }
         m.opened.is_busy = true
         m.opened.problem = ""
         return m.activate_change(change, m.has(.ConvertAgent), one.id)
     }
-    m.ask_of_entry("POST", "/convert", std.json.encode(corvi_api.BacklogConversion { starts_agent: m.has(.ConvertAgent) }), .Converted)
+    m.ask_of_entry("POST", "/convert", std.json.encode(corvi_api.BacklogConversion { starts_agent: m.has(.ConvertAgent) }), .Converted { entry: m.opened.id.clone() })
 }
 
 /// Whether closing the open entry loses nothing: no edits, no comment that is not posted, and nothing that a dialog asks.
@@ -386,7 +388,7 @@ fn Model.take_entry_picture(mut m: Model, name: str, data: Vec<u8>) {
     m.opened.is_busy = true
     m.opened.problem = ""
     m.wishes.push(Wish {
-        request: corvi_core.Request { method: "POST", path: entry_path(one.id, one.metadata.workspace, "/images", "name=${corvi_core.escaped(name)}"), data: data.clone() }, then: .Entry
+        request: corvi_core.Request { method: "POST", path: entry_path(one.id, one.metadata.workspace, "/images", "name=${corvi_core.escaped(name)}"), data: data.clone() }, then: .Entry { entry: one.id.clone() }
     })
 }
 
@@ -455,22 +457,45 @@ fn Model.entry_read(mut m: Model, id: str, status: u64, body: str) {
 /// The list has the entry as this answer says it is.
 priv fn Model.shelve_entry(mut m: Model, one: corvi_api.BacklogEntry) { for i in 0..m.shelf.entries.len() { if m.shelf.entries[i].id == one.id { m.shelf.entries[i] = one.clone() } } }
 
+/// The entry that an answer is about; empty for a new one, which has no id yet.
+priv fn Then.entry_of(t: Then) -> str {
+    match t { .Entry { entry } | .EntrySaved { entry } | .EntryMerged { entry, .. } | .Commented { entry, .. } | .Converted { entry } => entry.clone(), _ => "" }
+}
+
+/// What an entry that is not open is called in a notice.
+priv fn Model.name_of_entry(m: Model, id: str) -> str {
+    for one in m.shelf.entries { if one.id == id { return "“${one.description}”" } }
+    "The entry ${corvi_core.plain(id)}"
+}
+
+/// What went wrong with an entry is told on its page, and in a notice when that is not on screen.
+fn Model.tell_of_entry(mut m: Model, id: str, why: str) {
+    if m.opened.id == id { m.opened.problem = why.clone() }
+    if m.opened.id != id || !m.is_entry_shown() { m.notice = "${m.name_of_entry(id)}: $why" }
+}
+
+/// Whether the pictures have to stay as they are: those of a new entry, while they are sent one after another.
+priv fn Model.is_picture_held(m: Model) -> bool { m.dialog() == .Some(.NewEntry) && m.new_entry.is_busy }
+
 fn Model.entry_heard(mut m: Model, then: Then, status: u64, body: str) {
     let is_good = status >= 200 && status < 300
     if then is .EntryPicture { path } {
         if is_good { m.have_picture(path, body) }
         return
     }
-    let is_of_new = then is .EntryMade { .. } || then is .EntryMarked
-    if is_of_new { m.new_entry.is_busy = false } else { m.opened.is_busy = false }
+    let of = then.entry_of()
+    // The others are about the new one.
+    let is_of_new = of.is_empty()
+    let is_open = !is_of_new && m.opened.id == of
+    if is_of_new { m.new_entry.is_busy = false } else if is_open { m.opened.is_busy = false }
     m.outdate(.Backlog)
     if !is_good {
         let why = corvi_core.refusal_of(status, body)
-        let is_late = then is .EntryMerged { turn } && turn != m.over.turn
+        let is_late = then is .EntryMerged { turn, .. } && turn != m.over.turn
         if is_late { m.notice = "The entries were not merged: $why" }
         // What was closed meanwhile has no place for it.
         else if is_of_new { if m.dialog() == .Some(.NewEntry) { m.new_entry.problem = why } else { m.notice = why } }
-        else if m.opened.id.is_empty() { m.notice = why } else { m.opened.problem = why }
+        else { m.tell_of_entry(of, why) }
         return
     }
     let saved = if (try std.json.decode<corvi_api.BacklogEntry>(body)) is .Ok(one) {
@@ -479,9 +504,10 @@ fn Model.entry_heard(mut m: Model, then: Then, status: u64, body: str) {
         Option.Some(one)
     } else { Option<corvi_api.BacklogEntry>.None }
     match then {
-        .EntrySaved => if saved is .Some(one) { m.entry_saved(one) }
-        .Commented => if m.paper(ENTRY_COMMENT) is .Some(at) { m.papers[at].pad.put("") }
-        .EntryMerged { turn } => if turn == m.over.turn { m.settle() }
+        .EntrySaved { .. } => if saved is .Some(one) { m.entry_saved(one) }
+        // What you wrote since then stays.
+        .Commented { text, .. } => if is_open && m.words(ENTRY_COMMENT).trim() == text && m.paper(ENTRY_COMMENT) is .Some(at) { m.papers[at].pad.put("") }
+        .EntryMerged { turn, .. } => if turn == m.over.turn { m.settle() }
         .EntryMade { is_picture } => {
             if is_picture { if !m.new_entry.enclosed.is_empty() { let _ = m.new_entry.enclosed.remove(0) ?? return } }
             else if saved is .Some(one) {
@@ -496,19 +522,20 @@ fn Model.entry_heard(mut m: Model, then: Then, status: u64, body: str) {
             if saved is .Some(one) && one.pickup is .Some(it) { m.habits.pickup_workflow.insert(one.metadata.workspace.clone(), it.workflow.clone()) }
             m.finish_entry()
         }
-        .Converted => if (try std.json.decode<corvi_api.BacklogConverted>(body)) is .Ok(it) {
+        .Converted { .. } => if (try std.json.decode<corvi_api.BacklogConverted>(body)) is .Ok(it) {
             m.name_entry(mut it.entry)
             m.shelve_entry(it.entry)
             // What is unsaved is over the entry as it is now: a change has no mark for pickup any more.
             m.follow_entry()
             if it.agent_started == .Some(true) { m.hand_over(it.entry.id, it.change) }
+            else if it.agent_problem.is_empty() && !(is_open && m.is_entry_shown()) { m.notice = "The change ${corvi_core.plain(it.change)} is made." }
             else if it.agent_problem.is_empty() {
                 m.awaited = m.known_as(it.change)
                 m.awaited_of = ""
             }
             else {
                 // The change is made all the same: you stay to read why, and its button opens it.
-                m.opened.problem = "The change ${it.change} was made, but its agent did not start: ${it.agent_problem}"
+                m.tell_of_entry(of, "The change ${it.change} was made, but its agent did not start: ${it.agent_problem}")
                 if !it.agent_lacks.is_empty() { m.miss_builtin("The agent of ${it.change} did not start: its workspace has no ${it.agent_lacks}.", it.entry.metadata.workspace, it.agent_lacks) }
             }
         }

@@ -259,7 +259,7 @@ fn OpenedEntry.save(mut o: OpenedEntry, one: corvi_api.BacklogEntry, typed: Map<
     }
     if origin != (corvi_api.BacklogOriginPatch {}) { edit.metadata = .Some(origin) }
     o.sent = move parts
-    o.ask(one, "PATCH", "", std.json.encode(edit), .EntrySaved, mut out)
+    o.ask(one, "PATCH", "", std.json.encode(edit), .EntrySaved { entry: one.id.clone() }, mut out)
 }
 
 /// It is saved. What you typed meanwhile starts from what was stored; the answer is which parts take that over.

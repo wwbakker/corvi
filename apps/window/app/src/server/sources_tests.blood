@@ -438,7 +438,7 @@ test "an entry of another server makes place for the list when its change has an
     let id = m.shelf.entries[0].id.clone()
     assert id != "e1"
     m.update(.OpenEntry(id))
-    m.granted(.Converted, 201, "{\"entry\":$entry,\"changeId\":\"a\",\"agentStarted\":true}")
+    m.granted(.Converted { entry: m.opened.id.clone() }, 201, "{\"entry\":$entry,\"changeId\":\"a\",\"agentStarted\":true}")
     m.hearing = ""
     assert m.opened.id.is_empty() && m.notice.starts_with("The change a is made.")
 }
