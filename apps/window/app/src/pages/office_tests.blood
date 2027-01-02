@@ -91,7 +91,7 @@ test "a project's terminals are on its own page only, with the one in front that
     assert m.strip().is_empty() && m.open_owner() is .None
 }
 
-test "a project's files are its own and its workspace's, and a workspace's its own and what Corvi ships" {
+test "a project's files are its own and its workspace's, a workspace's its own, and both have the examples" {
     let m = with_web()
     let old = record_of("old", "Old", "").replace("\"archived\":false", "\"archived\":true")
     m.office_heard(.Listed { workspace: "oss" }, 200, "{\"projects\":[$old,${record_of("web", "Web", "")}]}")
@@ -103,7 +103,14 @@ test "a project's files are its own and its workspace's, and a workspace's its o
         for one in m.tree_rows(b) { told.push("${one.name}${if m.cabinet.browses[b].is_closed(one.path) { " (fixed)" } else { "" }}, ") }
         told.push("; ")
     }
-    std.test.assert_eq("places", told, "Web, Open, ; Open, Built-in (fixed), ; ")
+    std.test.assert_eq("places", told, "Web, Open, Examples (fixed), ; Open, Examples (fixed), ; ")
+    // A project called as the folder of the examples has one of its own.
+    m.office_heard(.Listed { workspace: "oss" }, 200, "{\"projects\":[$old,${record_of("web", "Examples", "")}]}")
+    // By name it comes before the other.
+    m.update(.Go(.Project { at: 0, view: .Files }))
+    m.follow()
+    std.test.assert_eq("its name", m.cabinet.browses[m.browse() ?? 99].mounts[0].name, "Examples (web)")
+    m.office_heard(.Listed { workspace: "oss" }, 200, "{\"projects\":[$old,${record_of("web", "Web", "")}]}")
     // What is open in a project stays open when it gets another name, also that of its workspace.
     m.update(.Go(.Project { at: 1, view: .Files }))
     m.follow()
@@ -111,6 +118,27 @@ test "a project's files are its own and its workspace's, and a workspace's its o
     m.office_heard(.Listed { workspace: "oss" }, 200, "{\"projects\":[$old,${record_of("web", "Open", "")}]}")
     m.follow()
     assert m.cabinet.browses[m.browse() ?? 99].open == ["Open/a", "Open (oss)/b"]
+}
+
+test "an example is copied into a project from the project's own files, and a copy there leads to its example" {
+    let m = on_web(.Files)
+    let project = project_root(m.projects[0])
+    m.config_heard(.Index { of: corvi_core.root_query(corvi_api.FileRoot { tag: "builtin" }) }, 200, index_with(["plan.step.md"]))
+    m.config_heard(.Index { of: corvi_core.root_query(project) }, 200, "{\"files\":[{\"path\":\"own/plan.step.md\",\"type\":\"step\",\"id\":\"own/plan\",\"key\":\"project:own/plan\",\"builtin\":{\"key\":\"builtin:plan\",\"same\":true}}]}")
+    let _ = m.sent()
+    let b = m.browse() ?? 99
+    assert m.cabinet.browses[b].is_locked("Examples/plan.step.md")
+    assert m.copy_places(b, "Examples/plan.step.md").any({ it => it.name == "Web" })
+    // The filter lists files of folders that were not opened too.
+    m.update(.Type { field: .FileFilter, text: "plan" })
+    m.update(.Files(.Menu { path: "Web/own/plan.step.md", from: .Pointer { x: 10.0, y: 10.0 } }))
+    assert m.hung is .Some(it) && it.menu.items.any({ one => one.name == "Open the example" })
+    m.update(.CloseMenu)
+    m.update(.Config(.Follow("Examples/plan.step.md")))
+    assert m.open_path() == "Examples/plan.step.md" && m.open_project() == .Some(0)
+    let _ = m.sent()
+    m.update(.Config(.CopyTo { path: "Examples/plan.step.md", to: project }))
+    assert m.sent().contains("POST /config/builtins?workspace=oss {\"root\":{\"_tag\":\"project\"")
 }
 
 test "the page beside a project's terminal goes away and comes back" {
@@ -271,13 +299,17 @@ test "the list of files in a project's settings says when they were not read, an
     d.m.update(.Go(.Project { at: 1, view: .Settings }))
     let shown = "body/page/work/behind/sheet/panes/view/shown/scroll/settings"
     d.show()
-    assert d.is_there("$shown/none0") && d.is_there("$shown/none1")
+    assert d.is_there("$shown/none0") && d.is_there("$shown/none1") && !d.is_there("$shown/none2")
     let of = corvi_core.root_query(project_root(d.m.projects[1]))
     d.m.config_heard(.Index { of: of.clone() }, 500, "{\"error\":\"no such folder\"}")
     d.show()
     assert d.is_there("$shown/unread0") && !d.is_there("$shown/none0") && d.is_there("$shown/none1")
     d.m.config_heard(.Index { of }, 200, index_with([]))
     d.m.config_heard(.Index { of: corvi_core.root_query(workspace_root("oss")) }, 200, index_with([]))
+    // An example does not count in the project.
+    d.m.config_heard(.Index { of: corvi_core.root_query(corvi_api.FileRoot { tag: "builtin" }) }, 200, index_with(["brief.prompt.md"]))
+    d.show()
+    assert d.is_there("$shown/prompt/none")
     d.m.follow()
     let _ = d.m.sent()
     d.m.update(.Config(.New("script")))

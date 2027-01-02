@@ -1,7 +1,7 @@
 /// The files of the configuration, and what they come to.
 namespace corvi_api
 
-/// The built-in file that a workspace's own is a copy of, and whether it still says the same.
+/// The example that a workspace's own is a copy of, and whether it still says the same.
 @derive(std.Json, Eq, Show)
 pub struct Original { key: str, same: bool }
 

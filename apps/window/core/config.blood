@@ -37,7 +37,7 @@ pub fn is_checkout_config(path: str) -> bool {
     if kind.is_empty() { false } else if is_reason { path.starts_with("docs/") } else { path.starts_with(".corvi/") && path != ".corvi/SKILL.md" }
 }
 
-/// The name of the built-in that a file is a copy of, in the folder with those.
+/// The name of the example that a file is a copy of, in the folder with those.
 pub fn original_of(f: corvi_api.ConfigFile) -> Option<str> {
     let it = f.builtin.clone() ?? return .None
     let name = it.key.strip_prefix("builtin:") ?? return .None

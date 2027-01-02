@@ -83,7 +83,7 @@ pub enum SettingDeed {
     DropVariable(u64)
     AddContext
     RemoveContext
-    /// Whether the new workspace on screen gets Corvi's built-in files.
+    /// Whether the new workspace on screen gets Corvi's examples.
     WithBuiltins(bool)
     /// Another server has the workspace of this scope. Its settings are there, so those here go.
     HostElsewhere
@@ -157,10 +157,10 @@ priv fn Preferences.is_new_at(f: Preferences, at: u64) -> bool {
     (id.is_empty() || !f.has_files_of(id)) && corvi_text.json_at(f.draft, ["workspaces", "$at", "remote"]) is .None
 }
 
-/// Whether the workspace on screen is asked about Corvi's built-in files: only a new one is.
+/// Whether the workspace on screen is asked about Corvi's examples: only a new one is.
 fn Preferences.is_new(f: Preferences) -> bool { if f.scope is .Some(at) { at < f.contexts().len() && f.is_new_at(at) } else { false } }
 
-/// The workspaces that the draft makes, and that get Corvi's built-in files: their ids and names.
+/// The workspaces that the draft makes, and that get Corvi's examples: their ids and names.
 priv fn Preferences.to_fill(f: Preferences) -> Vec<(str, str)> {
     let out: Vec<(str, str)> = []
     let all = f.contexts()

@@ -1,10 +1,10 @@
-/// A workspace's file beside the built-in it is a copy of: as one text, or as two next to each other. It is the text that the
-/// editor has, with rows between its lines for what the built-in says, so it is typed in and saved as there. What the built-in
+/// A workspace's file beside the example it is a copy of: as one text, or as two next to each other. It is the text that the
+/// editor has, with rows between its lines for what the example says, so it is typed in and saved as there. What the example
 /// says at a difference can take the place of what this file says there.
 namespace corvi_desktop
 
-/// The name of the built-in's text.
-const SHIPPED: str = "compared built-in"
+/// The name of the example's text.
+const SHIPPED: str = "compared example"
 
 /// What lies between the lines of two texts, and which lines are only in one of them.
 struct CompareLay { own: Vec<Gap> = [], shipped: Vec<Gap> = [], own_lit: Vec<(u64, u64)> = [], shipped_lit: Vec<(u64, u64)> = [] }
@@ -12,7 +12,7 @@ struct CompareLay { own: Vec<Gap> = [], shipped: Vec<Gap> = [], own_lit: Vec<(u6
 /// What the comparison on screen was laid out for: `key` is of both texts and their widths.
 struct Compared { name: str = "", key: str = "", top: f32 = 0.0 }
 
-/// A difference: which lines of this file it is, and what the built-in has there.
+/// A difference: which lines of this file it is, and what the example has there.
 struct Difference { from: u64, count: u64, shipped: Vec<str> }
 
 fn differences(lines: [(corvi_core.Side, str)]) -> Vec<Difference> {
@@ -41,8 +41,8 @@ priv fn add_row(mut gaps: Vec<Gap>, line: u64, row: GapRow) {
     if n > 0 && gaps[n - 1].line == line { gaps[n - 1].rows.push(row.clone()) } else { gaps.push(Gap { line, rows: [row.clone()] }) }
 }
 
-/// Lay two texts out, the built-in's `cols.0` letters wide and this file's `cols.1`. Beside each other the same lines are in the same
-/// rows, and a line that was changed is beside what it was. In one text the built-in's lines are above the ones that took their place.
+/// Lay two texts out, the example's `cols.0` letters wide and this file's `cols.1`. Beside each other the same lines are in the same
+/// rows, and a line that was changed is beside what it was. In one text the example's lines are above the ones that took their place.
 fn compare_lay(lines: [(corvi_core.Side, str)], is_beside: bool, cols: (u64, u64)) -> CompareLay {
     let out = CompareLay {}
     let (a, b, nth, i): (u64, u64, u64, u64) = (0, 0, 0, 0)
@@ -85,7 +85,7 @@ fn compare_lay(lines: [(corvi_core.Side, str)], is_beside: bool, cols: (u64, u64
     out
 }
 
-/// The name of the file that is compared on screen, once the built-in was read; empty when there is none.
+/// The name of the file that is compared on screen, once the example was read; empty when there is none.
 priv fn Model.compared_name(m: Model) -> str {
     if m.config.compared.is_empty() || m.config.compared != m.open_path() || m.paper(SHIPPED) is .None { return "" }
     let .Some(b) = m.browse() else { return "" }
@@ -148,11 +148,11 @@ fn Model.go_to_difference(mut m: Model, is_back: bool) {
     if m.paper(m.compare.name) is .Some(at) { m.papers[at].pad.go_to_head(is_back, Room {}.grid()) }
 }
 
-/// Put what the built-in says at a difference in the place of what is here. It can be undone, and is kept by Save.
+/// Put what the example says at a difference in the place of what is here. It can be undone, and is kept by Save.
 fn Model.take_shipped(mut m: Model, nth: u64) {
     let .Some(b) = m.browse() else { return }
-    let .Some(built_in) = m.paper(SHIPPED) else { return }
-    let shipped = m.papers[built_in].pad.text.clone()
+    let .Some(example) = m.paper(SHIPPED) else { return }
+    let shipped = m.papers[example].pad.text.clone()
     let .Some(at) = m.paper(m.cabinet.browses[b].name_of(m.open_path())) else { return }
     let own = m.papers[at].pad.text.clone()
     let found = differences(corvi_core.compare_lines(shipped, own).view_of())
@@ -179,20 +179,20 @@ fn Model.take_shipped(mut m: Model, nth: u64) {
 }
 
 fn compare_view(m: Model, p: Palette, name: str, mut v: ui.View<Msg>) {
-    let (Some(at), Some(built_in)) = (m.paper(name), m.paper(SHIPPED)) else {
+    let (Some(at), Some(example)) = (m.paper(name), m.paper(SHIPPED)) else {
         prose(mut v, "nothing", "Reading…", 13.0, p.muted)
         return
     }
     let is_beside = m.has(.CompareBeside)
-    let is_same = m.papers[at].pad.text == m.papers[built_in].pad.text
-    prose(mut v, "about", if is_same { "No differences: this file says what the built-in says." } else if is_beside { "The built-in is on the left, this file on the right." } else { "Red is what the built-in says, green what this file says there." }, 12.0, p.muted)
+    let is_same = m.papers[at].pad.text == m.papers[example].pad.text
+    prose(mut v, "about", if is_same { "No differences: this file says what the example says." } else if is_beside { "The example is on the left, this file on the right." } else { "Red is what the example says, green what this file says there." }, 12.0, p.muted)
     let st = v.style(ui.Style { clip_children: true, ..well_style(p) })
     v.col("paper", ui.Box { w: .Fill, h: .Fill, style: st }) { mut v =>
         let cell = v.measure_text("MMMMMMMMMM", ui.Font.sized(PAD_PT, p.mono)) / 10.0
         paper_tops(m, p, at, cell, mut v)
-        if m.hunt.paper == SHIPPED { hunt_bar(m, p, built_in, cell, mut v) }
+        if m.hunt.paper == SHIPPED { hunt_bar(m, p, example, cell, mut v) }
         if !is_beside { own_side(m, p, at, cell, mut v) } else { v.row("sides", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-            v.col("built-in", ui.Box { w: .Fill, h: .Fill }) { mut v => pad_box(m, p, built_in, "The built-in", cell, mut v) { _v => {} } }
+            v.col("example", ui.Box { w: .Fill, h: .Fill }) { mut v => pad_box(m, p, example, "The example", cell, mut v) { _v => {} } }
             let line = v.style(ui.Style { bg: .Some(p.line) })
             v.rect("between", ui.Box { w: .Fixed(1.0), h: .Fill, style: line })
             v.col("own", ui.Box { w: .Fill, h: .Fill }) { mut v => own_side(m, p, at, cell, mut v) }
@@ -208,7 +208,7 @@ priv fn own_side(m: Model, p: Palette, at: u64, cell: f32, mut v: ui.View<Msg>) 
         let layer = v.style(ui.Style { blocks_input: false })
         for (nth, y) in m.papers[at].pad.heads_shown(Room { cell }.grid()) {
             v.col("take-$nth", ui.Box { w: .Fill, h: .Fill, align: .End, pad: ui.Insets { left: 0.0, top: y, right: 18.0, bottom: 0.0, specified: true }, style: layer }) { mut v =>
-                link_to(mut v, p, "take", "Use the built-in's", .Config(.TakeShipped(nth)))
+                link_to(mut v, p, "take", "Use the example's", .Config(.TakeShipped(nth)))
                 // It is in a text, and no part of it.
                 v.cursor(.Pointer)
             }

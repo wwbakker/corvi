@@ -22,7 +22,7 @@ pub fn realm_of(root: Root) -> Option<corvi_configuration.Realm>
 /// Copies one file that Corvi ships into a workspace or a project, or all that it does not have yet. Answers which.
 pub fn copy_builtins(root: Root, file: Option<str>) -> Vec<str>
     needs { corvi_changes.Changes, corvi_changes.Projects, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
-    let refused = corvi_base.wrong("built-in files are copied into a workspace or a project")
+    let refused = corvi_base.wrong("examples are copied into a workspace or a project")
     if !(root is .Workspace { .. } || root is .Project { .. }) { fail refused }
     let realm = realm_of(root)? ?? fail refused
     // A closed project is not written in, and a workspace's folder may still have to be made.

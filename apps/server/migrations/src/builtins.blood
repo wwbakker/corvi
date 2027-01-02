@@ -166,7 +166,7 @@ fn report_other(workspace: corvi_settings.Workspace, files: [corvi_configuration
             if corvi_configuration.is_twin(file, one) && file.text != one.text {
                 reports.push(Report {
                     title: "${file.relative} of ${workspace.name} is used now where Corvi's own was chosen"
-                    detail: "The two differ. Configuration compares them: take over from the built-in what you want."
+                    detail: "The two differ. Configuration compares them: take over from the example what you want."
                 })
             }
         }

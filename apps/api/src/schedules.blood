@@ -94,7 +94,7 @@ pub struct SetupScript {
 pub struct ScheduleSuggestion {
     target: ScheduleTarget
     label: str
-    /// The built-in file to copy into the workspace first; empty when the target is there.
+    /// The example to copy into the workspace first; empty when the target is there.
     @std.Json(omit_empty) copy: str = ""
 }
 

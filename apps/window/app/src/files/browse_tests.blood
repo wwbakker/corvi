@@ -87,6 +87,15 @@ test "a file is made, renamed with what is open, copied into a checkout, and del
     assert m.sent() == "DELETE /files?root=checkout&change=a&repo=%2Fr%2Fweb&file=a.ts&revision=d1 \n"
 }
 
+test "a repository called as the folder of the examples has files of its own, and no example" {
+    let m = on_change()
+    m.changes[0].specs = [corvi_api.CheckoutSpec { path: "/r/$EXAMPLES" }]
+    m.update(.Go(.Change { at: 0, view: .Files }))
+    m.follow()
+    let path = "$EXAMPLES/.corvi/greet.prompt.md"
+    assert m.cabinet.browses[0].spot(path) is .Some(_) && !m.cabinet.browses[0].is_locked(path) && !m.is_example(0, path)
+}
+
 test "records of a change and its checkouts stay where they are" {
     let m = on_files()
     let b = m.cabinet.browses[0].clone()

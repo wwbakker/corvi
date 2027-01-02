@@ -357,7 +357,7 @@ A click on a workspace opens its page. The buttons at the right edge are its vie
 - **Projects**: the open projects, each with a mark while an agent works or waits in it, and the closed ones. **New project** and
   **Import…** make one.
 - **Files**: [all files of the workspace](configuration.md#the-configuration-files), such as its workflows, prompts, scripts and profiles, and what Corvi ships
-  ([Built-in](configuration.md#the-built-in-files)) to copy from.
+  ([Examples](configuration.md#the-examples)) to copy from.
 - **Settings**: the workspace's own [settings](#settings), among them what the
   [orchestrators](#automated-pickup-and-the-orchestrator) of its projects may do together.
 
@@ -376,6 +376,7 @@ change in the project, renames or closes it, and has its scripts and prompts.
   the wizard with the project and its repositories filled in; a draft you had begun keeps what it has, and gets only what it lacks.
 - **Files**: the files of the project and, under them, those of its workspace, which count for it too. Where both have a file of
   one name, the workspace's says **project's is used**. A change to a file of the workspace is a change for all of its projects.
+  Last are the [examples](configuration.md#the-examples) that come with Corvi, to copy from.
   Scripts, prompts, workflows, profiles and skills are [configuration](configuration.md#the-configuration-files).
 - **Schedules**: what Corvi starts by itself in this project ([schedules](#schedules)).
 - **Feedback**: the pickup of this project's marked feedback, which its agent turns into changes
