@@ -15,12 +15,17 @@ enum Selected {
     Open
     /// The changes in no project of this workspace. They have no page, so that of the workspace is open.
     Loose(str)
+    /// The row over the inactive changes, by what it is folded. It has no page either.
+    Inactive(str)
 }
 
 /// The key of the tree. What is in it has numbers by where it is there, and not one after the other.
 const TREE_KEY: str = "Q"
 
-priv fn Branch.depth(b: Branch) -> u64 { match b { .Workspace(_) => 0, .Project(_) | .Loose(_) | .Closed(_) => 1, .Draft | .Change(_) => 2 } }
+priv fn Branch.depth(b: Branch) -> u64 { match b { .Workspace(_) => 0, .Project(_) | .Loose(_) | .Closed(_) => 1, .Draft | .Change(_) | .Inactive(_) | .LooseInactive(_) => 2, .Resting(_) => 3 } }
+
+/// Whether nothing can be under it.
+priv fn is_last(b: Branch) -> bool { b is .Draft | .Change(_) | .Resting(_) | .Closed(_) }
 
 fn place_in(rows: [Branch], one: Branch) -> Option<u64> {
     for i in 0..rows.len() { if rows[i] == one { return .Some(i) } }
@@ -55,7 +60,7 @@ priv fn is_stop(b: Branch) -> bool { !(b is .Draft | .Closed(_)) }
 priv fn down_from(rows: [Branch], of: Option<Branch>) -> Option<Branch> {
     let at = of
     for _ in 0..3 {
-        let all: Vec<Branch> = [one for one in inside(rows, at) if !(one is .Closed(_))]
+        let all: Vec<Branch> = [one for one in inside(rows, at) if !(one is .Closed(_) | .Inactive(_) | .LooseInactive(_))]
         if all.len() != 1 || !is_stop(all[0]) { break }
         at = .Some(all[0])
     }
@@ -69,13 +74,14 @@ fn Model.selected_in(m: Model, rows: [Branch]) -> Option<Branch> {
     let one: Branch = match m.leader.selected {
         .All => return .None
         .Loose(workspace) => .Loose((try m.workspace_ids.index_of(workspace)).ok()?)
-        .Open => if m.open_change() is .Some(at) { .Change(at) } else if m.open_project() is .Some(at) { .Project(at) } else { .Workspace(m.open_workspace()?) }
+        .Inactive(key) => rows[rows.find_index({ row => m.fold_key(row) == .Some(key.clone()) })?]
+        .Open => if m.open_change() is .Some(at) { if m.changes[at].state is .Inactive { .Resting(at) } else { .Change(at) } } else if m.open_project() is .Some(at) { .Project(at) } else { .Workspace(m.open_workspace()?) }
     }
     if place_in(rows, one) is .Some(_) { .Some(one) } else { .None }
 }
 
 /// What the next number picks. A change has nothing under it, so there it picks another one beside it.
-fn numbered_under(rows: [Branch], on: Option<Branch>) -> Vec<Branch> { if on is .Some(one) && one.depth() == 2 { inside(rows, outside(rows, one)) } else { inside(rows, on) } }
+fn numbered_under(rows: [Branch], on: Option<Branch>) -> Vec<Branch> { if on is .Some(one) && is_last(one) { inside(rows, outside(rows, one)) } else { inside(rows, on) } }
 
 /// The numbers that pick something now, and those of the number after that.
 struct TreeNumbers { now: Vec<(Branch, str)>, then: Vec<(Branch, str)> }
@@ -87,7 +93,7 @@ fn Model.tree_numbers(m: Model, rows: [Branch]) -> TreeNumbers {
     for i in first..all.len() {
         if i >= first + TEN { break }
         out.now.push((all[i], cap_number(i)))
-        if all[i].depth() == 2 { continue }
+        if is_last(all[i]) { continue }
         let under = inside(rows, .Some(all[i]))
         for n in 0..under.len() { if n < TEN { out.then.push((under[n], cap_number(n))) } }
     }
@@ -104,30 +110,35 @@ fn branch_id(b: Branch) -> ui.Id {
         .Project(i) => ("project", i)
         .Loose(i) => ("loose", i)
         .Change(i) => ("change", i)
+        .Inactive(i) => ("inactive", i)
+        .LooseInactive(i) => ("loose-inactive", i)
+        .Resting(i) => ("resting", i)
         .Closed(i) => ("closed", i)
         .Draft => return under("$LISTED/tree/draft/row")
     }
     under("$LISTED/tree/$kind").index(at).child("row")
 }
 
-/// The page that a row opens, or for what is in no project the one around it.
+/// The page that a row opens, or for one without a page the one around it.
 fn Model.page_of_branch(m: Model, b: Branch) -> Option<Screen> {
     match b {
-        .Workspace(at) | .Loose(at) => .Some(.Workspace { at, view: m.workspace_view_kept(at) })
-        .Project(at) => .Some(.Project { at, view: m.project_view_kept(at) })
-        .Change(at) => .Some(.Change { at, view: m.view_kept(at) })
+        .Workspace(at) | .Loose(at) | .LooseInactive(at) => .Some(.Workspace { at, view: m.workspace_view_kept(at) })
+        .Project(at) | .Inactive(at) => .Some(.Project { at, view: m.project_view_kept(at) })
+        .Change(at) | .Resting(at) => .Some(.Change { at, view: m.view_kept(at) })
         .Closed(at) => .Some(.Workspace { at, view: .Projects })
         .Draft => .Some(.NewIdea)
     }
 }
 
 /// By what a row is folded, when something is under it.
-priv fn Model.fold_key(m: Model, b: Branch) -> Option<str> {
+fn Model.fold_key(m: Model, b: Branch) -> Option<str> {
     if m.is_empty(b) { return .None }
     match b {
         .Workspace(i) => .Some(m.workspace_ids[i].clone())
         .Project(i) => .Some(m.project_key(i))
         .Loose(i) => .Some(loose_key(m.workspace_ids[i]))
+        .Inactive(i) => .Some(inactive_key(m.project_key(i)))
+        .LooseInactive(i) => .Some(inactive_key(loose_key(m.workspace_ids[i])))
         _ => .None
     }
 }
@@ -200,7 +211,11 @@ fn Model.select_in_tree(mut m: Model, row: Branch, mut cmds: ui.Cmds<Msg>) {
     m.leader.group = TREE_KEY
     // Going to a page puts it away, and the keys are about what is in it.
     m.drawer = m.is_narrow()
-    m.leader.selected = if row is .Loose(i) { .Loose(m.workspace_ids[i].clone()) } else { .Open }
+    m.leader.selected = match row {
+        .Loose(i) => .Loose(m.workspace_ids[i].clone())
+        .Inactive(_) | .LooseInactive(_) => if m.fold_key(row) is .Some(key) { .Inactive(key) } else { .Open }
+        _ => .Open
+    }
     m.leave_out(steps, was_passing)
     let rows = m.tree()
     let .Some(on) = m.selected_in(rows) else { return }

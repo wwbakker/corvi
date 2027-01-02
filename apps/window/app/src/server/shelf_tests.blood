@@ -161,9 +161,9 @@ test "a change that is opened again has its subagents and its shelves again" {
 
 test "a page asks once, and again after the news it goes by" {
     let m = real()
-    m.update(.Go(.Questions))
+    m.update(.Go(.Archive))
     m.follow()
-    assert m.sent() == "GET /workflow-pointers \nGET /questions?workspace=* \nGET /projects?workspace=default \nGET /pages?workspace=default \nGET /power \nGET /app/update \nGET /terminals/host \nGET /settings \nGET /changes/a/summary \nGET /changes/b/summary \n"
+    assert m.sent() == "GET /workflow-pointers \nGET /questions?workspace=* \nGET /projects?workspace=default \nGET /pages?workspace=default \nGET /power \nGET /app/update \nGET /terminals/host \nGET /changes \nGET /settings \nGET /changes/a/summary \nGET /changes/b/summary \n"
     m.follow()
     assert m.sent() == ""
     m.outdate(.Questions)
@@ -171,20 +171,20 @@ test "a page asks once, and again after the news it goes by" {
     assert m.sent() == "GET /questions?workspace=* \n"
     m.outdate_all("")
     m.follow()
-    assert m.sent() == "GET /workflow-pointers \nGET /questions?workspace=* \nGET /projects?workspace=default \nGET /pages?workspace=default \nGET /power \nGET /app/update \nGET /terminals/host \nGET /settings \nGET /changes/a/summary \nGET /changes/b/summary \n"
+    assert m.sent() == "GET /workflow-pointers \nGET /questions?workspace=* \nGET /projects?workspace=default \nGET /pages?workspace=default \nGET /power \nGET /app/update \nGET /terminals/host \nGET /changes \nGET /settings \nGET /changes/a/summary \nGET /changes/b/summary \n"
 }
 
 test "questions show what is recommended or was answered, those that wait for you first" {
     let m = real()
     m.reads(.Questions, TWO)
-    assert m.open_questions() == 1
+    assert m.waiting().questions == 1
     assert m.questions[0].text == "Which?" && m.questions[0].chosen == 1 && m.questions[0].waits
     assert m.questions[1].text == "Done?" && m.questions[1].chosen == 1 && m.questions[1].sent
 }
 
 test "what was picked stays while the questions are read again, and is sent with the untouched ones" {
     let m = real()
-    m.update(.Go(.Questions))
+    m.update(.Go(.Change { at: m.place_of("a") ?? 9, view: .Questions }))
     let _ = m.sent()
     m.reads(.Questions, TWO)
     m.update(.Choose { question: 0, option: 2 })

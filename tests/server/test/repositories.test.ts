@@ -3,6 +3,7 @@ import { beforeAll, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { mkdir, realpath, rename, rm, symlink } from "node:fs/promises";
 import { join } from "node:path";
+import type { Answer } from "../src/api.ts";
 import { git, remoteOf, repository, repositoryWithRemote } from "../src/repositories.ts";
 import { suite } from "../src/suite.ts";
 
@@ -189,6 +190,21 @@ test("a change gets its checkout while something else fetches in the repository"
   expect(made.body.provision.filter(({ ok }: { ok: boolean }) => !ok)).toEqual([]);
   const head = await git(join(corvi.root(), "changes", "RP-5", "busy"), "rev-parse", "HEAD");
   expect(head).toBe(await git(colleague, "rev-parse", "HEAD"));
+});
+
+test("a repository that is used where it is stays, and is not edited for an inactive change", async () => {
+  const path = await repositoryWithRemote(corvi.root(), "resting");
+  const checkouts = [{ ...own(path), location: "original" }];
+  expect((await api.post("/api/changes", { id: "REST-1", checkouts })).status).toBe(201);
+  const root = { _tag: "checkout", change: "REST-1", repo: path };
+  const create = (file: string, where: object): Promise<Answer> =>
+    api.post("/api/files/create", { root: where, file, kind: "file" });
+  expect((await create("before.txt", root)).status).toBe(200);
+  expect((await api.post("/api/changes/REST-1/deactivate", {})).status).toBe(200);
+  const refused = await create("after.txt", root);
+  expect([refused.status >= 400, refused.body.error]).toEqual([true, expect.stringContaining("inactive")]);
+  expect((await create("notes.md", { _tag: "change", change: "REST-1" })).status).toBe(200);
+  expect(existsSync(join(path, "before.txt"))).toBe(true);
 });
 
 test("a repository can also be used where it is, or as a clone that stands by itself", async () => {

@@ -289,7 +289,7 @@ pub fn checkouts_view(change: Change) -> Vec<corvi_api.CheckoutState> needs { co
 
 /// The checkouts of a change as they are on disk.
 pub fn repositories_view(change: Change) -> Vec<corvi_api.CheckoutFacts> needs { corvi_base.Commands, std.sys.Fs } {
-    let state = if change.is_finished() { "Archived" } else { "Active" }
+    let state = if change.is_finished() { "Archived" } else if change.is_active() { "Active" } else { "Inactive" }
     let all: Vec<corvi_api.CheckoutFacts> = []
     for checkout in change.checkouts {
         let place = change.place_of(checkout)
@@ -324,7 +324,7 @@ fn remove(change: Change, checkout: Checkout) -> Vec<str> needs { Sessions, corv
     }
     let removed: Result<Vec<str>, corvi_base.Refusal> = try {
         let notes: Vec<str> = Sessions.let_go(place)?.map { it => "${checkout.name()}: $it" }
-        if checkout.is_clone { corvi_git.remove_clone(place)? } else { corvi_git.remove_worktree(checkout.path, place)? }
+        if checkout.is_clone { corvi_git.remove_clone(place, if checkout.branch == .Own { change.branch } else { "" })? } else { corvi_git.remove_worktree(checkout.path, place)? }
         notes
     }
     if removed is .Err(refusal) { tell(change, "removal.failed", "The checkout of ${checkout.name()} could not be removed", "$place: ${refusal.message()}") }
@@ -356,6 +356,8 @@ pub enum Chosen {
 /// that did not get to its end before or its folder was deleted.
 pub fn set_checkouts(change: Change, wanted: [Checkout], can_force: bool) -> Chosen
     needs { Changes, Sessions, corvi_base.Commands, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { corvi_base.Refusal } {
+    // It has no checkouts now, and its uncommitted work is on a shelf of each of these.
+    if change.state == .Inactive { must_be_active(change)? }
     let going: Vec<Checkout> = []
     for one in change.checkouts { if !std.slice.to_vec(wanted).any({ it => it.is_same(one) }) { going.push(one.clone()) } }
     let lock = checkouts_of(change)

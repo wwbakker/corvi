@@ -69,6 +69,22 @@ pub struct Restored { repository: str, outcome: ApplyShelfResult }
 pub struct ChangeReopened { change: Change, provision: Vec<Provision>, refresh: Vec<Refreshed>, restored: Vec<Restored> }
 
 @derive(std.Json, Eq, Show)
+pub struct Activation { @std.Json(rename: "startAgent") starts_agent: bool = false }
+
+/// What `ChangeReopened` says, and what became of an agent when one was asked for.
+@derive(std.Json, Eq, Show)
+pub struct ChangeActivated {
+    change: Change
+    provision: Vec<Provision>
+    refresh: Vec<Refreshed>
+    restored: Vec<Restored>
+    @std.Json(rename: "agentStarted", omit_empty) agent_started: Option<bool> = .None
+    @std.Json(rename: "agentProblem", omit_empty) agent_problem: str = ""
+    /// The file that Corvi ships and for want of which the agent did not start.
+    @std.Json(rename: "agentLacks", omit_empty) agent_lacks: str = ""
+}
+
+@derive(std.Json, Eq, Show)
 pub struct ChangeCompleted { change: Change, notes: Vec<str> }
 
 @derive(std.Json, Eq, Show)
@@ -121,7 +137,7 @@ pub struct Tab { id: str, title: str, extension: str, @std.Json(omit_empty) layo
 @derive(std.Json, Eq, Show)
 pub struct Tabs { tabs: Vec<Tab> }
 
-/// What a change that ended leaves to say.
+/// What a change that ended, or was made inactive, leaves to say.
 @derive(std.Json, Eq, Show)
 pub struct ChangeCancelled { change: Change, @std.Json(omit_empty) notes: Vec<str> = [], loose: Vec<str> = [] }
 

@@ -31,9 +31,9 @@ fn close(project: corvi_projects.Project, window: str) needs { corvi_terminals.T
 /// What of the last run is not finished, with the change when it is one; empty when all is.
 fn unfinished(project: corvi_projects.Project, target: Target, last: corvi_api.ScheduleRun) -> (str, str) needs { corvi_changes.Changes, corvi_terminals.Terminals, std.sys.Clock } fails { corvi_base.Refusal } {
     for id in last.changes {
-        // One that is gone holds nothing up.
+        // One that is gone holds nothing up, and neither does one that was made inactive.
         let change = corvi_changes.Changes.find(id)? ?? continue
-        if !change.is_finished() { return ("a change of an earlier run is still open: ${change.name()}", id.clone()) }
+        if change.is_active() { return ("a change of an earlier run is still open: ${change.name()}", id.clone()) }
     }
     // It ran in a change, or an earlier Corvi gave it to an agent that also had other work: no terminal here is its own.
     if last.window.is_empty() { return ("", "") }

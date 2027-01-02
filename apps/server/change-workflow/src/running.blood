@@ -142,7 +142,7 @@ const MOVED_ON: str = "the workflow moved on meanwhile"
 /// Does what there is to do now in the workflow of a change. Answers whether it has to be looked at again.
 fn do_step(id: str, is_late: bool) -> bool needs { Running, corvi_base.News, std.sys.Clock } fails { corvi_base.Refusal } {
     let change = corvi_changes.Changes.find(id)? ?? return false
-    if change.is_finished() { return false }
+    if !change.is_active() { return false }
     // Looked at after its record: what is being reopened says early that it is open.
     if corvi_changes.is_between(change) { return true }
     let env = workspace_of(change).scope.env.clone()

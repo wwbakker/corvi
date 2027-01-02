@@ -374,6 +374,12 @@ test("what happened is all in the events, and then the change ends", async () =>
   const plain = await run(cancel);
   expect([plain.code, plain.out.includes("stuck")]).toEqual([0, false]);
   expect((await api.post("/api/changes/OP-2/reopen")).status).toBe(200);
+  noted(["change", "deactivate"]);
+  noted(["change", "activate"]);
+  expect((await run(["--change", "OP-2", "change", "deactivate"])).out).toStartWith("made OP-2 inactive");
+  expect(await said(["change", "list"])).not.toContain("OP-2\t");
+  expect(await said(["change", "list", "--state", "Inactive"])).toContain("OP-2\tInactive\t");
+  expect((await run(["--change", "OP-2", "change", "activate"])).out).toStartWith("activated OP-2");
   const waiting = (await json(["feedback", "create", "After that", "--waits-for", "OP-2"])).id;
   await api.post("/api/projects?workspace=other", { title: "There" });
   const draft = { description: "There too", project: "there", waitsFor: ["OP-2"] };
@@ -391,7 +397,8 @@ test("what happened is all in the events, and then the change ends", async () =>
   const expected = [
     ...["subagent.created", "subagent.replied", "terminal.opened", "terminal.ended"],
     ...["script.ended", "change.created", "change.started", "change.completed", "change.cancelled"],
-    ...["change.reopened", "workflow.step", "workflow.halted", "question.asked", "question.answered"],
+    ...["change.reopened", "change.deactivated", "change.activated", "workflow.step", "workflow.halted"],
+    ...["question.asked", "question.answered"],
     ...["feedback.created", "feedback.converted", "schedule.started", "server.started"],
   ];
   // Of the terminals that were closed just now it is written a moment later.

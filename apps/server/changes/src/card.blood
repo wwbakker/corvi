@@ -98,7 +98,7 @@ pub fn card_item(change: Change, path: str) -> corvi_api.CardItem needs { corvi_
 
 /// Sees to it that what the card says of the remote is not older than some minutes.
 pub fn freshen(change: Change, path: str) needs { Changes, Errands, corvi_settings.Settings } {
-    if change.is_finished() || change.checkout(path).is_none() { return }
+    if !change.is_active() || change.checkout(path).is_none() { return }
     let every = std.num.parse_u64(corvi_settings.Settings.places().set_variable("CORVI_CARD_FETCH_MS") ?? "") ?? FETCH_EVERY_MS
     if Changes.is_due("fetch:${change.id}:$path", every) { Errands.fetch(change.id, path) }
 }

@@ -529,6 +529,138 @@ test("an agent asked for on a change without a workflow is not started, and the 
   expect(body.agentProblem).toContain("no workflow");
 });
 
+/** A change that was made of an entry, with one repository. */
+const begun = async (description: string, more: object = {}): Promise<{ id: string; changeId: string }> => {
+  const name = description.toLowerCase().replaceAll(" ", "-");
+  const path = await repositoryWithRemote(corvi.root(), `repo-${name}`);
+  const repositories = [{ path, location: "new", branch: { kind: "change" } }];
+  const { id } = await add({ description, repositories, ...more });
+  const made = await api.post(`/api/feedback/${id}/convert`);
+  expect([made.status, made.body.changeId]).toEqual([201, name]);
+  return { id, changeId: name };
+};
+
+test("the feedback of an inactive change is listed as open, until the change is activated", async () => {
+  const { id, changeId } = await begun("Back and forth");
+  const at = `/api/changes/${changeId}`;
+  const worktree = join(corvi.root(), "changes", changeId, `repo-${changeId}`);
+  const entry = async (): Promise<Answer["body"]> => (await api.get(`/api/feedback/${id}`)).body;
+  const workflow = async (): Promise<Answer["body"]> => (await api.get(`${at}/workflow`)).body.workflow;
+  const isListed = async (query: string): Promise<boolean> =>
+    (await api.get(`/api/feedback?workspace=alpha&${query}`)).body.entries.some(
+      (one: { id: string }) => one.id === id,
+    );
+  const lists = (): Promise<boolean[]> =>
+    Promise.all([isListed("finished=0"), isListed("status=open"), isListed("status=done")]);
+  await api.post(`${at}/workflow/attach`, { template: "feature" });
+  const moved = { operation: { op: "done" }, by: "user" };
+  expect((await api.post(`${at}/workflow/operations`, moved)).status).toBe(200);
+  const step = (await workflow()).current;
+  await writeFile(join(worktree, "done.txt"), "committed\n");
+  await git(worktree, "add", ".");
+  await git(worktree, "commit", "--quiet", "-m", "begun");
+  await writeFile(join(worktree, "open.txt"), "not committed\n");
+  expect((await entry()).became).toEqual({ id: changeId, title: "Back and forth", state: "active" });
+  expect(await lists()).toEqual([false, false, true]);
+
+  // A commit that was never pushed is on its branch, so nothing is asked.
+  const made = await api.post(`${at}/deactivate`, {});
+  expect([made.status, made.body.change?.state]).toEqual([200, "Inactive"]);
+  expect(existsSync(worktree)).toBe(false);
+  expect(await entry()).toMatchObject({
+    status: "done",
+    convertedTo: changeId,
+    became: { state: "inactive" },
+  });
+  expect(await lists()).toEqual([true, true, false]);
+  const plan = "# Back and forth\n\nRefined meanwhile.\n";
+  expect((await api.put(`${at}/plan`, { text: plan })).status).toBe(200);
+  const refused = await api.post(`/api/feedback/${id}/convert`);
+  expect([refused.status, refused.body.error]).toEqual([
+    409,
+    expect.stringContaining("activate that instead"),
+  ]);
+
+  // Nothing runs in it, by whatever way somebody tries.
+  const tries: Array<[string, object]> = [
+    [`${at}/workflow/operations`, moved],
+    [`${at}/harness-window`, { harnessProfile: "claude" }],
+    [`${at}/scripts`, { key: "anything" }],
+    [`${at}/prompts`, { key: "anything" }],
+    [`${at}/terminal/windows`, { action: "new" }],
+    [`${at}/start`, {}],
+    [`${at}/subagents`, { profile: "claude", prompt: "Look" }],
+    [`${at}/subagents/there/open`, {}],
+    [`${at}/subagents/there/messages`, { text: "Look", from: "user" }],
+    [`/api/ext/review/changes/${changeId}/commit`, { message: "x", files: {} }],
+    [`/api/ext/review/changes/${changeId}/push`, {}],
+    [`${at}/complete`, { force: true }],
+    [`${at}/reopen`, {}],
+  ];
+  for (const [path, body] of tries) {
+    const answer = await api.post(path, body);
+    expect([path, answer.status >= 400, answer.body.error]).toEqual([
+      path,
+      true,
+      expect.stringContaining("inactive"),
+    ]);
+  }
+
+  const back = await api.post(`${at}/activate`, {});
+  expect([back.status, back.body.change?.state]).toEqual([200, undefined]);
+  expect(await corvi.file("changes", changeId, "PLAN.md")).toBe(plan);
+  expect(await Bun.file(join(worktree, "open.txt")).text()).toBe("not committed\n");
+  expect(await git(worktree, "log", "-1", "--format=%s")).toBe("begun");
+  expect((await workflow()).current).toBe(step);
+  expect(await lists()).toEqual([false, false, true]);
+}, 90_000);
+
+test("a change says what feedback it came from, also what was merged, and dismissed feedback stays away", async () => {
+  const first = await add({ description: "Merged first" });
+  const second = await add({ description: "Merged second" });
+  expect((await api.post(`/api/feedback/${second.id}/merge`, { sources: [first.id] })).status).toBe(200);
+  const { id, changeId } = await begun("Came from three");
+  expect((await api.get(`/api/changes/${changeId}`)).body.feedback).toEqual([
+    { id, description: "Came from three" },
+  ]);
+  const third = await add({ description: "Becomes it" });
+  await api.post(`/api/feedback/${third.id}/merge`, { sources: [second.id] });
+  const made = (await api.post(`/api/feedback/${third.id}/convert`)).body.changeId;
+  expect((await api.get(`/api/changes/${made}`)).body.feedback).toEqual([
+    { id: third.id, description: "Becomes it" },
+    { id: second.id, description: "Merged second", mergedInto: third.id },
+    { id: first.id, description: "Merged first", mergedInto: second.id },
+  ]);
+
+  expect((await api.post(`/api/changes/${changeId}/deactivate`, {})).status).toBe(200);
+  await api.patch(`/api/feedback/${id}`, { status: "dismissed" });
+  const open = (await api.get("/api/feedback?workspace=alpha&finished=0")).body.entries;
+  expect(open.map((one: { id: string }) => one.id)).not.toContain(id);
+  expect((await api.get(`/api/changes/${changeId}`)).body.state).toBe("Inactive");
+});
+
+test("what waits for an inactive change waits on, and its questions count nowhere but in the change", async () => {
+  const { changeId } = await begun("Waited for");
+  const waiter = await add({ description: "Waits", waitsFor: [changeId] });
+  const options = [
+    { label: "A", description: "", recommended: true },
+    { label: "B", description: "" },
+  ];
+  const question = { question: "Which one?", header: "One", options };
+  expect((await api.post(`/api/changes/${changeId}/questions`, { questions: [question] })).status).toBe(201);
+  const asking = async (): Promise<string[]> =>
+    (await api.get("/api/questions?workspace=*")).body.changes.map(({ id }: { id: string }) => id);
+  expect(await asking()).toContain(changeId);
+  await api.post(`/api/changes/${changeId}/deactivate`, {});
+  expect((await api.get(`/api/feedback/${waiter.id}`)).body.waits).toMatchObject([
+    { state: "waiting", why: "is inactive" },
+  ]);
+  expect(await asking()).not.toContain(changeId);
+  expect((await api.get(`/api/changes/${changeId}/questions`)).body.questions).toHaveLength(1);
+  await api.post(`/api/changes/${changeId}/activate`, {});
+  expect(await asking()).toContain(changeId);
+});
+
 test("a deleted entry is gone with its images", async () => {
   const stream = await corvi.events();
   const { id } = await add({ description: "Never mind" });

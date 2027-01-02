@@ -316,7 +316,7 @@ test "what an entry waits for is finished, still to be done, or stuck, and never
 
             put_change(root, "SHOP-1", "")?
             std.test.assert_eq("a change", sent_edit("alpha", id, "{\"waitsFor\":[\"SHOP-1\"]}", .None)?.waits(), [corvi_api.FeedbackWait { id: "SHOP-1", title: "About SHOP-1", state: WAITING, why: "is not completed", kind: "change" }])
-            for (state, told) in [("Completed", "finished: is completed"), ("Cancelled", "stuck: was cancelled"), ("", "waiting: is not completed"), ("Nonsense", "stuck: cannot be read")] {
+            for (state, told) in [("Completed", "finished: is completed"), ("Cancelled", "stuck: was cancelled"), ("", "waiting: is not completed"), ("Inactive", "waiting: is inactive"), ("Nonsense", "stuck: cannot be read")] {
                 put_change(root, "SHOP-1", state)?
                 std.test.assert_eq(state, waits(id)?, [told.clone()])
             }
@@ -333,6 +333,39 @@ test "what an entry waits for is finished, still to be done, or stuck, and never
             assert Entries.find("alpha", other)?.waits().is_empty()
             write("$root/data/alpha/feedback/$other.json", "{ no")?
             std.test.assert_eq("no entry that reads", waits(id)?[1], "stuck: cannot be read")
+        }
+    }
+}
+
+test "an entry is listed by how its change stands, and a change knows all the entries that it came from" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-feedback")?
+        defer folder.close_quiet()
+        let root = folder.path().clone()
+        let bench = Bench.open(root)?
+        defer Bench.close(move bench)
+        provide { corvi_settings.Kept(bench.keeper), corvi_changes.OnDisk(bench.books), AnyProject, OnShelf(bench.shelf) } {
+            let ids: Vec<str> = []
+            for text in ["First", "Second", "Third", "Beside"] { ids.push(Entries.create(Draft { workspace: "default", ..said(text) })?.it.id.clone()) }
+            let first = ids[0].clone()
+            assert Entries.find("default", first)?.became() is .None
+            let _ = Entries.edit("default", first, { it => .Ok(with_text(corvi_base.with_field(it.record, "status", corvi_base.text_value(DONE)), "convertedTo", "SHOP-4")) })?
+            assert Entries.find("default", first)?.became() is .None
+
+            // Merged into one that was merged, and somebody wrote a circle.
+            for (at, into) in [(1u64, 0u64), (2, 1), (0, 2)] { let _ = Entries.edit("default", ids[at], { it => .Ok(with_text(it.record, "mergedInto", ids[into])) })? }
+            put_change(root, "SHOP-4", "Inactive")?
+            let change = corvi_changes.must_find("SHOP-4")?
+            std.test.assert_eq("came from", std.text.join(sources_of(change)?.map { it => it.description.clone() }, " "), "First Second Third")
+
+            // It is listed as open, so it cannot be done, and to open it again is to have it done in its file.
+            for (state, kept) in [("Inactive", DONE), ("", OPEN), ("Completed", OPEN)] {
+                put_change(root, "SHOP-4", state)?
+                let _ = sent_edit("default", first, "{\"status\":\"dismissed\"}", .None)?
+                let refused = why(try sent_edit("default", first, "{\"status\":\"done\"}", .None))
+                assert refused.starts_with("its change SHOP-4 is inactive") == (state == "Inactive")
+                std.test.assert_eq(state, sent_edit("default", first, "{\"status\":\"open\"}", .Some(Remark { text: "Again" }))?.it.status, kept)
+            }
         }
     }
 }

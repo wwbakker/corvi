@@ -33,6 +33,8 @@ pub struct Habits {
     @std.Json(omit_empty) last_projects: Option<Map<str, str>>
     /// The workspaces and projects that are folded in the column.
     @std.Json(omit_empty) folded: Option<Vec<str>>
+    /// Where the inactive changes are unfolded in it, which they are not by themselves.
+    @std.Json(omit_empty) inactive_shown: Option<Vec<str>>
     /// Whether a new idea starts an agent, by workspace.
     @std.Json(omit_empty) start_agent: Option<Map<str, bool>>
     /// Whether an agent starts in a change that is made of feedback, and the workflow last picked for that, by workspace.
@@ -63,7 +65,7 @@ pub struct KeptPage {
 pub fn Habits.nothing() -> Habits {
     Habits {
         theme: "", terminal_text: .None, interface_size: .None, mono_font: "", column: .None, list: .None, terminal_share: .None, history: .None, list_hidden: .None
-        docs_hidden: .None, compare_beside: .None, as_page: .None, opening_ms: .None, update_seen: "", last_project: "", last_projects: .None, folded: .None, start_agent: .None, convert_agent: .None, pickup_workflow: .None, terminal_kind: ""
+        docs_hidden: .None, compare_beside: .None, as_page: .None, opening_ms: .None, update_seen: "", last_project: "", last_projects: .None, folded: .None, inactive_shown: .None, start_agent: .None, convert_agent: .None, pickup_workflow: .None, terminal_kind: ""
         terminal_profile: "", terminal_place: "", page: .None
     }
 }

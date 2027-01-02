@@ -60,7 +60,12 @@ fn entry_standing(workspace: str, entry: Entry, seen: [str]) -> Standing needs {
 fn change_standing(id: str) -> (str, Standing) needs { corvi_changes.Changes } {
     match (try corvi_changes.Changes.find(id)) {
         .Ok(.Some(change)) => {
-            let now = if change.state == .Cancelled { standing(STUCK, "was cancelled") } else if change.is_finished() { standing(FINISHED, "is completed") } else { standing(WAITING, "is not completed") }
+            let now = match change.state {
+                .Cancelled => standing(STUCK, "was cancelled")
+                .Completed => standing(FINISHED, "is completed")
+                .Inactive => standing(WAITING, "is inactive")
+                .Open => if change.is_finished() { standing(FINISHED, "is completed") } else { standing(WAITING, "is not completed") }
+            }
             (change.name(), now)
         }
         .Ok(.None) => ("", standing(STUCK, "is gone"))

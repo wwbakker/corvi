@@ -39,7 +39,10 @@ fn no(refusal: corvi_base.Refusal) -> Result<corvi_flow.Flow, No> { .Err(.Other 
 
 fn of_rules(done: Result<corvi_flow.Flow, Stop>) -> Result<corvi_flow.Flow, No> { match done { .Ok(flow) => .Ok(flow.clone()), .Err(stop) => .Err(.Rule { stop: stop.clone() }) } }
 
-fn must_be_open(change: corvi_changes.Change) fails { corvi_base.Refusal } { if change.is_finished() { fail corvi_base.conflict("this change is finished: its workflow is a record") } }
+fn must_be_active(change: corvi_changes.Change) fails { corvi_base.Refusal } {
+    if change.is_finished() { fail corvi_base.conflict("this change is finished: its workflow is a record") }
+    if !change.is_active() { fail corvi_base.conflict("this change is inactive, and its workflow stands still: activate the change first") }
+}
 
 /// The text of a workflow that is now `flow`. What `base` said already stays as somebody wrote it.
 fn text_from(base: str, flow: corvi_flow.Flow) -> str {
@@ -52,7 +55,7 @@ fn text_from(base: str, flow: corvi_flow.Flow) -> str {
 /// Writes what `make` makes of the text of the workflow as it is at that moment, and answers how it reads then. It goes
 /// into `given` when that is another text than there was.
 fn rewrite(change: corvi_changes.Change, given: str, make: |str| -> Result<corvi_flow.Flow, No>) -> corvi_flow.Flow needs { corvi_base.News, corvi_changes.Changes } fails { Stop, corvi_base.Refusal } {
-    must_be_open(change)?
+    must_be_active(change)?
     let broken_rule: Option<Stop> = .None
     let written: Option<corvi_flow.Flow> = .None
     let done: Result<(), corvi_base.Refusal> = try corvi_changes.Changes.edit_file(change.id, FILE, { before =>
@@ -110,7 +113,7 @@ fn record_move(change: corvi_changes.Change, before: corvi_flow.Flow, after: cor
 
 /// Does something to the workflow of a change.
 pub fn operate(change: corvi_changes.Change, operation: Operation, by: str) needs { Desk, corvi_changes.Projects } fails { Stop, corvi_base.Refusal } {
-    must_be_open(change)?
+    must_be_active(change)?
     let before = existing(corvi_changes.read_file(change, FILE))?
     let new: Option<corvi_flow.FlowStep> = if operation is .Add { template, .. } { .Some(step_named(library_of(change), template)?) } else { .None }
     let actor = Actor { by: by.clone(), at: corvi_base.now_text() }
@@ -154,7 +157,7 @@ pub fn attach(change: corvi_changes.Change, template: str, by: str) needs { Desk
 /// Gives a change this very workflow, which `template` is the id of. Somebody read it, and a name could lead to another one in
 /// the change: a repository can have a step of its own.
 pub fn attach_this(change: corvi_changes.Change, flow: corvi_flow.Flow, template: str, by: str) needs { Desk } fails { corvi_base.Refusal } {
-    must_be_open(change)?
+    must_be_active(change)?
     // What happened in a workflow is not thrown away by accident.
     if !corvi_changes.read_file(change, FILE).trim().is_empty() { fail corvi_base.conflict(HAS_ONE) }
     let first = started(flow, template, Actor { by: by.clone(), at: corvi_base.now_text() })
@@ -173,7 +176,7 @@ pub fn attach_first(change: corvi_changes.Change, chosen: Option<str>) -> str ne
 
 /// Takes the workflow off a change, with what happened in it.
 pub fn detach(change: corvi_changes.Change) needs { corvi_base.News, corvi_changes.Changes } fails { corvi_base.Refusal } {
-    must_be_open(change)?
+    must_be_active(change)?
     corvi_changes.Changes.edit_file(change.id, FILE, { _ => .Ok("") })?
     corvi_base.News.announce("changes")
 }

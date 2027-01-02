@@ -45,7 +45,7 @@ const ALL: Then = Then.EndedChanges { source: "" }
 test "the changes that ended are asked for where they are shown, once until there is news" {
     let k = kept()
     assert !k.asks().contains("GET /changes ")
-    for to in [Screen.Change { at: 0, view: .Plan }, .Project { at: 0, view: .Overview }, .Feedback, .Questions, .Project { at: 0, view: .Insights }] {
+    for to in [Screen.Change { at: 0, view: .Plan }, .Project { at: 0, view: .Overview }, .Feedback, .Leftovers, .Project { at: 0, view: .Insights }] {
         k.m.update(.Go(to))
         if k.asks().contains("GET /changes ") { std.test.fail_msg("asked on $to") }
     }

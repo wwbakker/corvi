@@ -18,7 +18,6 @@ pub enum Screen {
     AzureDevops
     Leftovers
     Feedback
-    Questions
     Events
     Settings { page: u64 }
 }
@@ -150,7 +149,6 @@ pub enum Msg {
     MoveTab { from: u64, to: u64 }
     Drawer(bool)
     Read(ReadDeed)
-    Asked(AskedDeed)
     Words(WordsDeed)
     Opening(OpeningDeed)
     /// Have the size of the terminal in front decided here, and no longer by another window or a phone.
@@ -199,6 +197,8 @@ pub enum Msg {
     EndAnyway
     CompleteAgain
     Reopen
+    /// Go on with the open change, which is inactive.
+    Activate
     /// Take a repository with the picks, or drop it; and the path that was typed.
     ToggleRepository(str)
     Branching(BranchDeed)
@@ -387,7 +387,7 @@ pub struct Model {
     /// In a narrow window: whether the column is there.
     drawer: bool = false
     reading: Reading = Reading {}
-    asked: AskedPage = AskedPage {}
+    asked: AskedView = AskedView {}
     /// What is selected of words that are only read.
     selected: SelectedWords = SelectedWords {}
     /// Corvi is opening, and this is how far it is.
@@ -482,12 +482,6 @@ pub fn Model.terminals_of(m: Model, owner: Owner) -> Vec<u64> {
     found
 }
 
-pub fn Model.open_questions(m: Model) -> u64 {
-    let open: u64 = 0
-    for q in m.questions { if q.is_open() { open += 1 } }
-    open
-}
-
 /// Whether quitting has something to ask first.
 fn Model.asks_to_quit(m: Model) -> bool { !m.unsaved().is_empty() || !m.drafts().is_empty() || m.live_terminals() > 0 }
 
@@ -514,7 +508,7 @@ fn Model.go(mut m: Model, to: Screen) {
 fn Model.open_page(m: Model, to: Screen) -> Screen {
     if to is .Project { at, .. } && at < m.projects.len() && m.projects[at].is_closed { return m.projects_page(m.projects[at].workspace) }
     // A change that ended is asked nothing more, and has no such view.
-    if to is .Change { at, view: .Questions } && at < m.changes.len() && m.changes[at].state.is_over() { return .Change { at, view: m.habits.views.get(m.changes[at].id) ?? .Plan } }
+    if to is .Change { at, view: .Questions } && at < m.changes.len() && m.changes[at].state.is_finished() { return .Change { at, view: m.habits.views.get(m.changes[at].id) ?? .Plan } }
     to
 }
 
@@ -546,7 +540,6 @@ fn Model.arrive(mut m: Model, to: Screen) {
     m.aim_settings()
     if m.level_of(to) is .Some(_) && m.level_of(to) != was_level { m.arrive_settings() }
     if to is .NewIdea { m.lay_out("idea", "markdown", "") }
-    if to is .Questions { m.settle_card() }
     // It was about what you came from.
     m.asked.problem = ""
     m.selected = SelectedWords {}
@@ -775,6 +768,7 @@ priv fn Model.do_as_told(mut m: Model, move msg: Msg) {
         .EndAnyway => m.end_anyway()
         .CompleteAgain => m.complete_again()
         .Reopen => m.reopen_change()
+        .Activate => if m.open_change() is .Some(at) { m.activate_change(m.changes[at].id.clone(), false, "") }
         .ToggleRepository(path) => m.toggle_repository(path)
         .TakeRepository => m.take_typed_repository()
         .PlaceRepository { at, place } => m.place_repository(at, place)
@@ -790,7 +784,6 @@ priv fn Model.do_as_told(mut m: Model, move msg: Msg) {
         .OpenEvent(at) => m.open_event(at)
         .OpenTerminal(window) => m.open_terminal(window)
         .SendAnswers => m.send_answers()
-        .Asked(deed) => m.asked_deed(deed)
         .Words(deed) => m.words_deed(deed)
         .Habit(deed) => m.habit_deed(deed)
         .Pointed(deed) => m.pointed_deed(deed)

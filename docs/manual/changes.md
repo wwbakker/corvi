@@ -285,13 +285,13 @@ A workflow says where its agent's questions go: **Questions** in the workflow pr
 to every workflow copied from it. Absent is `harness`: the agent asks in its own terminal and
 waits there, as a harness does unasked. With `corvi` the agent asks through its `inbox` tool
 ([agent tools](install.md#agent-tools)) and keeps working on its own recommendations while you
-answer in the change's **Questions** view or on the **Questions** page ([interface](interface.md#questions)), so a change can run from
+answer in the change's **Questions** view ([interface](interface.md#questions)), so a change can run from
 plan to pull request without you at the terminal. Only where a step says to stop for you, such as
 **Commit, PR, checks** when a CI job has still found no runner after three re-runs, does the agent
 ask a question to wait for, and stop until you answer it.
 
 The setting is read when a terminal of the change is opened (`CORVI_QUESTIONS` in its environment), and stays as it was for that
-terminal: changing it applies to the windows you open afterwards, and the **Questions** page names
+terminal: changing it applies to the windows you open afterwards, and that view names
 the agent windows opened before it, to restart. An agent in such a window is told so when it reads
 the workflow (`workflow show`, or after `workflow attach`): it has no `inbox` tool, so it asks with
 `corvi inbox ask` in a shell and checks `corvi inbox read` itself. Claude Code and
@@ -350,7 +350,7 @@ and watches its checks until they pass, and never merges it.
 
 ## Names, state, and ordering
 
-A change is **open** until you complete or cancel it. How far the work is, its [workflow](#workflows) says: the step it is at is
+A change is **open** until you complete or cancel it, or make it [inactive](#inactive-changes). How far the work is, its [workflow](#workflows) says: the step it is at is
 beside the change everywhere. A change without a workflow is just open.
 
 All that is not finished is in one list, ideas too, the oldest first. Finished
@@ -432,6 +432,20 @@ acknowledgement: they remain recoverable on the retained branch. Branch retentio
 from the actual removal result, not assumed before checking. Checkouts used in place are left
 exactly as they are, uncommitted work included.
 
+## Inactive changes
+
+**Make inactive…**, in the change's **Actions**, is for a change that you go on with later. Its worktrees and its terminals go, as they do
+when you cancel it: what is not committed goes onto a shelf, and the branches and the agents' transcripts are kept. Commits that were not pushed are no
+reason to ask, since their branch stays, also when the change had nothing of its own on it yet.
+
+The change is not archived. It is in the column behind "1 inactive" under its project, its title, plan and project can be edited, and its
+questions can be answered. Nothing runs in it: no terminal, script or agent, and its workflow stands where it was. It is in no count, its cards
+are not refreshed by themselves, and the orchestrator does not go on with it. The [feedback](interface.md#feedback) that it was made of is open again, and leads back to it.
+
+**Activate**, on its page or on that of its feedback, puts everything back as [reopening](#reopening-a-change) does. To complete an inactive change, activate it
+first; to cancel it, you need not. On the command line that is `corvi change deactivate` and `corvi change activate`, with `--start-agent` for an agent on its
+workflow. `corvi change list --state Inactive` lists them.
+
 ## Trials
 
 A **trial** is a change that does a task again to compare ways of working, and is never merged. It names its benchmark, its task and its approach.
@@ -462,14 +476,14 @@ reopen; it landed.
 
 ## Transcripts
 
-Completing or cancelling a change copies every agent session that ran in it — in the change
+Completing or cancelling a change, or making it inactive, copies every agent session that ran in it — in the change
 directory, its worktrees and its subagents' directories — into the change's `transcripts/`, so
-the archive keeps them. The copies are the agents' own files, whole. The agents' stores are only read,
+they stay with it. The copies are the agents' own files, whole. The agents' stores are only read,
 so an agent resumes its own session as before, including after a reopen. Sessions are found where each
 agent's own configuration puts them. A Claude Code session that ran under an Omarchy agent account which
 is no longer the selected one is not found. A failure to read them is noted in the progress and does not stop the archive.
 
-A finished change has a **Transcripts** tab: the sessions listed — the change's terminal, each
+A finished or inactive change has a **Transcripts** tab: the sessions listed — the change's terminal, each
 subagent, each checkout — and the selected one shown as a conversation, with thinking, tool calls
 and their results folded away.
 

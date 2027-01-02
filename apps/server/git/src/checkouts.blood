@@ -199,11 +199,12 @@ pub fn fetch_source(folder: str) needs { corvi_base.Commands } fails { corvi_bas
     if remotes(folder).contains(SOURCE_REMOTE) { fetch(folder, SOURCE_REMOTE)? }
 }
 
-/// Removes a clone, after its branches are put into the source.
-pub fn remove_clone(folder: str) needs { corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
+/// Removes a clone, after its branches are put into the source. `own` is the branch that was made for the work in it, if one was: the
+/// source has that as it is here, also when it was rewritten.
+pub fn remove_clone(folder: str, own: str = "") needs { corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
     let source = source_of(folder)?
     if repository_at(source).is_none() { fail corvi_base.wrong("the repository it was cloned from, $source, is gone: its commits would have nowhere to go") }
-    return_branches(folder, source)?
+    return_branches(folder, source, own)?
     if (try std.sys.Fs.remove_tree(folder)) is .Err(error) { fail corvi_base.broken("could not delete the clone: ${corvi_base.io_failure(error)}") }
 }
 
@@ -218,7 +219,13 @@ pub fn keep_loose_commit(folder: str, source: str) needs { corvi_base.Commands }
     let _ = must(source, ["fetch", "--quiet", folder.clone(), "+HEAD:refs/heads/corvi-kept/detached-${commit[0..8]}"])?
 }
 
-fn return_branches(clone: str, source: str) needs { corvi_base.Commands } fails { corvi_base.Refusal } {
+/// Whether the branch in the clone was once at the commit that it has in the source now.
+fn was_at(clone: str, name: str, source: str) -> bool needs { corvi_base.Commands } {
+    let there = run(source, ["rev-parse", "--verify", "--quiet", name.clone()])
+    there.is_ok() && lines_of(run(clone, ["reflog", "show", "--format=%H", name.clone()]).out).contains(there.out.trim())
+}
+
+fn return_branches(clone: str, source: str, own: str) needs { corvi_base.Commands } fails { corvi_base.Refusal } {
     for one in lines_of(must(clone, ["for-each-ref", "--format=%(objectname) %(refname)", "refs/heads"])?) {
         let parts = one.split(" ")
         if parts.len() != 2 || !parts[1].starts_with("refs/heads/") { continue }
@@ -227,6 +234,8 @@ fn return_branches(clone: str, source: str) needs { corvi_base.Commands } fails 
         if is_ancestor(source, commit, name) { continue }
         // Not forced: the source only gets a branch that is new there or behind.
         if run(source, ["fetch", "--quiet", clone.clone(), "$name:$name"]).is_ok() { continue }
+        // The clone had what the source has, and somebody rewrote that here, as an amend does. Another branch is not the clone's to rewrite.
+        if name == "refs/heads/$own" && was_at(clone, name, source) && run(source, ["fetch", "--quiet", clone.clone(), "+$name:$name"]).is_ok() { continue }
         // It has other commits, or is checked out there. Both are kept.
         let _ = must(source, ["fetch", "--quiet", clone.clone(), "+$name:refs/heads/corvi-kept/${name[11..name.len()]}-${commit[0..8]}"])?
     }

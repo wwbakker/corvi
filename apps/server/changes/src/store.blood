@@ -104,11 +104,11 @@ fn checkouts_of(change: Change) -> str { "checkouts:${change.id}" }
 
 fn ending_of(change: Change) -> str { "ending:${change.id}" }
 
-/// Whether the change is being completed, cancelled or reopened. Its checkouts are not all there then, though its record can
+/// Whether the change is being completed, cancelled, reopened, made inactive or activated. Its checkouts are not all there then, though its record can
 /// say that it is open.
 pub fn is_between(change: Change) -> bool needs { Changes } { Changes.is_taken(ending_of(change)) }
 
-/// What is taken by completing, cancelling or reopening.
+/// What is taken by whatever gives a change another state.
 fn begin_ending(change: Change) -> str needs { Changes } fails { corvi_base.Refusal } {
     let name = ending_of(change)
     if !Changes.begin(name) { fail corvi_base.conflict("change ${change.id} already has an operation in progress") }
@@ -226,8 +226,10 @@ pub layer OnDisk(books: Books): Changes needs { corvi_settings.Settings, std.sys
         books.writing.with_mutex { mut count =>
             count += 1
             let before = known(id, .Some(expected))?
-            let record = with_text(before.record, "state", state.word())
+            let record = corvi_base.without_field(with_text(before.record, "state", state.word()), "inactiveSince")
             let to = before.folder.clone()
+            // It stays where it is, as its plan can still be worked on.
+            if state == .Inactive { return write_record(to, with_text(record, "inactiveSince", corvi_base.now_text()), before.revision)? }
             if state != .Open {
                 record = with_text(record, "completedAt", corvi_base.now_text())
                 // Written before it moves: a change that stands in the archive is finished.
@@ -301,7 +303,7 @@ pub const PLAN: str = "PLAN.md"
 
 /// Saves the plan. With `base`, only when that is the version that was read.
 pub fn save_plan(change: Change, text: str, base: Option<str>) needs { Changes } fails { corvi_base.Refusal } {
-    if !change.completed_at.is_empty() { fail corvi_base.wrong("this change is finished: its plan is read-only") }
+    if change.is_finished() { fail corvi_base.wrong("this change is finished: its plan is read-only") }
     Changes.edit_file(change.id, PLAN, { before =>
         if base is .Some(revision) { if revision != revision_of(before) { return .Err(corvi_base.conflict("the plan changed on disk: reload it before saving")) } }
         .Ok(text.clone())

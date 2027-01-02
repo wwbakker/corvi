@@ -437,7 +437,7 @@ pub fn Model.leave_server(mut m: Model) {
 pub fn Model.store(mut m: Model, r: Resource, body: str) fails { std.json.Bad } {
     match r {
         .Changes => {
-            m.changes = std.json.decode<Vec<corvi_api.Change>>(body)?.filter { c => !is_finished(c) }
+            m.changes = std.json.decode<Vec<corvi_api.Change>>(body)?.filter { c => !is_finished(c) && c.state != "Inactive" }
             m.loaded = true
         }
         .Terminals => { m.windows = std.json.decode<Map<str, Vec<corvi_api.Window>>>(body)? }

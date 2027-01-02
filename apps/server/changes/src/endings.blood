@@ -1,4 +1,4 @@
-/// How a change ends, by completing or cancelling it, and how a cancelled one begins again.
+/// How a change ends, by completing or cancelling it, how it is made inactive, and how one begins again after either.
 namespace corvi_changes
 
 /// Something that stands in the way of an ending.
@@ -48,11 +48,15 @@ fn losses(change: Change, checkout: Checkout, is_captured: bool) -> Option<Vec<R
 fn assess(change: Change, is_fresh: bool) -> Assessment needs { Trackers, corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
     let found = Assessment {}
     if change.is_finished() {
-        found.reasons.push(Reason { text: "already ${std.text.ascii_lower_str(change.state.name())}", is_hard: true, facts: "finished" })
+        found.reasons.push(Reason { text: "already ${change.standing()}", is_hard: true, facts: "finished" })
         return found
     }
     if change.trial is .Some(trial) {
         found.reasons.push(Reason { text: "it is a trial of the benchmark ${trial.benchmark}, whose work is not merged: cancel it", is_hard: true, facts: "trial" })
+        return found
+    }
+    if !change.is_active() {
+        found.reasons.push(Reason { text: "it is inactive: activate it first", is_hard: true, facts: "inactive" })
         return found
     }
     let is_told = false
@@ -216,8 +220,26 @@ fn archive(change: Change, state: State, mut notes: Vec<str>) -> Change needs { 
     }
 }
 
-/// Puts aside what is not committed, takes the checkouts away and puts the change into the archive.
+/// Puts aside what is not committed, takes the checkouts away and puts the change into the archive. An inactive one has none left.
 pub fn cancel(seen: Change, can_force: bool) -> Ended
+    needs {
+        Changes, Sessions, Trackers, corvi_base.Commands, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock, std.sys.Fs
+    } fails { corvi_base.Refusal } { stop_work(seen, can_force, .Cancelled)? }
+
+/// Puts aside what is not committed and takes the checkouts away, until the change is activated.
+pub fn deactivate(seen: Change, can_force: bool) -> Ended
+    needs {
+        Changes, Sessions, Trackers, corvi_base.Commands, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock, std.sys.Fs
+    } fails { corvi_base.Refusal } { stop_work(seen, can_force, .Inactive)? }
+
+/// What would be lost with a checkout when the change goes to `state`. Who makes it inactive goes on with it later, so a commit that is
+/// on a branch is not asked about: the branch stays in the repository. A file that came after the shelf was made is in neither.
+fn at_risk(change: Change, checkout: Checkout, is_captured: bool, state: State) -> Vec<Reason> needs { corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
+    let all = losses(change, checkout, is_captured)? ?? []
+    if state == .Inactive { all.filter { it => !it.facts.starts_with("unpushed:") } } else { all }
+}
+
+fn stop_work(seen: Change, can_force: bool, state: State) -> Ended
     needs {
         Changes, Sessions, Trackers, corvi_base.Commands, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock, std.sys.Fs
     } fails { corvi_base.Refusal } {
@@ -225,12 +247,12 @@ pub fn cancel(seen: Change, can_force: bool) -> Ended
     defer Changes.done_with(ending)
     let change = must_find(seen.id)?
     check_format(change)?
-    if change.is_finished() { fail corvi_base.wrong("already ${std.text.ascii_lower_str(change.state.name())}") }
+    if change.is_finished() || change.state == state { fail corvi_base.wrong("already ${change.standing()}") }
     let lock = checkouts_of(change)
     wait_for(lock)
     defer Changes.done_with(lock)
     let reasons: Vec<Reason> = []
-    for checkout in change.checkouts { if checkout.is_new { for one in losses(change, checkout, true)? ?? [] { reasons.push(one.clone()) } } }
+    for checkout in change.checkouts { if checkout.is_new { for one in at_risk(change, checkout, true, state)? { reasons.push(one.clone()) } } }
     if has_hard(reasons) { fail corvi_base.wrong(told(reasons, true)) }
     if !reasons.is_empty() && !can_force {
         let questions: Vec<Question> = reasons.map { it => Question { repository: it.repository.clone(), text: it.text.clone() } }
@@ -238,13 +260,13 @@ pub fn cancel(seen: Change, can_force: bool) -> Ended
     }
     let notes = Sessions.let_go(change.folder)?
     let loose: Vec<str> = []
-    let cancelled = provide { Operations(change.id) } { cancel_work(change, reasons, mut notes, mut loose)? }
-    Sessions.forget(cancelled)
-    tell(cancelled, "change.cancelled", "${cancelled.name()} was cancelled")
-    .Done { change: cancelled, notes, loose }
+    let stopped = provide { Operations(change.id) } { put_away(change, state, reasons, mut notes, mut loose)? }
+    Sessions.forget(stopped)
+    if state == .Inactive { tell(stopped, "change.deactivated", "${stopped.name()} was made inactive") } else { tell(stopped, "change.cancelled", "${stopped.name()} was cancelled") }
+    .Done { change: stopped, notes, loose }
 }
 
-fn cancel_work(change: Change, accepted: [Reason], mut notes: Vec<str>, mut loose: Vec<str>) -> Change
+fn put_away(change: Change, state: State, accepted: [Reason], mut notes: Vec<str>, mut loose: Vec<str>) -> Change
     needs { Changes, Journal, Sessions, Trackers, corvi_base.Commands, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
     note("loose", "collect the loose ends", .Running, "")?
     match (try Trackers.loose_ends(change)) {
@@ -261,35 +283,39 @@ fn cancel_work(change: Change, accepted: [Reason], mut notes: Vec<str>, mut loos
         if present(change, checkout).is_none() {
             unlink(change, checkout)
             note("worktrees:$name", "remove $name", .Done, "nothing to remove")?
+            // Its branch was left for when it would be activated.
+            if change.state == .Inactive { if drop_branch(change, checkout)? { loose.push("the branch ${change.branch} is kept in $name") } }
             continue
         }
-        let shelved = run_step("shelve:$name", "shelve $name", { => try shelve_to_cancel(change, name) })?
-        if shelved { loose.push("the uncommitted work in $name is shelved; reopening the change applies it") }
-        let is_kept = run_step("worktrees:$name", "remove $name", { => try remove_cancelled(change, checkout, accepted, mut notes) })?
+        let shelved = run_step("shelve:$name", "shelve $name", { => try shelve_to_stop(change, name, state) })?
+        if shelved { loose.push("the uncommitted work in $name is shelved; ${if state == .Inactive { "activating" } else { "reopening" }} the change applies it") }
+        let is_kept = run_step("worktrees:$name", "remove $name", { => try remove_stopped(change, checkout, state, accepted, mut notes) })?
         if is_kept { loose.push("the branch ${change.branch} is kept in $name") }
     }
     run_step("terminal", "close the terminal", { => try Sessions.stop(change) })?
     keep_transcripts(change)?
-    archive(change, .Cancelled, mut notes)?
+    if state != .Inactive { return archive(change, state, mut notes)? }
+    run_step("inactive", "make the change inactive", { => try Changes.move_to(change.id, state, change.revision) })?
 }
 
 /// Whether there was anything to put aside.
-fn shelve_to_cancel(change: Change, name: str) -> bool needs { corvi_base.Commands, std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
-    match shelve_now(change, name, "", "cancel", true)? {
+fn shelve_to_stop(change: Change, name: str, state: State) -> bool needs { corvi_base.Commands, std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
+    match shelve_now(change, name, "", if state == .Inactive { INACTIVE } else { CANCELLED }, true)? {
         .Shelved { .. } => true
         .Clean => false
-        .Conflicted { files } => fail corvi_base.wrong("$name: conflicts in ${std.text.join(files, ", ")}: resolve them before cancelling")
+        .Conflicted { files } => fail corvi_base.wrong("$name: conflicts in ${std.text.join(files, ", ")}: resolve them first")
         .Changed { reason } => fail corvi_base.wrong("$name: $reason: try again")
         .TooLarge { .. } => fail corvi_base.wrong("$name: the uncommitted work could not be shelved")
     }
 }
 
 /// Whether the change's branch stayed.
-fn remove_cancelled(change: Change, checkout: Checkout, accepted: [Reason], mut notes: Vec<str>) -> bool needs { Sessions, corvi_base.Commands, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
-    let now = losses(change, checkout, false)? ?? []
+fn remove_stopped(change: Change, checkout: Checkout, state: State, accepted: [Reason], mut notes: Vec<str>) -> bool needs { Sessions, corvi_base.Commands, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
+    let now = at_risk(change, checkout, false, state)?
     if !was_accepted(now, accepted) { fail corvi_base.conflict("the checkout changed meanwhile: ${told(now, false)}") }
     for one in remove(change, checkout)? { notes.push(one.clone()) }
-    drop_branch(change, checkout)?
+    // An inactive change keeps its branch, also one without commits of its own: whether that can go is only asked when it ends.
+    if state == .Inactive { checkout.branch == .Own } else { drop_branch(change, checkout)? }
 }
 
 pub struct Reopened { change: Change, provision: Provision, restored: Vec<corvi_api.Restored> }
@@ -299,22 +325,39 @@ pub struct Reopened { change: Change, provision: Provision, restored: Vec<corvi_
 pub fn reopen(seen: Change, set_up: |Change, Provision| -> Vec<corvi_api.Provision>) -> Reopened
     needs {
         Changes, corvi_base.Commands, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Stdio
+    } fails { corvi_base.Refusal } { begin_again(seen, .Cancelled, set_up)? }
+
+/// The same for an inactive change.
+pub fn activate(seen: Change, set_up: |Change, Provision| -> Vec<corvi_api.Provision>) -> Reopened
+    needs {
+        Changes, corvi_base.Commands, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Stdio
+    } fails { corvi_base.Refusal } { begin_again(seen, .Inactive, set_up)? }
+
+/// Why a change that should be in `from` to begin again is not.
+fn wrong_start(change: Change, from: State) -> str {
+    if from == .Inactive { return "change ${change.id} is ${change.standing()}: only an inactive change can be activated" }
+    match change.state {
+        .Open => "change ${change.id} is open: there is nothing to reopen"
+        .Inactive => "change ${change.id} is inactive: activate it instead"
+        _ => "change ${change.id} is ${change.standing()}: only a cancelled change can be reopened"
+    }
+}
+
+fn begin_again(seen: Change, from: State, set_up: |Change, Provision| -> Vec<corvi_api.Provision>) -> Reopened
+    needs {
+        Changes, corvi_base.Commands, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Stdio
     } fails { corvi_base.Refusal } {
     let ending = begin_ending(seen)?
     defer Changes.done_with(ending)
     let change = must_find(seen.id)?
-    if change.state != .Cancelled {
-        fail corvi_base.conflict(if change.state == .Completed { "change ${change.id} is completed: only a cancelled change can be reopened" } else {
-            "change ${change.id} is open: there is nothing to reopen"
-        })
-    }
+    if change.state != from { fail corvi_base.conflict(wrong_start(change, from)) }
     let lock = checkouts_of(change)
     wait_for(lock)
     defer Changes.done_with(lock)
     let reopened = Changes.move_to(change.id, .Open, change.revision)?
-    tell(reopened, "change.reopened", "${reopened.name()} was reopened")
+    if from == .Inactive { tell(reopened, "change.activated", "${reopened.name()} was activated") } else { tell(reopened, "change.reopened", "${reopened.name()} was reopened") }
     let provision = provide { Operations(change.id) } {
-        note("reopen", "reopen the change", .Done, "")?
+        note("reopen", if from == .Inactive { "activate the change" } else { "reopen the change" }, .Done, "")?
         provision_now(reopened, .None)?
     }
     let restored = restore(reopened)?

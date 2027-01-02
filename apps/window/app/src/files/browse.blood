@@ -93,19 +93,22 @@ fn Model.have_change_tree(mut m: Model, at: u64) -> u64 {
     let id = m.changes[at].id.clone()
     let key = "change $id"
     let mounts: Vec<Mount> = []
+    // An inactive change has its own files to edit, and nothing to do in its repositories.
+    let is_at_rest = !m.changes[at].state.is_active()
     for spec in m.changes[at].specs {
-        mounts.push(Mount { root: corvi_api.FileRoot { tag: "checkout", change: id.clone(), repo: spec.path.clone() }, name: last_part(spec.path) })
+        mounts.push(Mount { root: corvi_api.FileRoot { tag: "checkout", change: id.clone(), repo: spec.path.clone() }, name: last_part(spec.path), is_fixed: is_at_rest })
     }
     mounts.push(Mount { root: corvi_api.FileRoot { tag: "change", change: id.clone() } })
-    let is_over = m.changes[at].state.is_over()
+    let is_finished = m.changes[at].state.is_finished()
     for i in 0..m.cabinet.browses.len() {
         if m.cabinet.browses[i].key == key {
             m.cabinet.browses[i].mounts = move mounts
-            m.cabinet.browses[i].is_read_only = is_over
+            m.cabinet.browses[i].is_read_only = is_finished
+            m.cabinet.browses[i].is_at_rest = is_at_rest
             return i
         }
     }
-    m.cabinet.browses.push(Browse { key: move key, mounts: move mounts, is_read_only: is_over })
+    m.cabinet.browses.push(Browse { key: move key, mounts: move mounts, is_read_only: is_finished, is_at_rest })
     m.cabinet.browses.len() - 1
 }
 
@@ -126,7 +129,7 @@ fn Model.follow_files(mut m: Model, at: u64) {
     }
     m.follow_config_seen(b)
     for one in m.cabinet.browses[b].mounts.clone() {
-        if one.root.repo.is_empty() || m.cabinet.browses[b].is_read_only { continue }
+        if one.root.repo.is_empty() || one.is_fixed { continue }
         m.want("/config/actions-folder?${corvi_core.root_query(one.root)}", .Files, .Config(.HasActions { key: corvi_core.root_query(one.root) }))
     }
     m.follow_tree(b)

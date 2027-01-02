@@ -123,15 +123,16 @@ priv fn remote_facts(m: Model, p: Palette, workspace: str, remote: Option<corvi_
 // --- Its changes
 
 priv fn project_changes(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
-    let (open, ended): (Vec<u64>, Vec<u64>) = ([], [])
-    for i in m.changes_in(at) { if m.changes[i].state.is_over() { ended.push(i) } else { open.push(i) } }
+    let (open, resting, ended): (Vec<u64>, Vec<u64>, Vec<u64>) = ([], [], [])
+    for i in m.changes_in(at) { match m.changes[i].state { .Open => open.push(i), .Inactive => resting.push(i), _ => ended.push(i) } }
     open.sort_by({ a, b => m.changes[a].created.cmp(m.changes[b].created) })
+    resting.sort_by({ a, b => m.changes[b].created.cmp(m.changes[a].created) })
     ended.sort_by({ a, b => m.changes[b].finished.cmp(m.changes[a].finished) })
     v.scroll("scroll", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         v.col("changes", ui.Box { gap: 14.0 }) { mut v =>
             let unread = m.unread_ended()
-            if open.is_empty() && ended.is_empty() && unread.is_empty() { say(mut v, "none", "No change belongs to this project yet.", 13.0, ui.FACE_REGULAR, p.muted) }
-            for (key, title, all) in [("open", "Unfinished", open), ("ended", "Finished", ended)] {
+            if open.is_empty() && resting.is_empty() && ended.is_empty() && unread.is_empty() { say(mut v, "none", "No change belongs to this project yet.", 13.0, ui.FACE_REGULAR, p.muted) }
+            for (key, title, all) in [("open", "Active", open), ("inactive", "Inactive", resting), ("ended", "Finished", ended)] {
                 if key == "ended" && !unread.is_empty() { prose(mut v, "unread", unread, 13.0, p.muted) }
                 if all.is_empty() { continue }
                 v.col(key, ui.Box { gap: 4.0 }) { mut v =>
@@ -149,8 +150,8 @@ priv fn change_listed(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
         v.on_click(.Go(.Change { at, view: m.view_kept(at) }))
         v.describe(0, one.title)
         clipped(mut v, "title", one.title, 13.0, ui.FACE_REGULAR, p.text)
-        if one.state.is_over() { say(mut v, "when", one.finished, 11.5, ui.FACE_REGULAR, p.muted) }
-        let word = if one.state.is_over() { one.state.name() } else { one.step_name.clone() }
+        if one.state.is_finished() { say(mut v, "when", one.finished, 11.5, ui.FACE_REGULAR, p.muted) }
+        let word = if !one.state.is_active() { one.state.name() } else { one.step_name.clone() }
         if !word.is_empty() { pill(mut v, "state", word, one.color(p)) }
     }
 }

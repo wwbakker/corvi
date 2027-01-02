@@ -197,6 +197,37 @@ test "what is put back is as the version has it that is checked out, and nothing
     }
 }
 
+test "the own branch of a clone is rewritten in the source too, unless that went on by itself, and no other branch is" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-git")?
+        defer folder.close_quiet()
+        let runner = runner()
+        defer corvi_base.Runner.release(move runner)
+        provide { corvi_base.Running(runner) } {
+            let app = with_remote(folder.path())?
+            let there = "${folder.path()}/there"
+            for (name, own, goes_on) in [("alone", "alone", false), ("both", "both", true), ("other", "mine", false), ("none", "", false)] {
+                let is_rewritten = name == own && !goes_on
+                assert add_clone(app, there, wanted(name))?
+                commit_file(there, "b.txt", "two\n")?
+                remove_clone(there)?
+                assert add_clone(app, there, wanted(name))?
+                let _ = must(there, ["commit", "--quiet", "--amend", "-m", "said better"])?
+                let mine = head(there) ?? ""
+                if goes_on {
+                    let _ = must(app, ["switch", "--quiet", name.clone()])?
+                    commit_file(app, "c.txt", "three\n")?
+                    let _ = must(app, ["switch", "--quiet", "main"])?
+                }
+                let before = line(app, ["rev-parse", name.clone()])
+                remove_clone(there, own)?
+                assert line(app, ["rev-parse", name.clone()]) == (if is_rewritten { Option.Some(mine.clone()) } else { before })
+                assert has_branch(app, "corvi-kept/$name-${mine[0..8]}")? != is_rewritten
+            }
+        }
+    }
+}
+
 test "a clone is its source's equal, and gives its branches back" {
     provide { std.sys.Host } {
         let folder = std.r#test.TempDir.with_prefix("corvi-git")?

@@ -5,7 +5,6 @@ namespace corvi_desktop
 /// The terminal on screen, by its number: one of the page.
 priv fn Model.shown(m: Model) -> Option<u64> {
     if !m.runs() { return .None }
-    if m.screen is .Questions { return if m.asker_terminal() is .Some(at) { .Some(m.terminals[at].serial) } else { .None } }
     if m.split_now() is .ViewOnly || m.terminal >= m.terminals.len() { return .None }
     if m.strip().contains(m.terminal) { .Some(m.terminals[m.terminal].serial) } else { .None }
 }
@@ -242,7 +241,7 @@ fn Model.sweep(mut m: Model) {
 }
 
 /// Where the running terminal in front is laid out, and what lies over it.
-fn Model.over_pane(m: Model) -> ui.Id { (if m.screen is .Questions { m.card_box() } else { panes_area() }).child("terminal").child("over") }
+fn Model.over_pane(m: Model) -> ui.Id { panes_area().child("terminal").child("over") }
 fn Model.pane_area(m: Model) -> ui.Id { m.over_pane().child("pane") }
 
 /// Where a terminal and the view beside it share the page.

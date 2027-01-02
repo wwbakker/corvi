@@ -244,6 +244,26 @@ test "a commit takes what is staged, and each repository is told of by itself" {
     assert m.sent() == "POST /ext/review/changes/a/push {\"repos\":[\"/r/web\"]}\n"
 }
 
+test "the repositories of an inactive change are only read, and its own files are not" {
+    let m = on_files()
+    m.changes[0].state = .Inactive
+    let _ = m.have_change_tree(0)
+    let b = m.cabinet.browses[0].clone()
+    assert b.is_at_rest && b.is_locked("web/a.ts") && b.is_closed("web") && !b.is_locked("PLAN.md") && !b.is_closed("")
+    for state in [State.Open, .Inactive] {
+        let d = Desk.opened([.Go(.Change { at: 2, view: .Files })])
+        d.m.changes[2].state = state
+        // Also of a repository that it does not have any more.
+        d.m.changes[2].specs = []
+        let _ = d.m.have_change_tree(2)
+        d.m.cabinet.git.shelves = [corvi_api.Shelf { id: "web/1", repository: "web", name: "later", reason: "inactive", created_at: "x", base: "b", files: [], patch_bytes: 5 }]
+        d.show()
+        let texts = d.texts()
+        assert texts.contains("later") && texts.any({ one => one.contains("by making it inactive") })
+        assert texts.contains("Apply") == (state == .Open)
+    }
+}
+
 test "a commit that ends after its dialog was closed is told, and leaves the dialog that is open now" {
     let good = "{\"repo\":\"/r/web\",\"name\":\"web\",\"ok\":true,\"hash\":\"abc\"}"
     let bad = "{\"repo\":\"/r/api\",\"name\":\"api\",\"ok\":false,\"error\":\"no name\"}"

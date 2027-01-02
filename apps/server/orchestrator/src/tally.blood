@@ -156,7 +156,7 @@ fn obstacle(status: corvi_api.OrchestratorStatus, project: corvi_projects.Projec
     if !held.is_empty() { return held }
     if status.free > 0 { return "" }
     if status.active < status.most_active {
-        return "no free slot: ${status.open} of ${status.most_open ?? status.open} changes started by orchestrators are still open. One has to be completed or cancelled first"
+        return "no free slot: ${status.open} of ${status.most_open ?? status.open} changes started by orchestrators are still open. One has to be completed, cancelled or made inactive first"
     }
     let cooling: u64 = 0
     for one in status.changes { if !one.cooling_until.is_empty() { cooling += 1 } }

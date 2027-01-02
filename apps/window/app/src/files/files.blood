@@ -53,7 +53,7 @@ priv fn of_repositories(m: Model, p: Palette, mut v: ui.View<Msg>) {
     let own: Vec<u64> = []
     for i in 0..m.changes.len() {
         let is_here = if m.open_project() is .Some(at) { m.project_of(i) == .Some(at) } else { m.open_workspace() == .Some(m.changes[i].workspace) }
-        if is_here && !m.changes[i].state.is_over() && m.changes[i].specs.len() > 0 && own.len() < 6 { own.push(i) }
+        if is_here && m.changes[i].state.is_active() && m.changes[i].specs.len() > 0 && own.len() < 6 { own.push(i) }
     }
     v.col("repositories", ui.Box { gap: 2.0, pad: ui.Insets.xy(4.0, 4.0) }) { mut v =>
         prose(mut v, "about", "A repository's own files, in .corvi/ and docs/, are changed under Files of a change${if own.is_empty() { "." } else { ":" }}", 11.5, p.muted)
@@ -83,11 +83,11 @@ priv fn git_view(m: Model, p: Palette, b: u64, mut v: ui.View<Msg>) {
     let changed: u64 = 0
     for local in locals { changed += local.files.len() }
     let unpushed = m.cabinet.git.unpushed(m.cabinet.browses[b])
-    let is_over = m.cabinet.browses[b].is_read_only
+    let is_at_rest = m.cabinet.browses[b].is_at_rest
     let focus = m.cabinet.browses[b].focus.clone()
     v.row("does", ui.Box { gap: 8.0 }) { mut v =>
-        button(mut v, p, "commit", "Commit…", if changed == 0 { .Off } else { .Primary }, .Files(.AskCommit))
-        if unpushed > 0 { button(mut v, p, "push-commits", if m.cabinet.git.is_busy { "Pushing…" } else { "Push $unpushed" }, if m.cabinet.git.is_busy { .Off } else { .Plain }, .Files(.Push)) }
+        button(mut v, p, "commit", "Commit…", if changed == 0 || is_at_rest { .Off } else { .Primary }, .Files(.AskCommit))
+        if unpushed > 0 && !is_at_rest { button(mut v, p, "push-commits", if m.cabinet.git.is_busy { "Pushing…" } else { "Push $unpushed" }, if m.cabinet.git.is_busy { .Off } else { .Plain }, .Files(.Push)) }
     }
     v.scroll("scroll", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         v.col("inside", ui.Box { gap: 10.0 }) { mut v =>
@@ -97,12 +97,12 @@ priv fn git_view(m: Model, p: Palette, b: u64, mut v: ui.View<Msg>) {
                     status(mut v, p, one.name, "${one.name}: reading…", p.faint)
                     continue
                 }
-                repository(m, p, locals[at], one.name, focus, is_over, mut v)
+                repository(m, p, locals[at], one.name, focus, is_at_rest, mut v)
             }
             if m.cabinet.git.shelves.len() > 0 {
                 v.col("shelves", ui.Box { gap: 4.0 }) { mut v =>
                     say(mut v, "title", "Shelves", 12.5, ui.FACE_SEMIBOLD, p.text)
-                    for i in 0..m.cabinet.git.shelves.len() { shelf_row(m, p, i, focus, is_over, mut v) }
+                    for i in 0..m.cabinet.git.shelves.len() { shelf_row(m, p, i, focus, is_at_rest, mut v) }
                 }
             }
         }
@@ -114,7 +114,7 @@ priv fn local_at(locals: [corvi_api.LocalStatus], repo: str) -> Option<u64> {
     .None
 }
 
-priv fn repository(m: Model, p: Palette, local: corvi_api.LocalStatus, name: str, focus: Focus, is_over: bool, mut v: ui.View<Msg>) {
+priv fn repository(m: Model, p: Palette, local: corvi_api.LocalStatus, name: str, focus: Focus, is_at_rest: bool, mut v: ui.View<Msg>) {
     v.col("repository-$name", ui.Box { gap: 1.0 }) { mut v =>
         let is_on = focus == .Repository { repo: local.repo.clone() }
         v.row("head", ui.Box { h: .Fixed(28.0), gap: 6.0, align: .Center }) { mut v =>
@@ -124,7 +124,7 @@ priv fn repository(m: Model, p: Palette, local: corvi_api.LocalStatus, name: str
                 v.describe(if is_on { ui.SELECTED } else { 0 }, name)
                 clipped(mut v, "text", name, 12.5, ui.FACE_SEMIBOLD, p.text)
             }
-            if !is_over && local.files.len() > 0 { button(mut v, p, "shelve", "Shelve…", .Quiet, .Files(.AskShelve(name.clone()))) }
+            if !is_at_rest && local.files.len() > 0 { button(mut v, p, "shelve", "Shelve…", .Quiet, .Files(.AskShelve(name.clone()))) }
         }
         let (text, color) = if !local.error.is_empty() { (local.error.clone(), p.error) } else if local.files.len() == 0 { ("nothing uncommitted", p.faint) } else { ("${count_of(local.files.len(), "file")} changed", p.warn) }
         v.row("state", ui.Box { gap: 7.0, align: .Center, pad: ui.Insets.xy(5.0, 1.0) }) { mut v =>
@@ -153,7 +153,7 @@ priv fn git_row(_m: Model, p: Palette, local: corvi_api.LocalStatus, at: u64, st
     }
 }
 
-priv fn shelf_row(m: Model, p: Palette, at: u64, focus: Focus, is_over: bool, mut v: ui.View<Msg>) {
+priv fn shelf_row(m: Model, p: Palette, at: u64, focus: Focus, is_at_rest: bool, mut v: ui.View<Msg>) {
     let shelf = m.cabinet.git.shelves[at].clone()
     let is_on = focus == .Shelf { id: shelf.id.clone() }
     let st = v.style(ui.Style { bg: .Some(if is_on { p.selection } else { ui.Color.clear() }), hover_bg: .Some(p.hover), radius: 5.0, pad: ui.Insets.xy(5.0, 3.0) })
@@ -162,9 +162,9 @@ priv fn shelf_row(m: Model, p: Palette, at: u64, focus: Focus, is_over: bool, mu
             v.on_click(.Files(.Focus(.Shelf { id: shelf.id.clone() })))
             v.describe(if is_on { ui.SELECTED } else { 0 }, shelf.name)
             clipped(mut v, "text", shelf.name, 12.5, ui.FACE_REGULAR, p.text)
-            clipped(mut v, "of", "${shelf.repository} · ${count_of(shelf.files.len(), "file")} · ${if shelf.reason == "cancel" { "by cancelling" } else { "by hand" }}", 11.0, ui.FACE_REGULAR, p.muted)
+            clipped(mut v, "of", "${shelf.repository} · ${count_of(shelf.files.len(), "file")} · ${if shelf.reason == "cancel" { "by cancelling" } else if shelf.reason == "inactive" { "by making it inactive" } else { "by hand" }}", 11.0, ui.FACE_REGULAR, p.muted)
         }
-        if is_over { return }
+        if is_at_rest { return }
         let tone: Tone = if m.cabinet.git.is_busy { .Off } else { .Plain }
         v.row("does", ui.Box { gap: 6.0 }) { mut v =>
             button(mut v, p, "apply", "Apply", tone, .Files(.Unshelve(shelf.id.clone())))

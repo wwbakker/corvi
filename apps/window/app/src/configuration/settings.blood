@@ -523,12 +523,12 @@ priv fn Model.leaves_edits(m: Model, msg: Msg) -> bool {
         .NewIdeaHere | .NewIdeaIn(_) | .NewIdeaOf(_) => m.is_away(.NewIdea)
         .Project(.AskClose(at)) => m.open_project() == .Some(at) && m.is_away(.Archive)
         .Project(.ShowChange(_)) => m.is_away(.Archive)
-        .Triage(.OfProject(_)) => m.is_away(.Feedback)
+        .Triage(.OfProject(_) | .Show { .. }) => m.is_away(.Feedback)
         .Insight(.Cost(.Open(id))) => m.place_of(id) is .Some(_) && m.is_away(.Archive)
         .Insight(.OpenRun(id)) => m.change_of_run(id) is .Some(_) && m.is_away(.Archive)
         .Config(.Open { root, .. }) => if m.page_of(root) is .Some(to) { m.is_away(to) } else { false }
         // The terminal of an agent is asked about when it is opened.
-        .Machine(.ShowWaiting) => m.waiting().questions > 0 && m.is_away(.Questions)
+        .Machine(.ShowWaiting) => if m.asking_page() is .Some(to) { m.is_away(to) } else { false }
         .OpenTerminal(window) => m.is_away_at(window)
         .Habit(.OpenCalled) => if m.habits.called is .Some(it) { m.is_away_from(it) } else { false }
         _ => false

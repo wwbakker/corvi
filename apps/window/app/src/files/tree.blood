@@ -28,6 +28,8 @@ pub struct Browse {
     key: str
     mounts: Vec<Mount> = []
     is_read_only: bool = false
+    /// Nothing can be done in the repositories now.
+    is_at_rest: bool = false
     folders: Vec<Folder> = []
     open: Vec<str> = []
     cursor: str = ""

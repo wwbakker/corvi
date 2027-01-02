@@ -11,6 +11,8 @@ priv fn Model.tree_told(m: Model) -> str {
             .Loose(_) => "[none] "
             .Draft => "draft "
             .Change(at) => "${m.changes[at].id} "
+            .Inactive(_) | .LooseInactive(_) => "(${m.resting_in(row).len()} inactive) "
+            .Resting(at) => "~${m.changes[at].id} "
             .Closed(i) => "+${m.closed_in(m.workspace_ids[i]).len()} "
         })
     }
@@ -50,6 +52,40 @@ test "each project has its own changes under it, and what is in none or closed i
     std.test.assert_eq("an idea alone", m.tree_told(), "Default workspace: [a] two [b] three +1 Open source: [none] draft")
     m.update(.DiscardIdea)
     std.test.assert_eq("nothing in no project", m.tree_told(), "Default workspace: [a] two [b] three +1 Open source:")
+}
+
+test "the inactive changes are behind a row of their own, which is folded until you open it" {
+    let m = with_tree()
+    for i in [0u64, 3] { m.changes[i].state = .Inactive }
+    std.test.assert_eq("folded", m.tree_told(), "Default workspace: [a] two [b] three (1 inactive) +1 Open source: [none] (1 inactive)")
+    for row in [Branch.Inactive(1), .LooseInactive(1)] { m.update(.Habit(.FoldInTree(m.fold_key(row) ?? ""))) }
+    let open = "Default workspace: [a] two [b] three (1 inactive) ~one +1 Open source: [none] (1 inactive) ~four"
+    std.test.assert_eq("unfolded", m.tree_told(), open)
+    // It is so the next time too, and a project that is gone leaves nothing behind.
+    let next = with_tree()
+    for i in [0u64, 3] { next.changes[i].state = .Inactive }
+    next.recall(m.habits_now())
+    std.test.assert_eq("again", next.tree_told(), open)
+    next.forget_folded("default")
+    assert next.habits.inactive_shown.len() == 2
+    next.projects.retain({ one => one.id != "b" })
+    next.forget_folded("default")
+    assert next.habits.inactive_shown == [inactive_key(loose_key("open-source"))]
+    // With nothing else in it, a project is not empty.
+    m.changes[2].state = .Inactive
+    std.test.assert_eq("only those", m.tree_told(), "Default workspace: [a] two [b] (2 inactive) ~one ~three +1 Open source: [none] (1 inactive) ~four")
+}
+
+test "nothing of an inactive change waits for you, also in what is folded" {
+    let m = with_tree()
+    m.changes[0].state = .Inactive
+    m.changes[0].is_yours = true
+    m.questions = [Question { change: 0, ..Model.opened().questions[0].clone() }]
+    m.questions[0].sent = false
+    assert m.questions[0].is_open()
+    assert m.waits_of_change(0) == Waits {} && m.waits_of_project(1, true) == Waits {} && m.waits_of_workspace(0) == Waits {} && m.waiting().questions == 0
+    m.changes[0].state = .Open
+    assert m.waits_of_project(1, true) == Waits { stopped: 1, questions: 1 }
 }
 
 test "a change with the title of another shows the number that its id got" {
@@ -556,6 +592,8 @@ priv fn Model.rows_told(m: Model) -> Vec<str> {
             .Draft => "- draft"
             .Change(at) => "-- ${row_told(m.change_told(at), false, m.waits_of_change(at))}"
             .Closed(i) => "- ${m.closed_in(m.workspace_ids[i]).len()} closed"
+            // The phone leaves these out.
+            .Inactive(_) | .LooseInactive(_) | .Resting(_) => "inactive"
         }
     }
 }

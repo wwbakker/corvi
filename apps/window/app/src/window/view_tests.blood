@@ -127,7 +127,7 @@ test "every page of the column opens with a click" {
     let d = Desk.opened([])
     for (key, screen) in [
         ("azure-devops", Screen.AzureDevops), ("leftovers", .Leftovers)
-        ("feedback", .Feedback), ("questions", .Questions), ("events", .Events)
+        ("feedback", .Feedback), ("events", .Events)
     ] {
         assert d.click("$PAGES/$key")
         assert d.m.screen == screen
@@ -189,7 +189,7 @@ test "every view of a project and a workspace opens from the strip" {
 test "the changes that ended have their states and their dates under each other" {
     let d = Desk.opened([])
     let ended: Vec<u64> = []
-    for i in 0..d.m.changes.len() { if d.m.changes[i].state.is_over() { ended.push(i) } }
+    for i in 0..d.m.changes.len() { if d.m.changes[i].state.is_finished() { ended.push(i) } }
     assert ended.len() > 2
     for part in ["ended", "when"] {
         let first: Option<f32> = .None

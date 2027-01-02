@@ -15,6 +15,10 @@ pub struct Shelf {
     /// How many were asked so far, which is the number of the last one.
     count: u64 = 0
     questions: corvi_api.QuestionsOverview = corvi_api.QuestionsOverview { changes: [] }
+    /// What is asked in inactive changes, of those that were looked at. It waits with the change, so it is not among the rest.
+    asked_inactive: Vec<corvi_api.AskingChange> = []
+    /// The feedback that the changes came from, of those that were looked at.
+    came_from: Map<str, Vec<corvi_api.ChangeFeedback>> = Map.new()
     /// By the server that has them, the newest first, and where its older ones start when there are.
     events: Map<str, Vec<corvi_api.LoggedEvent>> = Map.new()
     older: Map<str, str> = Map.new()
@@ -249,7 +253,7 @@ fn Model.follow(mut m: Model) {
     if m.dialog() == .Some(.Deploy) { m.follow_deploy() }
     if m.dialog() == .Some(.Bench) { m.follow_places() }
     // The column says of each change how its builds do; the overview says the rest of it too.
-    for c in m.changes.clone() { if !c.state.is_over() { m.want("${change_path(c.id)}/summary", .Summaries, .Summary { change: c.id.clone() }) } }
+    for c in m.changes.clone() { if c.state.is_active() { m.want("${change_path(c.id)}/summary", .Summaries, .Summary { change: c.id.clone() }) } }
     m.follow_repositories()
     m.follow_branches()
     if m.dialog() == .Some(.EndChange) && m.over.asking.ending is .Cancel { m.want_entries_of(corvi_core.source_of(m.over.asking.change)) }
@@ -259,6 +263,8 @@ fn Model.follow(mut m: Model) {
             if at >= m.changes.len() { return }
             let id = m.changes[at].id.clone()
             let of = change_path(id)
+            m.want(of, .Feedback, .CameFrom { change: id.clone() })
+            if view is .Questions && m.changes[at].state is .Inactive { m.want("$of/questions", .Questions, .AskedInactive { change: id.clone() }) }
             if view is .Plan { m.want("$of/plan", .Changes, .Plan { change: id.clone() }) }
             m.want("$of/workflow", .Changes, .Flow { change: id.clone() })
             if view is .Dashboard { m.follow_dashboard(at) }
@@ -276,10 +282,6 @@ fn Model.follow(mut m: Model) {
         .Settings { page } => m.follow_settings(page)
         .Events => m.follow_events()
         .Feedback { .. } => m.follow_feedback()
-        .Questions => if m.asked.is_plan && m.card_change() is .Some(at) {
-            let id = m.changes[at].id.clone()
-            m.want("${change_path(id)}/plan", .Changes, .Plan { change: id })
-        }
         _ => {}
     }
 }
@@ -315,7 +317,17 @@ fn Model.shelve(mut m: Model, then: Then, body: str) {
             m.shelf.questions.changes.retain({ one => corvi_core.source_of(one.id) != m.hearing })
             for one in mut it.changes { one.id = m.known_as(one.id) }
             m.shelf.questions.changes.append_move(std.mem.take(mut it.changes))
-            if !m.asked.read_from.contains(m.hearing) { m.asked.read_from.push(m.hearing.clone()) }
+        }
+        .AskedInactive { change } => if (try std.json.decode<corvi_api.ChangeQuestions>(body)) is .Ok(it) {
+            m.shelf.asked_inactive.retain({ one => one.id != change })
+            m.shelf.asked_inactive.push(corvi_api.AskingChange { id: change.clone(), title: "", mode: "corvi", questions: move it.questions, stale: [] })
+        }
+        .CameFrom { change } => if (try std.json.decode<corvi_api.Change>(body)) is .Ok(it) {
+            for one in mut it.feedback {
+                one.id = m.known_as(one.id)
+                one.merged_into = m.known_as(one.merged_into)
+            }
+            m.shelf.came_from.insert(change.clone(), move it.feedback)
         }
         // One of the filter before comes too late.
         .Events { path, is_more } => if (m.shelf.events_asked.get(m.hearing) ?? "") == path && (try std.json.decode<corvi_api.EventLogPage>(body)) is .Ok(it) {
@@ -365,22 +377,29 @@ fn Model.shelve(mut m: Model, then: Then, body: str) {
     }
 }
 
+/// What is asked in the changes that can still be answered. What was read of a change before it ended or was made inactive does not
+/// count any more: the server leaves it out too, once it is asked again.
+fn Model.asking_changes(m: Model) -> Vec<corvi_api.AskingChange> {
+    let out: Vec<corvi_api.AskingChange> = []
+    for (all, state) in [(m.shelf.questions.changes.clone(), State.Open), (m.shelf.asked_inactive.clone(), .Inactive)] {
+        for one in all { if m.place_of(one.id) is .Some(at) && m.changes[at].state == state && m.shows_change(at) { out.push(one.clone()) } }
+    }
+    out
+}
+
 /// Put what was read into the shape the pages draw. The lists it names places in are new, so this comes after them.
 fn Model.unshelve(mut m: Model) {
     let old = std.mem.take(mut m.questions)
     // What waits for an answer comes first.
     for is_open in [true, false] {
-        for asking in m.shelf.questions.changes {
-            let .Some(change) = m.place_of(asking.id) else { continue }
-            // Nobody waits for an answer in one that is finished. The server leaves it out too, once it is asked again.
-            if m.changes[change].state.is_over() || !m.shows_change(change) { continue }
+        for asking in m.asking_changes() {
+            let change = m.place_of(asking.id) ?? continue
             for q in asking.questions {
                 if (q.state == "open") != is_open { continue }
                 m.questions.push(question_from(q, change, asking.id, old.view_of()))
             }
         }
     }
-    if m.screen is .Questions { m.settle_card() }
     m.events = []
     for e in m.known_events() {
         m.events.push(Event {

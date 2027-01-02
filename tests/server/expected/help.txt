@@ -3,13 +3,15 @@ corvi — control a change from the command line
 
 usage: corvi [--json] [--change <id>] [--server <url>] <group> <command> [args]
 
-  change list [--all] [--state Open|Completed|Cancelled] [--project <project>] [--workspace <workspace>] [--limit <limit>]
-                                      the changes that are not completed or cancelled, newest first
+  change list [--all] [--state Open|Inactive|Completed|Cancelled] [--project <project>] [--workspace <workspace>] [--limit <limit>]
+                                      the changes that are worked on, newest first
   change create <id> --title <title> [--branch <branch>] [--workspace <workspace>] [--project <project>] [--workflow <workflow>] [--plan <plan>] [--repositories <repositories>]… [--base <base>] [--profile <profile>] [--subagent-profile <subagent-profile>] [--benchmark <benchmark>] [--task <task>] [--approach <approach>] [--start-agent]
                                       make a new change, then print the next steps
   change show                         this change's record
   change complete [--force]           merge and close it
   change cancel [--force]             abandon it, keeping what others can see
+  change deactivate [--force]         put it off: its terminals (yours too) and checkouts go; its plan, workflow, branches and uncommitted work are kept, and the feedback it came from is listed as open again
+  change activate [--start-agent]     go on with an inactive change, with its checkouts and uncommitted work as they were
   change score <score>                say how good the result of a trial is, before it is cancelled
   change start                        say that its work begins, which moves its ticket along, once; a workflow step that runs the action start-ticket does this too
   change review-threads               the review threads of the change's pull requests that are not resolved and wait for an answer, with what reviewers wrote
@@ -157,13 +159,15 @@ corvi change — this change's record and lifecycle
 
 usage: corvi change <command> [args]
 
-  list [--all] [--state Open|Completed|Cancelled] [--project <project>] [--workspace <workspace>] [--limit <limit>]
-                                      the changes that are not completed or cancelled, newest first
+  list [--all] [--state Open|Inactive|Completed|Cancelled] [--project <project>] [--workspace <workspace>] [--limit <limit>]
+                                      the changes that are worked on, newest first
   create <id> --title <title> [--branch <branch>] [--workspace <workspace>] [--project <project>] [--workflow <workflow>] [--plan <plan>] [--repositories <repositories>]… [--base <base>] [--profile <profile>] [--subagent-profile <subagent-profile>] [--benchmark <benchmark>] [--task <task>] [--approach <approach>] [--start-agent]
                                       make a new change, then print the next steps
   show                                this change's record
   complete [--force]                  merge and close it
   cancel [--force]                    abandon it, keeping what others can see
+  deactivate [--force]                put it off: its terminals (yours too) and checkouts go; its plan, workflow, branches and uncommitted work are kept, and the feedback it came from is listed as open again
+  activate [--start-agent]            go on with an inactive change, with its checkouts and uncommitted work as they were
   score <score>                       say how good the result of a trial is, before it is cancelled
   start                               say that its work begins, which moves its ticket along, once; a workflow step that runs the action start-ticket does this too
   review-threads                      the review threads of the change's pull requests that are not resolved and wait for an answer, with what reviewers wrote
@@ -406,9 +410,9 @@ working on your recommendations. The questions are JSON, from --from <file> or s
 
 One to four questions, two to four options each, exactly one recommended. A header is a short label,
 at most 12 characters. The question is Markdown: say in its first paragraph, in one line, what is
-asked, as a folded question shows only that. The user answers in the change's Questions view or on
-Corvi's Questions page. An answer that differs from your recommendation is announced after a later
-command's output; 'inbox read' prints the unread answers and marks them read.
+asked, as a folded question shows only that. The user answers in the change's Questions view.
+An answer that differs from your recommendation is announced after a later command's output;
+'inbox read' prints the unread answers and marks them read.
 
 
 === orchestrator

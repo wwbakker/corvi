@@ -138,6 +138,16 @@ test("nothing new begins in a closed project", async () => {
   await open();
 });
 
+test("an inactive change goes on only once its project is open", async () => {
+  expect((await api.post("/api/changes/IN/deactivate", {})).status).toBe(200);
+  await close();
+  const refused = await api.post("/api/changes/IN/activate", { startAgent: true });
+  expect([refused.status, refused.body.error]).toEqual([400, expect.stringContaining("closed")]);
+  await open();
+  expect((await api.get("/api/changes/IN")).body.state).toBe("Inactive");
+  expect((await api.post("/api/changes/IN/activate", {})).status).toBe(200);
+});
+
 test("closing is refused while terminals are open in it or its changes, unless they may be ended", async () => {
   const own = windowsOf(api, "projects/shop");
   const inside = windowsOf(api, "changes/IN");

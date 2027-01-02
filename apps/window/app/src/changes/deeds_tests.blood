@@ -78,7 +78,7 @@ const TO_RUN: str = "[{\"key\":\"w:b\",\"label\":\"build\",\"target\":\"new\",\"
 test "the menu has its entries in groups, by name in each, and what is read later comes after the rest" {
     let m = on_change()
     m.update(.Toggle(.Actions))
-    let own = "Change: Copy PR description, Harness profiles…, Project…, Rename change…, Repositories…, Finish: Cancel change…, Complete change, Help: Terminal cheat sheet, "
+    let own = "Change: Copy PR description, Harness profiles…, Project…, Rename change…, Repositories…, Finish: Cancel change…, Complete change, Make inactive…, Help: Terminal cheat sheet, "
     std.test.assert_eq("before they are read", m.menu_told(), own)
     // Whichever comes first.
     m.granted(.Prompts { whose: m.shelf.runnables_of.clone() }, 200, TO_RUN)
@@ -147,6 +147,97 @@ test "cancelling says what it does first, and asks once more for what only this 
     assert m.sent() == "POST /changes/a/cancel {\"force\":true}\n"
     m.granted(.Ended { change: "a", ending: .Cancel }, 200, "{\"change\":{\"id\":\"a\",\"branch\":\"a\",\"createdAt\":\"x\"},\"loose\":[\"PR 3\"]}")
     assert m.at_work.len() == 0 && m.notice.ends_with("Still open: PR 3.")
+}
+
+test "making a change inactive says what it does first, and asks once more for what is on no branch" {
+    let m = on_change()
+    assert m.choose("Make inactive…")
+    assert m.sent() == "" && m.dialog() == .Some(.EndChange)
+    m.update(.EndAnyway)
+    assert m.sent() == "POST /changes/a/deactivate {}\n"
+    m.granted(.Ended { change: "a", ending: .Deactivate }, 409, "{\"error\":\"no\",\"needsForce\":[\"web\"],\"reasons\":[{\"repository\":\"web\",\"text\":\"2 commits\"}]}")
+    m.update(.EndAnyway)
+    assert m.sent() == ""
+    m.update(.Agree(0))
+    m.update(.EndAnyway)
+    assert m.sent() == "POST /changes/a/deactivate {\"force\":true}\n"
+    m.granted(.Ended { change: "a", ending: .Deactivate }, 200, "{\"change\":{\"id\":\"a\",\"branch\":\"a\",\"createdAt\":\"x\",\"state\":\"Inactive\"},\"notes\":[],\"loose\":[\"PR 3\"]}")
+    std.test.assert_eq("notice", m.notice, "Inactive. Activating it puts everything back. Kept: PR 3.")
+}
+
+test "an inactive change can be cancelled or activated, and nothing runs in it" {
+    let m = on_change()
+    m.adopt(one_change("Inactive"))
+    assert m.open_change() == .Some(0) && m.changes[0].state is .Inactive && !m.changes[0].state.is_finished()
+    std.test.assert_eq("its menu", m.menu_told(), "Change: Copy PR description, Project…, Rename change…, Finish: Cancel change…, ")
+    m.follow()
+    assert !m.sent().contains("/summary")
+    m.update(.Activate)
+    assert m.sent() == "POST /changes/a/activate {\"startAgent\":false}\n"
+    // Once is enough.
+    m.update(.Activate)
+    assert m.sent() == "" && m.offers(.Change(0)).any({ one => one.deed is .Cancel && !one.why_not.is_empty() })
+    let change = "\"change\":{\"id\":\"a\",\"branch\":\"a\",\"createdAt\":\"x\",\"state\":\"\"}"
+    let restored = "{\"repository\":\"web\",\"outcome\":{\"_tag\":\"Conflicts\",\"files\":[\"a.ts\"]}},{\"repository\":\"api\",\"outcome\":{\"_tag\":\"Applied\"}}"
+    m.granted(.Activated { change: "a", entry: "" }, 200, "{$change,\"provision\":[{\"integration\":\"scripts\",\"ok\":false,\"error\":\"no approval\"}],\"refresh\":[],\"restored\":[$restored]}")
+    std.test.assert_eq("told", m.notice, "Not everything worked: scripts: no approval; web: the work that was not committed has conflicts in a.ts. It is still among the shelves")
+    assert m.at_work.is_empty()
+    m.update(.Activate)
+    m.granted(.Activated { change: "a", entry: "" }, 409, "{\"error\":\"its project is closed\"}")
+    assert m.notice == "its project is closed" && m.at_work.is_empty()
+}
+
+test "the page of an inactive change has its plan to edit, no terminals, and what lets it go on" {
+    let d = Desk.opened([])
+    let at = d.m.place_of("PROJ-122") ?? 99
+    d.m.update(.Go(.Change { at, view: .Plan }))
+    d.show()
+    let head = "body/page/head"
+    assert d.texts().contains("Inactive") && !d.is_there("$head/terminals") && d.is_there("body/page/work/behind/sheet/panes/view/text/paper/pad")
+    let name = plan_name("PROJ-122")
+    assert d.m.papers.any({ one => one.pad.name == name && !(one.keep is .Nowhere) })
+    for view in [ChangeView.Workflow, .Dashboard, .Files, .Transcripts, .Questions] {
+        d.m.update(.Go(.Change { at, view }))
+        d.show()
+        assert d.m.screen == .Change { at, view } && !d.is_there("$head/terminals")
+    }
+    assert !d.is_there("body/page/work/behind/sheet/panes/view/workflow-head/on")
+    assert d.click("$head/header/activate")
+    assert d.m.changes[at].state is .Open && d.m.listed().contains(at) && d.m.resting().is_empty()
+    assert !d.is_there("$head/header/activate") && d.is_there("$head/terminals")
+    // And back, from the menu.
+    d.m.update(.Carry(.Deactivate))
+    d.show()
+    assert d.texts().contains("Make PROJ-122 inactive?") && d.texts().contains("Keep working")
+    d.m.update(.EndAnyway)
+    assert d.m.changes[at].state is .Inactive
+}
+
+test "the dashboard of an inactive change does not offer to set its repositories" {
+    for state in [State.Open, .Inactive] {
+        let d = Desk.opened([.Go(.Change { at: 2, view: .Dashboard })])
+        d.m.changes[2].state = state
+        d.show()
+        assert d.texts().contains("Local changes")
+        assert d.is_there("body/page/work/behind/sheet/panes/view/dashboard/cards/card-git/head/edit") == (state == .Open)
+    }
+}
+
+test "a change says what feedback it came from, and that opens with a click" {
+    let d = Desk.opened([.Go(.Change { at: 0, view: .Plan })])
+    let line = "body/page/head/from"
+    assert !d.is_there(line)
+    // Also one that is active, that ended, or that is inactive. Merged entries are counted.
+    for (id, words) in [("PROJ-131", "Remember which view was open for each change"), ("PROJ-122", "I forget which keys a page has")] {
+        d.m.update(.Go(.Change { at: d.m.place_of(id) ?? 99, view: .Plan }))
+        d.show()
+        assert d.is_there(line) && d.texts().contains(words) && d.is_there("$line/entry/merged") == (id == "PROJ-122")
+    }
+    assert d.texts().contains("+1 merged in")
+    assert d.click("$line/entry")
+    assert d.m.screen is .Feedback && d.m.entry == "keys-help" && d.m.open_entry() is .Some(_)
+    d.m.update(.Back)
+    assert d.m.open_change() == d.m.place_of("PROJ-122")
 }
 
 test "a change that ended stays to be read, and one that was cancelled can be reopened" {

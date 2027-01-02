@@ -102,6 +102,9 @@ pub fn convert(workspace: str, id: str, by: Converter) -> Converted
     needs {
         Entries, Starts, corvi_base.Commands, corvi_base.News, corvi_changes.Changes, corvi_changes.Projects, corvi_event_log.EventLog, corvi_settings.Settings, std.sys.Clock, std.sys.Fs, std.sys.Stdio
     } fails { corvi_base.Refusal } {
+    if Entries.find(workspace, id)?.became() is .Some(change) {
+        if change.state == "inactive" { fail corvi_base.conflict("feedback $id is already the change ${change.id}, which is inactive: activate that instead") }
+    }
     let entry = Entries.take(workspace, id)?
     defer Entries.let_go(workspace, id)
     let change = create_change(entry, each_once(repositories_in(entry.record)), workspace)?
