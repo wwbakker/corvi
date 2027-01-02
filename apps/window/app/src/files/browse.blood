@@ -99,16 +99,16 @@ fn Model.have_change_tree(mut m: Model, at: u64) -> u64 {
         mounts.push(Mount { root: corvi_api.FileRoot { tag: "checkout", change: id.clone(), repo: spec.path.clone() }, name: last_part(spec.path), is_fixed: is_at_rest })
     }
     mounts.push(Mount { root: corvi_api.FileRoot { tag: "change", change: id.clone() } })
-    let is_over = m.changes[at].state.is_over()
+    let is_finished = m.changes[at].state.is_finished()
     for i in 0..m.cabinet.browses.len() {
         if m.cabinet.browses[i].key == key {
             m.cabinet.browses[i].mounts = move mounts
-            m.cabinet.browses[i].is_read_only = is_over
+            m.cabinet.browses[i].is_read_only = is_finished
             m.cabinet.browses[i].is_at_rest = is_at_rest
             return i
         }
     }
-    m.cabinet.browses.push(Browse { key: move key, mounts: move mounts, is_read_only: is_over, is_at_rest })
+    m.cabinet.browses.push(Browse { key: move key, mounts: move mounts, is_read_only: is_finished, is_at_rest })
     m.cabinet.browses.len() - 1
 }
 

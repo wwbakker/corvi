@@ -72,7 +72,8 @@ fn Model.project_filters(m: Model) -> Vec<(str, Option<str>)> {
 
 /// The width of the page from which the filters are one row, with a search field that can be used.
 const ROOMY_FILTERS: f32 = 1000.0
-/// The same from which a row of the list has room for its tags, comments and owner beside its title.
+/// The same from which a row of the list has room for its tags, comments and owner beside its title, and the buttons of an entry for all
+/// of their words.
 const ROOMY_ROW: f32 = 760.0
 
 priv fn entries(m: Model, p: Palette, mut v: ui.View<Msg>) {
@@ -153,6 +154,7 @@ priv fn entry_page(m: Model, p: Palette, one: corvi_api.FeedbackEntry, mut v: ui
     let quiet: Tone = if m.triage.is_busy { .Off } else { .Plain }
     let is_change = !one.converted_to.is_empty()
     let is_merged = !one.merged_into.is_empty()
+    let rests = corvi_core.inactive_change(one) is .Some(_)
     for mods in [ui.Mods { cmd: true }, ui.Mods { ctrl: true }] {
         v.key(.Char { ch: 's' }, mods, .Triage(.Save))
         v.key(.Char { ch: 'v' }, mods, .Triage(.PastePicture))
@@ -161,16 +163,18 @@ priv fn entry_page(m: Model, p: Palette, one: corvi_api.FeedbackEntry, mut v: ui
         icon_button(mut v, p, "back", .Back, "All feedback", p.muted, false, .OpenEntry(""))
         clipped(mut v, "id", "${corvi_core.plain(one.id)} · ${one.source} · ${m.shelf.zone.moment(one.created_at)}", 12.5, ui.FACE_REGULAR, p.muted)
         push(mut v)
-        if corvi_core.can_merge_entry(one) { button(mut v, p, "merge", "Merge into this…", quiet, .Triage(.AskMerge)) }
-        let rests = corvi_core.inactive_change(one) is .Some(_)
+        let is_roomy = m.page_width() >= ROOMY_ROW
+        if corvi_core.can_merge_entry(one) { button(mut v, p, "merge", if is_roomy { "Merge into this…" } else { "Merge…" }, quiet, .Triage(.AskMerge)) }
         if is_change {
+            let open = if is_roomy { "Open change ${corvi_core.plain(one.converted_to)}" } else { "Open" }
             let tone: Tone = if rests { .Plain } else { .Primary }
-            if m.place_of(one.converted_to) is .Some(at) { button(mut v, p, "open", "Open change ${corvi_core.plain(one.converted_to)}", tone, .Go(.Change { at, view: m.first_view(at, .Plan) })) }
-            else { button(mut v, p, "open", "Open change ${corvi_core.plain(one.converted_to)}", tone, .Project(.ShowChange(one.converted_to.clone()))) }
+            if m.place_of(one.converted_to) is .Some(at) { button(mut v, p, "open", open, tone, .Go(.Change { at, view: m.first_view(at, .Plan) })) }
+            else { button(mut v, p, "open", open, tone, .Project(.ShowChange(one.converted_to.clone()))) }
         }
         if rests || !is_change && !is_merged {
             check(mut v, p, "agent", "Start agent", m.has(.ConvertAgent), .Flip(.ConvertAgent))
-            button(mut v, p, "convert", if rests { "Activate change" } else if m.has(.ConvertAgent) { "Convert and start agent" } else { "Convert to change" }, if m.triage.is_busy { .Off } else { .Primary }, .ConvertEntry)
+            let does = if rests { if is_roomy { "Activate change" } else { "Activate" } } else if !is_roomy { "Convert" } else if m.has(.ConvertAgent) { "Convert and start agent" } else { "Convert to change" }
+            button(mut v, p, "convert", does, if m.triage.is_busy { .Off } else { .Primary }, .ConvertEntry)
         }
         button(mut v, p, "delete", "Delete…", quiet, .Show(.DeleteEntry))
     }
@@ -181,12 +185,13 @@ priv fn entry_page(m: Model, p: Palette, one: corvi_api.FeedbackEntry, mut v: ui
             button(mut v, p, "into", "Show ${corvi_core.plain(one.merged_into)}", .Quiet, .OpenEntry(one.merged_into.clone()))
         }
     }
-    if corvi_core.inactive_change(one) is .Some(_) && one.status == "done" {
+    if rests && one.status == "done" {
         prose(mut v, "rests", "Its change is inactive, so this is open work again. Activating the change goes on with it, and dismissing this entry takes it off the list.", 13.0, p.muted)
     }
     v.row("state", ui.Box { gap: 18.0, align: .Center }) { mut v =>
-        let states: [str; 3] = ["open", "done", "dismissed"]
-        let on: u64 = match corvi_core.status_of(one) { "open" => 0, "done" => 1, _ => 2 }
+        // The server refuses `done` while its change is inactive, as the work is not.
+        let states: Vec<str> = if rests { ["open", "dismissed"] } else { ["open", "done", "dismissed"] }
+        let on: u64 = match corvi_core.status_of(one) { "open" => 0, "done" => 1, _ => states.len() - 1 }
         segments(mut v, p, "status", states, on) { i => Msg.MarkEntry(states[i].clone()) }
         kind_tabs(p, m.typed_part(.Kind), mut v) { i => Msg.Triage(.Write { part: .Kind, text: ENTRY_KINDS[i].clone() }) }
     }

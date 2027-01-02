@@ -150,7 +150,7 @@ priv fn change_listed(m: Model, p: Palette, at: u64, mut v: ui.View<Msg>) {
         v.on_click(.Go(.Change { at, view: m.view_kept(at) }))
         v.describe(0, one.title)
         clipped(mut v, "title", one.title, 13.0, ui.FACE_REGULAR, p.text)
-        if one.state.is_over() { say(mut v, "when", one.finished, 11.5, ui.FACE_REGULAR, p.muted) }
+        if one.state.is_finished() { say(mut v, "when", one.finished, 11.5, ui.FACE_REGULAR, p.muted) }
         let word = if !one.state.is_active() { one.state.name() } else { one.step_name.clone() }
         if !word.is_empty() { pill(mut v, "state", word, one.color(p)) }
     }

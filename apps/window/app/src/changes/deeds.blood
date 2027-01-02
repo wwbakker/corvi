@@ -60,7 +60,7 @@ pub struct Asking {
 }
 
 /// Whether it ended: it is only a record then.
-fn State.is_over(s: State) -> bool { s is .Completed | .Cancelled }
+fn State.is_finished(s: State) -> bool { s is .Completed | .Cancelled }
 
 /// Whether it is worked on: it has checkouts and terminals, and counts in the column.
 fn State.is_active(s: State) -> bool { s is .Open }
@@ -111,7 +111,7 @@ priv fn project_offers() -> Vec<Offer> { [Offer { label: "New change…", deed: 
 priv fn Model.change_offers(m: Model, at: u64) -> Vec<Offer> {
     let id = m.changes[at].id.clone()
     let out: Vec<Offer> = [Offer { label: "Rename change…", deed: .Rename }, Offer { label: "Copy PR description", deed: .CopyDescription }]
-    if m.changes[at].state.is_over() { return out }
+    if m.changes[at].state.is_finished() { return out }
     let is_busy = m.at_work.contains(id)
     if m.changes[at].state is .Inactive {
         let busy = if is_busy { "Something is already done to it." } else { "" }

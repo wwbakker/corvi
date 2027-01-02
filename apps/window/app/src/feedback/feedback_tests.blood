@@ -415,6 +415,24 @@ test "the page of an entry goes by what became of its change" {
     assert d.m.open_change() == d.m.place_of("PROJ-122") && d.m.changes[d.m.open_change() ?? 0].state is .Open
 }
 
+test "the page of an entry offers only what can be done with it, in words that fit" {
+    // Each with its words in a wide window and in the smallest, and whether its work can be called done.
+    for (id, wide, small, can_be_done) in [
+        ("remember-view", "Open change PROJ-131", "Open", true), ("keys-help", "Activate change", "Activate", false), ("halted-row", "Convert to change", "Convert", true)
+    ] {
+        let d = Desk.opened([.Go(.Feedback), .FeedbackState(.None), .OpenEntry(id.clone())])
+        for is_small in [false, true] {
+            if is_small { d.sized(760.0, 500.0) } else { d.sized(1280.0, 840.0) }
+            d.show()
+            let texts = d.texts()
+            let (said, other) = if is_small { (small.clone(), wide.clone()) } else { (wide.clone(), small.clone()) }
+            std.test.assert_eq("$id as $said", texts.contains(said) && !texts.contains(other), true)
+            std.test.assert_eq("$id is done", texts.contains("done"), can_be_done)
+            assert texts.contains("dismissed")
+        }
+    }
+}
+
 test "a mark for pickup that you took off does not keep an entry that became a change" {
     let entry = entry_json("e1", ",\"description\":\"Slow\",\"pickup\":{\"workflow\":\"x\"}$PLAIN_ORIGIN")
     let m = at_feedback(entry)

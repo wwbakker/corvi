@@ -93,7 +93,7 @@ test "the strip of a change has its questions, with how many are open" {
     for i in 0..d.m.changes.len() {
         d.m.update(.Go(.Change { at: i, view: .Plan }))
         d.show()
-        assert d.is_there("body/page/work/views/Questions") == !d.m.changes[i].state.is_over()
+        assert d.is_there("body/page/work/views/Questions") == !d.m.changes[i].state.is_finished()
         assert d.is_there("body/page/work/views/Transcripts") == !d.m.changes[i].state.is_active()
     }
 }

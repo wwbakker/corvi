@@ -168,7 +168,7 @@ test "making a change inactive says what it does first, and asks once more for w
 test "an inactive change can be cancelled or activated, and nothing runs in it" {
     let m = on_change()
     m.adopt(one_change("Inactive"))
-    assert m.open_change() == .Some(0) && m.changes[0].state is .Inactive && !m.changes[0].state.is_over()
+    assert m.open_change() == .Some(0) && m.changes[0].state is .Inactive && !m.changes[0].state.is_finished()
     std.test.assert_eq("its menu", m.menu_told(), "Change: Copy PR description, Project…, Rename change…, Finish: Cancel change…, ")
     m.follow()
     assert !m.sent().contains("/summary")

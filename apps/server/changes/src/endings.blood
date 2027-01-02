@@ -51,12 +51,12 @@ fn assess(change: Change, is_fresh: bool) -> Assessment needs { Trackers, corvi_
         found.reasons.push(Reason { text: "already ${change.standing()}", is_hard: true, facts: "finished" })
         return found
     }
-    if !change.is_active() {
-        found.reasons.push(Reason { text: "it is inactive: activate it first", is_hard: true, facts: "inactive" })
-        return found
-    }
     if change.trial is .Some(trial) {
         found.reasons.push(Reason { text: "it is a trial of the benchmark ${trial.benchmark}, whose work is not merged: cancel it", is_hard: true, facts: "trial" })
+        return found
+    }
+    if !change.is_active() {
+        found.reasons.push(Reason { text: "it is inactive: activate it first", is_hard: true, facts: "inactive" })
         return found
     }
     let is_told = false

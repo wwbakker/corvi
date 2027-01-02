@@ -76,7 +76,7 @@ fn Model.change_strip(m: Model, at: u64, view: ChangeView) -> Vec<ViewTab> {
     let tabs: Vec<ViewTab> = []
     for (one, icon, name) in CHANGE_VIEWS {
         // What agents said is kept once they are gone. When the change ended they ask nothing more.
-        if one is .Questions && m.changes[at].state.is_over() || one is .Transcripts && m.changes[at].state.is_active() { continue }
+        if one is .Questions && m.changes[at].state.is_finished() || one is .Transcripts && m.changes[at].state.is_active() { continue }
         let on = one == view && !(split is .TerminalOnly)
         let waits = if one is .Questions { m.waits_of_change(at).questions } else { 0 }
         tabs.push(ViewTab { name: name.clone(), icon, is_on: on, waits, msg: strip_msg(on, one == view, own.len() > 0, .Go(.Change { at, view: one })) })

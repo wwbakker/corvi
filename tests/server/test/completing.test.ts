@@ -282,6 +282,10 @@ test("a trial of a benchmark is never merged, forced or not", async () => {
   const { body: asked } = await api.get("/api/changes/CP-TRIAL/completion");
   expect(asked.ready).toBe(false);
   expect(asked.tagged).toEqual([{ text: expect.stringContaining("efforts"), kind: "hard" }]);
+  // Nor is it asked to be activated for that.
+  expect((await api.post("/api/changes/CP-TRIAL/deactivate", {})).status).toBe(200);
+  expect((await api.get("/api/changes/CP-TRIAL/completion")).body.tagged).toEqual(asked.tagged);
+  expect((await api.post("/api/changes/CP-TRIAL/activate", {})).status).toBe(200);
   const refused = [await complete("CP-TRIAL"), await complete("CP-TRIAL", { force: true })];
   expect(refused.map(({ status }) => status)).toEqual([409, 400]);
   for (const { text } of refused) expect(text).toContain("cancel it");
