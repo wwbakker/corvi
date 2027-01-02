@@ -402,7 +402,7 @@ fn Model.entry_change(m: Model) -> Option<u64> {
 /// one of its project.
 priv fn Model.give_entry_repositories(mut m: Model) {
     let out: Vec<corvi_api.CheckoutSpec> = []
-    if m.entry_change() is .Some(at) { for one in m.changes[at].specs { out.push(corvi_api.CheckoutSpec { path: one.path.clone(), base: one.base.clone(), target: one.target.clone() }) } }
+    if m.entry_change() is .Some(at) { for one in m.changes[at].specs { out.push(corvi_api.CheckoutSpec { path: one.path.clone(), base: one.base.clone(), target: one.target.clone(), merge: one.merge.clone() }) } }
     m.triage.give(if out.is_empty() { m.only_repository(m.entry_project()) } else { out })
 }
 

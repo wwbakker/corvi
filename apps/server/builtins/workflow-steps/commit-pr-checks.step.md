@@ -4,7 +4,8 @@ kind: agent
 color: purple
 ---
 Commit, push and open a pull request for the work in each checkout ({repos}), then see its checks
-through.
+through. A repository that Corvi merges on this computer (this step says so above) only gets step 1: it
+has no pull request and no CI.
 
 1. Commit on the change's branch ({branch}), never on the default branch. Follow the repository's
    own conventions for commit messages (its guides, and the style of `git log`), and add any

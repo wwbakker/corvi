@@ -273,7 +273,7 @@ pub fn branch_names(folder: str) -> Vec<str> needs { corvi_base.Commands } fails
 }
 
 /// The remote that a branch such as `origin/work` is on. The longest name counts, because one can have a slash.
-fn remote_in(remotes: [str], branch: str) -> str {
+pub fn remote_in(remotes: [str], branch: str) -> str {
     let best = ""
     for remote in remotes { if branch.starts_with("$remote/") && remote.len() > best.len() { best = remote.clone() } }
     best

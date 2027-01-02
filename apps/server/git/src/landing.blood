@@ -1,0 +1,91 @@
+/// Merging work into a branch of the same repository. It needs no checkout: the commit is made first, and the branch only moves forward to it.
+namespace corvi_git
+
+/// How work stands to the branch that it is to be merged into.
+@derive(Eq, Show)
+pub enum Landing {
+    /// All of it is there.
+    Landed
+    Ready
+    Conflicts { files: Vec<str> }
+}
+
+/// Whether the repository has a remote. Unlike `remotes`, this fails when git does not say.
+pub fn has_remote(folder: str) -> bool needs { corvi_base.Commands } fails { corvi_base.Refusal } { !lines_of(must(folder, ["remote"])?).is_empty() }
+
+/// The commit that a branch is at in a checkout, which `source` has after this. A clone's commits are not in its source by themselves.
+pub fn bring_commit(source: str, folder: str, name: str) -> str needs { corvi_base.Commands } fails { corvi_base.Refusal } {
+    let commit = commit_at(folder, name)?
+    if !has_ref(source, commit) { let _ = must(source, ["fetch", "--quiet", "--no-tags", "--no-write-fetch-head", folder.clone(), "refs/heads/$name"])? }
+    commit
+}
+
+fn commit_at(folder: str, name: str) -> str needs { corvi_base.Commands } fails { corvi_base.Refusal } {
+    must(folder, ["rev-parse", "--verify", "refs/heads/$name^{commit}"])?.trim().clone()
+}
+
+enum Trial {
+    Clean { tree: str }
+    Conflicts { files: Vec<str> }
+}
+
+fn try_merge(folder: str, commit: str, into: str) -> Trial needs { corvi_base.Commands } fails { corvi_base.Refusal } {
+    let ran = run(folder, ["merge-tree", "--write-tree", "--name-only", "--no-messages", "-z", "refs/heads/$into", commit.clone()])
+    // 1 says that there are conflicts.
+    if ran.code > 1 { fail corvi_base.wrong(if ran.complaint().is_empty() { "git merge-tree failed" } else { ran.complaint() }) }
+    let parts: Vec<str> = ran.out.split("\0").filter { it => !it.trim().is_empty() }
+    if parts.is_empty() { fail corvi_base.wrong("git merge-tree did not say what it made") }
+    if ran.code == 0 { return .Clean { tree: parts[0].trim().clone() } }
+    let files: Vec<str> = []
+    for i in 1..parts.len() { if !files.contains(parts[i]) { files.push(parts[i].clone()) } }
+    .Conflicts { files }
+}
+
+/// Whether a commit can be merged into a branch. Nothing changes.
+pub fn how_it_lands(folder: str, commit: str, into: str) -> Landing needs { corvi_base.Commands } fails { corvi_base.Refusal } {
+    if has_landed(folder, commit, "refs/heads/$into", true) { return .Landed }
+    match try_merge(folder, commit, into)? {
+        .Clean { .. } => .Ready
+        .Conflicts { files } => .Conflicts { files }
+    }
+}
+
+/// What one commit for all of this says: the words of the only commit, or else the title with what each was about and who worked on them.
+fn squashed_message(folder: str, commit: str, into: str, title: str) -> str needs { corvi_base.Commands } fails { corvi_base.Refusal } {
+    let range = "refs/heads/$into..$commit"
+    let commits = lines_of(must(folder, ["log", "--no-merges", "--reverse", "--format=%H", range.clone()])?)
+    if commits.len() == 1 { return must(folder, ["log", "-1", "--format=%B", commits[0].clone()])?.trim().clone() }
+    let text = title.clone()
+    let subjects = lines_of(must(folder, ["log", "--no-merges", "--reverse", "--format=%s", range.clone()])?)
+    if !subjects.is_empty() { text.push("\n\n${std.text.join(subjects.map { it => "* $it" }, "\n")}") }
+    let authors: Vec<str> = []
+    for one in lines_of(must(folder, ["log", "--no-merges", "--reverse", "--format=%(trailers:key=Co-authored-by)", range])?) { if !authors.contains(one) { authors.push(one.clone()) } }
+    if !authors.is_empty() { text.push("\n\n${std.text.join(authors, "\n")}") }
+    text
+}
+
+/// Merges a commit into a branch of the repository as one commit. Where that branch is checked out its files follow, and uncommitted
+/// work there that would be in the way has git refuse: then nothing changed. What landed before is not merged again.
+pub fn land(source: str, commit: str, into: str, title: str) needs { corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
+    let before = commit_at(source, into)?
+    if has_landed(source, commit, "refs/heads/$into", true) { return }
+    let tree = match try_merge(source, commit, into)? {
+        .Clean { tree } => tree
+        .Conflicts { files } => fail corvi_base.conflict("conflicts with $into in ${some_paths(files)}")
+    }
+    let args: Vec<str> = ["commit-tree", tree, "-p", before.clone(), "-m", squashed_message(source, commit, into, title)?]
+    // Only `git commit` looks at this setting itself.
+    if line(source, ["config", "--type=bool", "--get", "commit.gpgSign"]) == .Some("true") { args.push("-S") }
+    let made = must(source, args)?.trim().clone()
+    for one in worktrees(source)? {
+        if one.branch != into || one.is_bare || one.is_prunable { continue }
+        // Git silently writes over a file that it was told to ignore.
+        if in_the_way(one.path, made)? is .Some(path) { fail corvi_base.conflict("could not merge into $into, which is checked out in ${one.path}: $path is in the way") }
+        if (try must(one.path, ["merge", "--ff-only", "--quiet", made.clone()])) is .Err(refusal) {
+            fail corvi_base.conflict("could not merge into $into, which is checked out in ${one.path}: ${refusal.message()}")
+        }
+        return
+    }
+    // With what it was, so that a commit that somebody made meanwhile is not lost.
+    let _ = must(source, ["update-ref", "-m", "merge: $title", "refs/heads/$into", made, before])?
+}

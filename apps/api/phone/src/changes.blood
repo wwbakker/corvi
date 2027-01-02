@@ -29,6 +29,8 @@ pub struct CheckoutSpec {
     branch: CheckoutBranch = CheckoutBranch {}
     @std.Json(omit_empty) base: str = ""
     @std.Json(omit_empty) target: str = ""
+    /// "local" when its work is merged into a branch of the repository itself; "pull-request" when empty.
+    @std.Json(omit_empty) merge: str = ""
     /// Which repository it is, by the server's word: the same for every clone of it.
     @std.Json(omit_empty) repository: str = ""
 }

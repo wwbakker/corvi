@@ -117,6 +117,7 @@ pub struct CheckoutState {
     branch: CheckoutBranch
     @std.Json(omit_empty) base: str = ""
     @std.Json(omit_empty) target: str = ""
+    @std.Json(omit_empty) merge: str = ""
     name: str
     @std.Json(rename: "unsafe", omit_empty) unsafe_: Option<Unsafe> = .None
 }
@@ -143,7 +144,14 @@ pub struct ChangeCancelled { change: Change, @std.Json(omit_empty) notes: Vec<st
 
 /// The branches of a repository, and the one work starts from.
 @derive(std.Json, Eq, Show)
-pub struct BranchList { branches: Vec<str>, @std.Json(omit_empty) default: str = "" }
+pub struct BranchList {
+    branches: Vec<str>
+    @std.Json(omit_empty) default: str = ""
+    /// Those of the repository itself, which work can be merged into without a remote.
+    own: Vec<str> = []
+    /// Without one, work is always merged into a branch of its own.
+    @std.Json(rename: "hasRemote") has_remote: bool = true
+}
 
 @derive(std.Json, Eq, Show)
 pub struct HurdleReason {
@@ -154,7 +162,13 @@ pub struct HurdleReason {
 }
 
 @derive(std.Json, Eq, Show)
-pub struct ToMerge { repo: str, number: u64 }
+pub struct ToMerge {
+    repo: str
+    /// The pull request.
+    @std.Json(omit_empty) number: Option<u64> = .None
+    /// Or the branch of the repository itself that it goes into.
+    @std.Json(omit_empty) into: str = ""
+}
 
 /// Why a change did not end or change its repositories, when you may say that it should anyway.
 @derive(std.Json, Eq, Show)

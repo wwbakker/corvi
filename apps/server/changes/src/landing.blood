@@ -1,0 +1,67 @@
+/// Where the work of a checkout goes when its change is completed: into a pull request, or into a branch of the repository itself.
+namespace corvi_changes
+
+/// The branch of the repository that the work is merged into here; none when it lands by a pull request. Without a remote it always lands
+/// here. Empty when nobody said which branch, and the repository has no usual one.
+pub fn lands_here(checkout: Checkout) -> Option<str> needs { corvi_base.Commands } fails { corvi_base.Refusal } {
+    let source = checkout.path.clone()
+    if !checkout.is_local && corvi_git.has_remote(source)? { return .None }
+    let name = if checkout.landing().is_empty() { corvi_git.default_branch(source) ?? "" } else { checkout.landing() }
+    if name.is_empty() || corvi_git.has_branch(source, name)? { return .Some(name) }
+    // The default branch is called as the remote has it.
+    let remote = corvi_git.remote_in(corvi_git.remotes(source), name)
+    .Some(if remote.is_empty() { name } else { name[remote.len() + 1..name.len()].clone() })
+}
+
+/// Where the change's own branch starts; empty for the usual. What lands here starts from what landed here before, which no remote has.
+fn start_of(checkout: Checkout) -> str needs { corvi_base.Commands } fails { corvi_base.Refusal } {
+    if !checkout.base.is_empty() { return checkout.base.clone() }
+    let here = lands_here(checkout)? ?? return ""
+    if !here.is_empty() && corvi_git.has_branch(checkout.path, here)? { here } else { "" }
+}
+
+fn not_here(reason: str) -> Readiness { .NotYet { reason: reason.clone(), is_hard: false } }
+
+/// Whether the work of a checkout can be merged into this branch of its repository.
+fn readiness_here(change: Change, checkout: Checkout, into: str) -> Readiness needs { corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
+    let place = change.place_of(checkout)
+    if into.is_empty() { return not_here("nothing says which branch it merges into: choose one under Repositories") }
+    let branch = branch_of(change, checkout, home_of(change, checkout)) ?? return not_here("the branch of its work was not found")
+    if off_branch(place, branch) is .Some(reason) { return not_here(reason) }
+    if !corvi_git.has_branch(checkout.path, into)? { return not_here("the repository has no branch $into of its own to merge into") }
+    // Such as a branch that has nothing in common with the work.
+    let how = match (try corvi_git.how_it_lands(checkout.path, corvi_git.bring_commit(checkout.path, place, branch)?, into)) {
+        .Ok(how) => how
+        .Err(refusal) => return not_here("cannot be merged into $into: ${refusal.message()}")
+    }
+    match how {
+        .Landed => .Merged
+        .Ready => .ReadyHere { into: into.clone() }
+        .Conflicts { files } => not_here("conflicts with $into in ${corvi_git.some_paths(files)}: merge $into into the change first")
+    }
+}
+
+/// Whether the branch that is checked out has nothing that is not in the branch it lands in here.
+fn has_landed_here(change: Change, checkout: Checkout) -> bool needs { corvi_base.Commands } fails { corvi_base.Refusal } {
+    let into = lands_here(checkout)? ?? return false
+    let place = change.place_of(checkout)
+    let branch = corvi_git.branch(place) ?? return false
+    if into.is_empty() || !corvi_git.has_branch(checkout.path, into)? { return false }
+    corvi_git.has_landed(checkout.path, corvi_git.bring_commit(checkout.path, place, branch)?, "refs/heads/$into", true)
+}
+
+/// What would be lost with a checkout that is there. Commits that landed here are not, whether a remote has them or not.
+fn dangers_of(change: Change, checkout: Checkout, is_captured: bool) -> Vec<corvi_git.Danger> needs { corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
+    let place = change.place_of(checkout)
+    let all = corvi_git.dangers(place, corvi_git.branch(place), is_captured)?
+    if all.any({ it => is_unpushed(it.facts) }) && has_landed_here(change, checkout)? { all.filter { it => !is_unpushed(it.facts) } } else { all }
+}
+
+/// Whether what was seen is commits on a branch that no remote has.
+fn is_unpushed(facts: str) -> bool { facts.starts_with("unpushed:") }
+
+/// Merges the work of a checkout into this branch of its repository.
+fn land_here(change: Change, checkout: Checkout, into: str) needs { corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
+    let branch = branch_of(change, checkout, home_of(change, checkout)) ?? fail corvi_base.wrong("the branch of ${checkout.name()} was not found")
+    corvi_git.land(checkout.path, corvi_git.bring_commit(checkout.path, change.place_of(checkout), branch)?, into, change.name())?
+}

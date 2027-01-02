@@ -103,6 +103,48 @@ test "a branch that is there is offered from the repository's own, and only one 
     assert m.idea.repositories[0].branch == corvi_api.CheckoutBranch {} && m.idea.repositories[0].kind == "clone"
 }
 
+test "work lands by a pull request or a local merge, each with the branches it can go to" {
+    let m = on_idea()
+    m.update(.ToggleRepository("/r/web"))
+    m.follow()
+    let path = "/repos/branches?path=%2Fr%2Fweb&workspace=default"
+    m.granted(.Branches { path: path.clone() }, 200, "{\"branches\":[\"origin/main\",\"origin/next\"],\"default\":\"origin/main\",\"own\":[\"main\",\"mine\"],\"hasRemote\":true}")
+    assert offered_at(m, "merge") == ["Pull request", "Local merge"] && offered_at(m, "target") == ["Its usual branch", "origin/main", "origin/next"]
+    m.update(.Branching(.Target { at: 0, name: "origin/next" }))
+    m.update(.Branching(.Base { at: 0, name: "origin/next" }))
+    m.update(.Branching(.Merge { at: 0, merge: "local" }))
+    // It can start from what the remote has, but not go into it.
+    assert (m.idea.repositories[0].merge.clone(), m.idea.repositories[0].target.clone(), m.idea.repositories[0].base.clone()) == ("local", "", "origin/next")
+    assert offered_at(m, "target") == ["Its usual branch", "main", "mine"] && offered_at(m, "base") == ["main", "mine", "origin/main", "origin/next"]
+    m.update(.Branching(.Base { at: 0, name: "" }))
+    assert said_at(m, "base") == "main"
+    m.update(.Branching(.Target { at: 0, name: "mine" }))
+    assert said_at(m, "base") == "mine"
+    m.update(.Branching(.Kind { at: 0, kind: "existing" }))
+    assert offered_at(m, "name") == ["main", "mine", "origin/main", "origin/next"]
+    m.update(.Branching(.Kind { at: 0, kind: "change" }))
+    m.update(.Branching(.Target { at: 0, name: "" }))
+    // The remote never said which is its usual one: the repository's own is first.
+    m.granted(.Branches { path: path.clone() }, 200, "{\"branches\":[\"origin/next\"],\"default\":\"\",\"own\":[\"main\",\"mine\"],\"hasRemote\":true}")
+    assert said_at(m, "base") == "main"
+    m.update(.Branching(.Merge { at: 0, merge: "" }))
+    assert m.idea.repositories[0] == corvi_api.CheckoutSpec { path: "/r/web" }
+    // Without a remote there is nothing to choose.
+    m.granted(.Branches { path }, 200, "{\"branches\":[\"trunk\"],\"default\":\"trunk\",\"own\":[\"trunk\"],\"hasRemote\":false}")
+    assert offered_at(m, "merge") == ["Local merge"] && said_at(m, "base") == "trunk"
+}
+
+/// What one of the lists of the first repository that is picked offers, and what it says now.
+fn offered_at(m: Model, name: str) -> Vec<str> {
+    for ask in m.branch_asks(.Page, 0) { if ask.key == "0 $name" { return ask.items.map { it => it.name.clone() } } }
+    []
+}
+
+fn said_at(m: Model, name: str) -> str {
+    for ask in m.branch_asks(.Page, 0) { if ask.key == "0 $name" { return ask.said.clone() } }
+    ""
+}
+
 test "reading the form again keeps the workflow and the profile you picked" {
     let m = on_idea()
     assert m.picked(.IdeaWorkflow) == 1

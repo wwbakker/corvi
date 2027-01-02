@@ -18,7 +18,14 @@ fn Reason.told(reason: Reason) -> str { if reason.repository.is_empty() { reason
 
 fn Reason.kind(reason: Reason) -> str { if reason.is_hard { "hard" } else { "forceable" } }
 
-struct Merge { checkout: Checkout, number: u64 }
+/// How a checkout's work is merged.
+enum Way { Pull { number: u64 }, Here { into: str } }
+
+struct Merge { checkout: Checkout, way: Way }
+
+fn Merge.id(merge: Merge) -> str { "merge:${merge.checkout.path}" }
+
+fn Merge.label(merge: Merge) -> str { "merge ${merge.checkout.name()} ${match merge.way { .Pull { number } => "#$number", .Here { into } => "into $into" }}" }
 
 pub struct Assessment { reasons: Vec<Reason> = [], merges: Vec<Merge> = [] }
 
@@ -37,9 +44,8 @@ fn told(reasons: [Reason], is_hard_only: bool) -> str {
 /// What would be lost with a checkout. None when it is gone already.
 fn losses(change: Change, checkout: Checkout, is_captured: bool) -> Option<Vec<Reason>> needs { corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
     if present(change, checkout).is_none() { return .None }
-    let place = change.place_of(checkout)
     let all: Vec<Reason> = []
-    for danger in corvi_git.dangers(place, corvi_git.branch(place), is_captured)? {
+    for danger in dangers_of(change, checkout, is_captured)? {
         all.push(Reason { repository: checkout.name(), text: danger.text.clone(), is_hard: danger.loss == .Uncommitted, facts: danger.facts.clone() })
     }
     .Some(all)
@@ -61,9 +67,15 @@ fn assess(change: Change, is_fresh: bool) -> Assessment needs { Trackers, corvi_
     }
     let is_told = false
     for checkout in change.checkouts {
-        match Trackers.readiness(change, checkout, is_fresh)? {
+        let here: Option<str> = if has_checkout(change, checkout) { lands_here(checkout)? } else { .None }
+        let is_landing = false
+        match (if here is .Some(into) { readiness_here(change, checkout, into)? } else { Trackers.readiness(change, checkout, is_fresh)? }) {
             .Merged => {}
-            .Ready { number } => found.merges.push(Merge { checkout: checkout.clone(), number })
+            .Ready { number } => found.merges.push(Merge { checkout: checkout.clone(), way: .Pull { number } })
+            .ReadyHere { into } => {
+                is_landing = true
+                found.merges.push(Merge { checkout: checkout.clone(), way: .Here { into } })
+            }
             // What is wrong with the token is so for every repository, and said once.
             .NotYet { reason, is_hard } => {
                 if !is_hard { found.reasons.push(Reason { repository: checkout.name(), text: reason, facts: "review:$reason" }) } else if !is_told {
@@ -73,12 +85,22 @@ fn assess(change: Change, is_fresh: bool) -> Assessment needs { Trackers, corvi_
             }
         }
         if !checkout.is_new { continue }
-        for one in losses(change, checkout, false)? ?? [] { found.reasons.push(one.clone()) }
+        // The commits that are about to be merged here are not lost.
+        for one in losses(change, checkout, false)? ?? [] { if !is_landing || !is_unpushed(one.facts) { found.reasons.push(one.clone()) } }
     }
     found
 }
 
-fn merges_view(merges: Vec<Merge>) -> Vec<corvi_api.ToMerge> { merges.map { it => corvi_api.ToMerge { repo: it.checkout.path.clone(), number: it.number } } }
+fn merges_view(merges: Vec<Merge>) -> Vec<corvi_api.ToMerge> { 
+    merges.map { it =>
+        let merge = corvi_api.ToMerge { repo: it.checkout.path.clone() }
+        match it.way {
+            .Pull { number } => { merge.number = .Some(number) }
+            .Here { into } => { merge.into = into.clone() }
+        }
+        merge
+    }
+}
 
 /// Whether a change can be completed, as its button shows it.
 pub fn completion_view(change: Change) -> corvi_api.Completion needs { Trackers, corvi_base.Commands, std.sys.Fs } {
@@ -162,11 +184,11 @@ fn finish_work(change: Change, found: Assessment, mut notes: Vec<str>) -> Change
     for one in Sessions.let_go(change.folder)? { notes.push(one.clone()) }
     let steps = Trackers.steps(change)
     note("check", "check every repository is ready", .Done, "")?
-    for one in found.merges { note("merge:${one.checkout.path}", "merge ${one.checkout.name()} #${one.number}", .Waiting, "")? }
+    for one in found.merges { note(one.id(), one.label(), .Waiting, "")? }
     for (id, label) in steps { note(id, label, .Waiting, "")? }
     for (id, label) in [("worktrees", "remove the worktrees"), ("terminal", "close the terminal"), ("transcripts", TRANSCRIPTS), ("archive", ARCHIVE)] { note(id, label, .Waiting, "")? }
     for one in found.merges {
-        let said = run_step("merge:${one.checkout.path}", "merge ${one.checkout.name()} #${one.number}", { => try Trackers.merge(change, one.checkout, one.number) })?
+        let said = run_step(one.id(), one.label(), { => try merge_one(change, one) })?
         if !said.is_empty() { notes.push(said) }
     }
     for (id, label) in steps {
@@ -177,6 +199,17 @@ fn finish_work(change: Change, found: Assessment, mut notes: Vec<str>) -> Change
     run_step("terminal", "close the terminal", { => try Sessions.stop(change) })?
     keep_transcripts(change)?
     archive(change, .Completed, mut notes)?
+}
+
+/// Merges one, and answers what is worth telling about it.
+fn merge_one(change: Change, merge: Merge) -> str needs { Trackers, corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
+    match merge.way {
+        .Pull { number } => Trackers.merge(change, merge.checkout, number)?
+        .Here { into } => {
+            land_here(change, merge.checkout, into)?
+            ""
+        }
+    }
 }
 
 const TRANSCRIPTS: str = "keep the agent transcripts"
@@ -236,7 +269,7 @@ pub fn deactivate(seen: Change, can_force: bool) -> Ended
 /// on a branch is not asked about: the branch stays in the repository. A file that came after the shelf was made is in neither.
 fn at_risk(change: Change, checkout: Checkout, is_captured: bool, state: State) -> Vec<Reason> needs { corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
     let all = losses(change, checkout, is_captured)? ?? []
-    if state == .Inactive { all.filter { it => !it.facts.starts_with("unpushed:") } } else { all }
+    if state == .Inactive { all.filter { it => !is_unpushed(it.facts) } } else { all }
 }
 
 fn stop_work(seen: Change, can_force: bool, state: State) -> Ended

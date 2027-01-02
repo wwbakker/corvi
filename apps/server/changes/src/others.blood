@@ -6,6 +6,8 @@ namespace corvi_changes
 pub enum Readiness {
     Merged
     Ready { number: u64 }
+    /// It can be merged into this branch of the repository itself.
+    ReadyHere { into: str }
     /// `is_hard` when no insisting helps, such as a token that was used too much.
     NotYet { reason: str, is_hard: bool }
 }

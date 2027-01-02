@@ -170,7 +170,7 @@ priv fn Sample.read(s: Sample, q: Query) -> Option<str> {
             default_workflow: "feature"
         }))
         "repos" => match q.part(1) {
-            "branches" => .Some(std.json.encode(corvi_api.BranchList { branches: ["main", "develop"], default: "main" }))
+            "branches" => .Some(std.json.encode(corvi_api.BranchList { branches: ["origin/main", "origin/develop"], default: "origin/main", own: ["main", "develop"] }))
             "recent" => .Some(std.json.encode(sample_recent()))
             _ => .Some(std.json.encode(directories_of(s.repositories, q.get("path"), !q.get("hidden").is_empty()) ?? return .None))
         }

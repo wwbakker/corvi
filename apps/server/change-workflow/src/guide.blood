@@ -163,6 +163,16 @@ fn setup_lines(runs: [corvi_scripts.SetupRun], mut lines: Vec<str>) {
     ])
 }
 
+/// What an agent has to know of repositories without a pull request: what a step says is mostly written for those that get one.
+fn landing_lines(landings: Vec<str>, mut lines: Vec<str>) {
+    if landings.is_empty() { return }
+    lines.append_cloned([
+        "", "Corvi itself merges this work into a branch on this computer when the change is completed: ${std.text.join(landings, ", ")}."
+        "Commit it on the change's branch, and merge the branch it goes into first when that moved on. Do not push it and do not"
+        "open a pull request for it, whatever the instructions below say. No CI runs for it: run the repository's own checks here."
+    ])
+}
+
 /// The steps that an agent can go to from wherever it is, and when that is for: the first lines of what they say.
 fn asides(flow: corvi_flow.Flow, facts: [(str, str)]) -> Vec<str> {
     let out: Vec<str> = []
@@ -176,7 +186,7 @@ fn asides(flow: corvi_flow.Flow, facts: [(str, str)]) -> Vec<str> {
 }
 
 /// The step the workflow is at: what it says, its ways out, and the note that led to it.
-fn step_guide(flow: corvi_flow.Flow, facts: [(str, str)], runs: [corvi_scripts.SetupRun], window: str) -> str {
+fn step_guide(flow: corvi_flow.Flow, facts: [(str, str)], runs: [corvi_scripts.SetupRun], window: str, landings: Vec<str>) -> str {
     let step = step_at(flow, flow.current) ?? return "The current step \"${flow.current}\" is not in the workflow."
     let lines: Vec<str> = []
     if !flow.active { for line in IS_OFF { lines.push(line.clone()) } }
@@ -201,6 +211,7 @@ fn step_guide(flow: corvi_flow.Flow, facts: [(str, str)], runs: [corvi_scripts.S
         return std.text.join(lines, "\n")
     }
     setup_lines(runs, mut lines)
+    landing_lines(landings, mut lines)
     for at in flow.blocks_around(step.id) {
         let block = flow.blocks[at].clone()
         if !block.instructions.is_empty() { lines.append_cloned(["", "Instructions for every step of \"${block.label}\":", indented(corvi_scripts.fill(block.instructions, facts, .Person), "  ")]) }

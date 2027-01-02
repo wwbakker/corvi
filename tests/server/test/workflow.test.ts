@@ -282,6 +282,17 @@ test("an agent reads the whole once and its step as it gets there, with the chan
   expect((await api.get(`${path}/workflow/guide?part=all`)).status).toBe(400);
 });
 
+test("a step says which repositories get no pull request, whatever its instructions say", async () => {
+  const path = await following("WF-NOPR");
+  const step = async (): Promise<string> => (await api.get(`${path}/workflow/guide?part=step`)).body.text;
+  expect(await step()).not.toContain("pull request");
+  const own = await repository(corvi.root(), "own");
+  const checkouts = [{ path: own, location: "new", branch: { kind: "change" } }];
+  expect((await api.post(`${path}/repos`, { checkouts })).status).toBe(200);
+  expect(await step()).toContain("when the change is completed: own into main.");
+  expect(await step()).toContain("open a pull request for it");
+});
+
 test("a workflow is saved as a template for others, and one step as a step", async () => {
   const path = await following("WF-10");
   await moved(path, { op: "done" });

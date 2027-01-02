@@ -181,6 +181,16 @@ pub fn detach(change: corvi_changes.Change) needs { corvi_base.News, corvi_chang
     corvi_base.News.announce("changes")
 }
 
+/// The repositories whose work is merged on this computer, each with the branch that it goes into.
+fn landings_of(change: corvi_changes.Change) -> Vec<str> needs { corvi_base.Commands } {
+    let all: Vec<str> = []
+    for checkout in change.checkouts {
+        let into = (corvi_changes.lands_here(checkout) ?? if checkout.is_local { .Some("") } else { .None }) ?? continue
+        all.push(if into.is_empty() { checkout.name() } else { "${checkout.name()} into $into" })
+    }
+    all
+}
+
 /// What an agent reads: the "overview" of its workflow, or the "step" that it is at.
 pub fn guide(change: corvi_changes.Change, part: str) -> corvi_flow.FlowGuide needs { corvi_base.Commands, corvi_changes.Changes, corvi_changes.Projects, corvi_settings.Settings, corvi_terminals.Terminals, std.sys.Fs } {
     let read = read_of(change)
@@ -190,7 +200,7 @@ pub fn guide(change: corvi_changes.Change, part: str) -> corvi_flow.FlowGuide ne
         .AFlow { flow } => {
             let facts = corvi_scripts.facts_of(corvi_scripts.subject_of_change(change), "")
             // The step can be read, whatever is with the terminals.
-            if part == "overview" { overview(flow, facts) } else { step_guide(flow, facts, corvi_scripts.setup_runs(change.id) ?? [], window_of_run(change.id, flow)) }
+            if part == "overview" { overview(flow, facts) } else { step_guide(flow, facts, corvi_scripts.setup_runs(change.id) ?? [], window_of_run(change.id, flow), landings_of(change)) }
         }
     }
     corvi_flow.FlowGuide { text, workflow: if read is .AFlow { flow } { .Some(flow) } else { .None } }

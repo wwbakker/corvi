@@ -13,6 +13,7 @@ Each line: name — summary; principles are in bold, and `also:` names a decisio
   - [functional-style-programming](decisions/functional-style-programming.decision.md) — Prefer functional style programming (prefer pure functions and immutable data) (also: local-reasoning)
   - [inactive-is-not-now](decisions/inactive-is-not-now.decision.md) — A change you go on with later is inactive: it keeps its plan and its branches, nothing of it runs or counts, and its feedback is open again. (also: joy-and-craft)
   - [library-gaps-wait-for-blood](decisions/library-gaps-wait-for-blood.decision.md) — What Blood's UI library cannot do yet waits for Blood; Corvi keeps no patched copy of it. (also: corvi-in-blood)
+  - [local-landing](decisions/local-landing.decision.md) — A repository of a change lands by a pull request or by a local merge, and its record says which; without a remote it is always local. (also: local-reasoning, joy-and-craft)
   - [modular-application](decisions/modular-application.decision.md) — Modularize the code, be explicit with internal dependencies. (also: innovation)
     - [packages-by-subject](decisions/packages-by-subject.decision.md) — A subject has one package that owns its rules, its files and its state; the compiler holds each to the packages that its manifest names. (also: local-reasoning)
   - [new-repository-has-a-commit](decisions/new-repository-has-a-commit.decision.md) — A repository that Corvi makes for the user has an empty first commit, in the user's name. (also: joy-and-craft)

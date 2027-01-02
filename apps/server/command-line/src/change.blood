@@ -36,6 +36,7 @@ fn change_operations() -> Vec<Operation> {
                 text("plan", "its PLAN.md, as Markdown: what the change is to do")
                 words("repositories", "the absolute paths of the repositories it gets, each as a new worktree on its own branch")
                 text("base", "the ref or the commit that its branch is created from, in each of those repositories (default: the repository's default branch)").filled()
+                text("merge", "how the work of those repositories lands. pull-request: on GitHub (the default); local: Corvi merges it into a branch of the repository on this computer, as it always does without a remote").one_of(["pull-request", "local"])
                 text("profile", "the harness profile of its agent and its terminals, by key (default: that of the project or the workspace)").filled()
                 text("subagentProfile", "the harness profile of its subagents that name none, by key").filled()
                 text("benchmark", "for a trial, which is never merged: the benchmark that it is of").filled()
@@ -96,6 +97,7 @@ fn change_operations() -> Vec<Operation> {
                 text("branchName", "the existing branch to use, with branch existing")
                 text("base", "the ref the change's branch is created from")
                 text("target", "the ref the change merges into")
+                text("merge", "how the work lands. pull-request: on GitHub (the default); local: completing merges it into the target, a branch of the repository on this computer, and pushes nothing, as it always does without a remote").one_of(["pull-request", "local"])
                 flag("force", "true to go ahead and discard work nobody else has, when the refusal asked for it")
             ]
             places: ["path"]
@@ -247,6 +249,7 @@ fn create_change(context: Context, given: Given) -> Outcome needs { Asking } fai
         for path in repositories {
             let spec: Vec<(str, std.json.Value)> = [("path", str_value(path)), ("location", str_value("new")), ("branch", object([("kind", str_value("change"))]))]
             put_text(mut spec, "base", given.text("base"))
+            put_text(mut spec, "merge", given.text("merge"))
             specs.push(object(spec))
         }
         body.push(("checkouts", corvi_base.list_of(specs)))
@@ -325,13 +328,13 @@ fn repository_line(state: std.json.Value) -> str {
     let checkout = if location == "new" { corvi_base.text_field(state, "kind") ?? "worktree" } else { location }
     let base = corvi_base.text_field(state, "base") ?? "-"
     let target = corvi_base.text_field(state, "target") ?? "-"
-    std.text.join([shown(state, "name"), checkout, if kind == "existing" { "existing:${shown(branch, "name")}" } else { kind }, base, target], "\t")
+    std.text.join([shown(state, "name"), checkout, if kind == "existing" { "existing:${shown(branch, "name")}" } else { kind }, base, target, corvi_base.text_field(state, "merge") ?? "-"], "\t")
 }
 
 /// What the change has now, as one gives it back to change it.
 fn spec_of(state: std.json.Value) -> std.json.Value {
     let all: Vec<(str, std.json.Value)> = []
-    for key in ["path", "location", "kind", "branch", "base", "target"] {
+    for key in ["path", "location", "kind", "branch", "base", "target", "merge"] {
         if corvi_base.field(state, key) is .Some(value) { all.push((key.clone(), value.clone())) }
     }
     object(all)
@@ -366,7 +369,7 @@ fn asked_spec(path: str, given: Given, had: std.json.Value) -> std.json.Value {
         if kind == "existing" { how.push(("name", str_value((given.text("branchName") ?? "").trim()))) }
         spec.push(("branch", object(how)))
     } else { spec.push(("branch", had_branch ?? object([("kind", str_value("change"))]))) }
-    for key in ["kind", "base", "target"] {
+    for key in ["kind", "base", "target", "merge"] {
         if (key == "kind" && location != "new") || (key == "base" && !has_base && !given.has(key)) { continue }
         put_text(mut spec, key, if given.has(key) { given.set_text(key) } else { corvi_base.text_field(had, key) })
     }

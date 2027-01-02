@@ -135,6 +135,8 @@ test "a merge that fails stops completing, and doing it again goes on from there
             Nobody, AnyProject
         } {
             let paths = [repository(root, "one")?, repository(root, "two")?]
+            // Without a remote there would be no pull request to merge. Each is its own.
+            for path in paths { let _ = corvi_git.must(path, ["remote", "add", "origin", path.clone()])? }
             let change = made_of("C-1", paths)?
             assert provision(change, .None)?.checked_out.len() == 2
             let first = provide { Merging("two") } { try complete(change, false) }

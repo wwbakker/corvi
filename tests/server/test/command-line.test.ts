@@ -45,7 +45,12 @@ test("change create makes an idea, and says what comes next", async () => {
   expect(answer.next).toHaveLength(2);
   expect(answer.next[0]).toContain(`${folder}/PLAN.md`);
   expect(answer.next[1]).toStartWith("corvi change repository add <path> --change CLI-1");
-  const human = await run(["change", "create", "CLI-2", "--title", "For people", "--plan", "# Do it"]);
+  const source = await repository(corvi.root(), "landing");
+  const landing = ["--repositories", source, "--merge", "local"];
+  const human = await run([
+    ...["change", "create", "CLI-2", "--title", "For people", "--plan", "# Do it", ...landing],
+  ]);
+  expect((await corvi.json("changes", "CLI-2", "change.json")).checkouts).toMatchObject([{ merge: "local" }]);
   expect(human.out).toContain("created CLI-2");
   expect(human.out).toContain("next:");
   expect(await corvi.file("changes", "CLI-2", "PLAN.md")).toContain("# Do it");
@@ -311,6 +316,17 @@ test("adding a repository again changes what is given, and keeps the rest", asyn
   });
   // A new checkout cannot be on whatever the repository is on.
   expect(await add("--location", "new")).toEqual(own);
+  expect(await add("--merge", "local", "--target", "develop")).toEqual({
+    ...own,
+    target: "develop",
+    merge: "local",
+  });
+  expect(await add("--target", "main")).toEqual({ ...own, target: "main", merge: "local" });
+  const listed = await run(["--change", "CLI-1", "change", "repository", "list"]);
+  expect(listed.out).toContain("kept\tworktree\tchange\t-\tmain\tlocal");
+  expect((await run(["--change", "CLI-1", "change", "repository", "add", source, "--merge", "x"])).code).toBe(
+    EXIT.usage,
+  );
 });
 
 test("each repository with uncommitted work is said to be left as it is, and gets to its branch when that is gone", async () => {

@@ -98,7 +98,7 @@ fn thread_in(value: std.json.Value, repository: str, pull: Pull) -> corvi_api.Re
 /// where there is no such pull request; what could not be found out is a refusal.
 pub fn review_threads(change: corvi_changes.Change, checkout: corvi_changes.Checkout) -> (Vec<corvi_api.ReviewThread>, str)
     needs { corvi_base.Commands, corvi_calls.Answers, corvi_settings.Settings, std.sys.Clock, std.sys.Fs } fails { corvi_base.Refusal } {
-    if !corvi_changes.has_checkout(change, checkout) { return ([], "") }
+    if !corvi_changes.has_checkout(change, checkout) || merged_here(checkout).is_some() { return ([], "") }
     let hub = hub_of(change, checkout)
     if hub.refusal("graphql") is .Some(refusal) { fail refusal }
     let found = match (try known_pull(change, checkout)) {

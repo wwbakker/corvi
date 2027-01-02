@@ -93,7 +93,10 @@ pub fn refresh_target(checkout: Checkout, home: str) -> Option<str> needs { corv
     let target = match checkout.branch {
         .Current => ""
         .Existing { name } => corvi_git.choose(home, name)?.remote_ref
-        .Own => if checkout.base.is_empty() { corvi_git.default_branch(home) ?? "" } else { checkout.base.clone() }
+        .Own => {
+            let start = start_of(checkout)?
+            if start.is_empty() { corvi_git.default_branch(home) ?? "" } else { start }
+        }
     }
     if target.is_empty() { .None } else if checkout.is_clone { .Some(corvi_git.ref_in_clone(home, target)) } else { .Some(target) }
 }
@@ -117,7 +120,11 @@ fn make(change: Change, checkout: Checkout) -> Made needs { corvi_base.Commands,
     if (try corvi_git.must_be_repository(source)) is .Err(refusal) { return not_made(checkout, refusal.message()) }
     if checkout.branch == .Current { return Made { checkout: checkout.clone(), refresh: .None { reason: "adopted as checked out" } } }
     let remote = "origin"
-    let wanted = corvi_git.Wanted { branch: change.branch.clone(), can_create: true, base: checkout.base.clone() }
+    let start = match (try start_of(checkout)) {
+        .Ok(it) => it
+        .Err(refusal) => return not_made(checkout, refusal.message())
+    }
+    let wanted = corvi_git.Wanted { branch: change.branch.clone(), can_create: true, base: start }
     if checkout.branch is .Existing { name } {
         match (try corvi_git.choose(source, name)) {
             .Ok(chosen) => { if !chosen.remote.is_empty() { remote = chosen.remote } }
@@ -265,8 +272,7 @@ fn provision_now(change: Change, only: Option<Vec<str>>) -> Provision
 /// What would be lost if a checkout went; none when nothing would.
 pub fn unsafe_to_remove(change: Change, checkout: Checkout) -> Option<corvi_api.Unsafe> needs { corvi_base.Commands, std.sys.Fs } {
     if present(change, checkout).is_none() { return .None }
-    let place = change.place_of(checkout)
-    let dangers = match (try corvi_git.dangers(place, corvi_git.branch(place), false)) {
+    let dangers = match (try dangers_of(change, checkout, false)) {
         .Ok(it) => it
         .Err(refusal) => return .Some(corvi_api.Unsafe { kind: "dirty", text: refusal.message() })
     }
@@ -281,7 +287,7 @@ pub fn checkouts_view(change: Change) -> Vec<corvi_api.CheckoutState> needs { co
     for checkout in change.checkouts {
         let it = checkout.view()
         all.push(corvi_api.CheckoutState {
-            path: it.path, location: it.location, kind: it.kind, branch: it.branch, base: it.base, target: it.target, name: checkout.name(), unsafe_: unsafe_to_remove(change, checkout)
+            path: it.path, location: it.location, kind: it.kind, branch: it.branch, base: it.base, target: it.target, merge: it.merge, name: checkout.name(), unsafe_: unsafe_to_remove(change, checkout)
         })
     }
     all
@@ -334,7 +340,7 @@ fn remove(change: Change, checkout: Checkout) -> Vec<str> needs { Sessions, corv
 /// Whether the change's branch stays in a repository after its checkout went, because it has work of its own.
 fn drop_branch(change: Change, checkout: Checkout) -> bool needs { corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } {
     if checkout.branch != .Own || corvi_git.repository_at(checkout.path).is_none() { return false }
-    corvi_git.delete_landed_branch(checkout.path, change.branch)?
+    corvi_git.delete_landed_branch(checkout.path, change.branch, lands_here(checkout)? ?? "")?
 }
 
 /// Why something is asked about first: the repository, and what would be lost there.

@@ -97,7 +97,7 @@ priv fn latest_repositories(changes: Vec<Change>) -> Vec<corvi_api.Directory> ne
 pub fn branches_to_start_from(path: str) -> corvi_api.BranchList needs { corvi_base.Commands, corvi_settings.Settings, std.sys.Fs } fails { corvi_base.Refusal } {
     let folder = folder_named(path)?
     if !is_there(folder) { fail corvi_base.wrong("not a repository: $folder") }
-    let is_alone = corvi_git.remotes(folder).is_empty()
+    let is_alone = !corvi_git.has_remote(folder)?
     // When the remote cannot be reached, what is known of it has to do.
     if !is_alone { let _ = corvi_git.run(folder, ["fetch", "--quiet", "--prune", "--no-tags", "origin"]) }
     let first = if is_alone { corvi_git.default_branch(folder) } else { corvi_git.default_remote_branch(folder) }
@@ -108,5 +108,13 @@ pub fn branches_to_start_from(path: str) -> corvi_api.BranchList needs { corvi_b
     for name in corvi_git.lines_of(corvi_git.run(folder, ["for-each-ref", "--sort=-committerdate", "--format=%(refname:lstrip=2)", place]).out) {
         if (is_alone || name.contains("/") && !name.ends_with("/HEAD")) && first != .Some(name.clone()) { names.push(name.clone()) }
     }
-    corvi_api.BranchList { branches: names, default: first ?? "" }
+    let own: Vec<str> = if is_alone { names.clone() } else { corvi_git.lines_of(corvi_git.must(folder, ["for-each-ref", "--sort=-committerdate", "--format=%(refname:lstrip=2)", "refs/heads"])?) }
+    // Its own usual branch is first too, also when the remote never said which is its default.
+    let usual = corvi_git.default_branch(folder) ?? ""
+    if own.contains(usual) {
+        let others: Vec<str> = own.filter { it => it != usual }
+        own = [usual]
+        own.append_cloned(others)
+    }
+    corvi_api.BranchList { branches: names, default: first ?? "", own, has_remote: !is_alone }
 }

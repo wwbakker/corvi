@@ -36,16 +36,20 @@ fn standing(checkout: Checkout, home: str, place: str) -> Standing needs { corvi
     let status = corvi_git.status(place)?
     let ahead = status.ahead ?? 0
     let parts: Vec<str> = [if status.is_clean() { "clean" } else { "uncommitted changes" }]
-    if status.upstream.is_empty() { parts.push("no upstream") }
+    let here = lands_here(checkout)?
+    // What is merged here needs none.
+    let lacks_upstream = status.upstream.is_empty() && here.is_none()
+    if lacks_upstream { parts.push("no upstream") }
     if ahead > 0 { parts.push("$ahead unpushed") }
     if status.behind > 0 { parts.push("${status.behind} behind upstream") }
     let branch = corvi_git.branch(place) ?? ""
-    let lands_in = if checkout.base.is_empty() { corvi_git.default_branch(home) ?? "" } else { checkout.base.clone() }
+    let lands_in = if here is .Some(into) { into } else if checkout.base.is_empty() { corvi_git.default_branch(home) ?? "" } else { checkout.base.clone() }
     // Its own remote branch has everything it pushed, and proves nothing.
     if !branch.is_empty() && !lands_in.is_empty() && lands_in != branch && !lands_in.ends_with("/$branch") {
         let here = if checkout.is_clone { corvi_git.ref_in_clone(home, lands_in) } else { lands_in }
         if corvi_git.has_landed(place, branch, here, false) { parts.push("merged") }
     }
+    if here is .Some(into) { if !into.is_empty() { parts.push("merges into $into here") } }
     let target = (refresh_target(checkout, home) ?? .None) ?? ""
     let (own, behind): (u64, u64) = if target.is_empty() { (0, 0) } else { corvi_git.counts(place, "HEAD...$target") ?? (0, 0) }
     let has_diverged = own > 0 && behind > 0
@@ -54,7 +58,7 @@ fn standing(checkout: Checkout, home: str, place: str) -> Standing needs { corvi
     if own == 0 && behind > 0 { text = "$text, $behind behind base $target" }
     Standing {
         detail: text, can_forward: status.is_clean() && own == 0 && behind > 0
-        state: if has_diverged { "warn" } else if !status.is_clean() || ahead > 0 || status.upstream.is_empty() { "pending" } else { "ok" }
+        state: if has_diverged { "warn" } else if !status.is_clean() || ahead > 0 || lacks_upstream { "pending" } else { "ok" }
     }
 }
 

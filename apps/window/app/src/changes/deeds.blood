@@ -443,8 +443,8 @@ fn end_change_dialog(m: Model, p: Palette, mut v: ui.View<Msg>) {
     if m.over.asking.hurdle is .Some(hurdle) {
         if hurdle.to_merge.len() > 0 {
             let names: Vec<str> = []
-            for one in hurdle.to_merge { names.push("#${one.number} ${last_part(one.repo)}") }
-            prose(mut v, "merges", "These pull requests will still be merged: ${std.text.join(names, ", ")}.", 13.0, p.muted)
+            for one in hurdle.to_merge { names.push(if one.number is .Some(number) { "#$number ${last_part(one.repo)}" } else { "${last_part(one.repo)} into ${one.into} on this computer" }) }
+            prose(mut v, "merges", "These will still be merged: ${std.text.join(names, ", ")}.", 13.0, p.muted)
         }
         v.col("reasons", ui.Box { gap: 6.0 }) { mut v =>
             for i in 0..hurdle.reasons.len() {

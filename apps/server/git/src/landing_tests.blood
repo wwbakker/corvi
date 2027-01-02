@@ -1,0 +1,118 @@
+namespace corvi_git
+
+/// A repository without a remote, and a worktree of it with two commits on `work`.
+fn with_work(root: str) -> (str, str) needs { corvi_base.Commands, std.sys.Fs } fails { std.sys.IoError, corvi_base.Refusal } {
+    let app = "$root/app"
+    let there = "$root/there"
+    std.sys.Fs.make_dir_all(app)?
+    let _ = must(app, ["init", "--quiet"])?
+    commit_file(app, "a.txt", "one\n")?
+    commit_file(app, "kept.txt", "kept\n")?
+    add_worktree(app, there, wanted("work"))?
+    commit_file(there, "b.txt", "two\n")?
+    commit_file(there, "a.txt", "changed\n")?
+    (app, there)
+}
+
+fn text_of(path: str) -> str needs { std.sys.Fs } { std.sys.Fs.read_text(path) ?? "" }
+
+fn log_of(folder: str, name: str) -> Vec<str> needs { corvi_base.Commands } fails { corvi_base.Refusal } { lines_of(must(folder, ["log", "--format=%s", name.clone()])?) }
+
+/// Merges `work` of a checkout into `into`.
+fn land_work(app: str, there: str, into: str) needs { corvi_base.Commands, std.sys.Fs } fails { corvi_base.Refusal } { land(app, bring_commit(app, there, "work")?, into, "The change")? }
+
+test "work lands as one commit where the branch is checked out, beside what is not committed there" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-git")?
+        defer folder.close_quiet()
+        let runner = runner()
+        defer corvi_base.Runner.release(move runner)
+        provide { corvi_base.Running(runner) } {
+            let (app, there) = with_work(folder.path())?
+            assert !has_remote(app)?
+            let commit = bring_commit(app, there, "work")?
+            assert how_it_lands(app, commit, "main")? == .Ready
+            write(app, "kept.txt", "not committed\n")?
+            land_work(app, there, "main")?
+            assert log_of(app, "main")? == ["The change", "write kept.txt", "write a.txt"]
+            assert must(app, ["log", "-1", "--format=%b", "main"])?.trim() == "* write b.txt\n* write a.txt"
+            assert (text_of("$app/a.txt"), text_of("$app/b.txt"), text_of("$app/kept.txt")) == ("changed\n", "two\n", "not committed\n")
+            assert status(app)?.entries.map { it => it.path.clone() } == ["kept.txt"]
+            assert how_it_lands(app, commit, "main")? == .Landed
+            // Again is no second commit.
+            land_work(app, there, "main")?
+            assert log_of(app, "main")?.len() == 3
+            remove_worktree(app, there)?
+            // Tags of the same names, at a commit without the work, are not the branches.
+            for name in ["main", "work"] { let _ = must(app, ["tag", name.clone(), "refs/heads/main~2"])? }
+            assert !delete_landed_branch(app, "work", "main")?
+        }
+    }
+}
+
+test "work that is not committed where the branch is checked out is never written over" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-git")?
+        defer folder.close_quiet()
+        let runner = runner()
+        defer corvi_base.Runner.release(move runner)
+        provide { corvi_base.Running(runner) } {
+            let (app, there) = with_work(folder.path())?
+            let before = head(app)
+            write(app, "a.txt", "mine\n")?
+            assert refusal_of(try land_work(app, there, "main")).contains("checked out in")
+            assert (head(app), text_of("$app/a.txt")) == (before.clone(), "mine\n")
+            let _ = must(app, ["checkout", "--quiet", "a.txt"])?
+            // Git itself would write over a file that it ignores.
+            write(app, ".git/info/exclude", "b.txt\n")?
+            write(app, "b.txt", "mine\n")?
+            assert refusal_of(try land_work(app, there, "main")).contains("b.txt is in the way")
+            assert (head(app), text_of("$app/b.txt")) == (before, "mine\n")
+        }
+    }
+}
+
+test "a branch that is checked out nowhere moves, and a conflict names its files and moves nothing" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-git")?
+        defer folder.close_quiet()
+        let runner = runner()
+        defer corvi_base.Runner.release(move runner)
+        provide { corvi_base.Running(runner) } {
+            let (app, there) = with_work(folder.path())?
+            let _ = must(app, ["branch", "release"])?
+            land_work(app, there, "release")?
+            assert log_of(app, "release")?[0] == "The change"
+            assert log_of(app, "main")?[0] == "write kept.txt"
+            commit_file(app, "a.txt", "otherwise\n")?
+            let before = head(app)
+            assert how_it_lands(app, bring_commit(app, there, "work")?, "main")? == .Conflicts { files: ["a.txt"] }
+            assert refusal_of(try land_work(app, there, "main")).contains("a.txt")
+            assert head(app) == before
+            assert (try how_it_lands(app, bring_commit(app, there, "work")?, "nowhere")) is .Err(_)
+        }
+    }
+}
+
+test "the work of a clone lands in its source, and a single commit keeps its own words" {
+    provide { std.sys.Host } {
+        let folder = std.r#test.TempDir.with_prefix("corvi-git")?
+        defer folder.close_quiet()
+        let runner = runner()
+        defer corvi_base.Runner.release(move runner)
+        provide { corvi_base.Running(runner) } {
+            let app = with_remote(folder.path())?
+            assert has_remote(app)?
+            let there = "${folder.path()}/clone"
+            assert add_clone(app, there, wanted("work"))?
+            write(there, "b.txt", "two\n")?
+            let _ = must(there, ["add", "--all"])?
+            let _ = must(there, ["commit", "--quiet", "-m", "One thing", "-m", "And why."])?
+            land_work(app, there, "main")?
+            assert must(app, ["log", "-1", "--format=%B", "main"])?.trim() == "One thing\n\nAnd why."
+            assert text_of("$app/b.txt") == "two\n"
+            // Only the source's own branch moved, and it has no branch of the clone.
+            assert !has_landed(app, "main", "origin/main", true) && !has_branch(app, "work")?
+        }
+    }
+}

@@ -8,6 +8,8 @@ pub enum BranchDeed {
     Name { at: u64, name: str }
     Base { at: u64, name: str }
     Target { at: u64, name: str }
+    /// "local" to merge into a branch of the repository itself, or empty for a pull request.
+    Merge { at: u64, merge: str }
 }
 
 /// What to ask for the branches of a repository. The workspace says whose computer it is on, and what git is told there.
@@ -44,7 +46,40 @@ fn Model.branch_deed(mut m: Model, move deed: BranchDeed) {
         .Name { at, name } => m.edit_repository(of, at) { mut one => one.branch = corvi_api.CheckoutBranch { kind: "existing", name: name.clone() } }
         .Base { at, name } => m.edit_repository(of, at) { mut one => one.base = name.clone() }
         .Target { at, name } => m.edit_repository(of, at) { mut one => one.target = name.clone() }
+        .Merge { at, merge } => if at < m.repositories_in(of).len() {
+            let known = m.branches(of, m.repositories_in(of)[at].path) ?? corvi_api.BranchList { branches: [] }
+            m.edit_repository(of, at) { mut one =>
+                one.merge = merge.clone()
+                // What the other way does not offer cannot stay picked.
+                if !landing_branches(known, merge == LOCAL).contains(one.target) { one.target = "" }
+                if !start_branches(known, merge == LOCAL).contains(one.base) { one.base = "" }
+            }
+        }
     }
+}
+
+const LOCAL: str = "local"
+
+/// What work can be merged into: branches of the repository itself, or those that a pull request can go to.
+priv fn landing_branches(known: corvi_api.BranchList, is_local: bool) -> Vec<str> { if is_local { known.own.clone() } else { known.branches.clone() } }
+
+/// The branches that work can start from or be on. Local work can start from what a remote has too.
+priv fn start_branches(known: corvi_api.BranchList, is_local: bool) -> Vec<str> {
+    let out = landing_branches(known, is_local)
+    if is_local { for name in known.branches { if !out.contains(name) { out.push(name.clone()) } } }
+    out
+}
+
+/// Whether a repository is merged without a pull request. One without a remote always is.
+priv fn is_local(one: corvi_api.CheckoutSpec, known: Option<corvi_api.BranchList>) -> bool { one.merge == LOCAL || (known is .Some(it) && !it.has_remote) }
+
+/// The repository's own name for its usual branch, which a remote calls `origin/main`.
+priv fn own_usual(known: corvi_api.BranchList) -> str {
+    if known.default.is_empty() && known.own.len() > 0 { return known.own[0].clone() }
+    if known.own.contains(known.default) { return known.default.clone() }
+    let at = (known.default.find("/") ?? return known.default.clone()) + 1
+    let name = known.default[at..known.default.len()].clone()
+    if known.own.contains(name) { name } else { known.default.clone() }
 }
 
 priv fn Model.usual_branch(m: Model, of: Layer, path: str) -> str {
@@ -72,7 +107,11 @@ fn repository_row(m: Model, p: Palette, of: Layer, at: u64, mut v: ui.View<Msg>)
             segments(mut v, p, "place", ["Worktree", "Clone", "In place"], place) { to => Msg.PlaceRepository { at, place: to } }
             icon_button(mut v, p, "drop", .Close, "Take ${last_part(one.path)} out", p.muted, false, .ToggleRepository(one.path.clone()))
         }
-        v.row("asks", ui.Box { gap: 8.0 }) { mut v => for ask in m.branch_asks(of, at) { asked_one(m, p, of, ask, mut v) } }
+        // A page beside another is too narrow for all in one row, and a dialog too low for two.
+        let asks = m.branch_asks(of, at)
+        let first = if of is .Dialog { asks.len() } else { asks.len() - 2 }
+        v.row("asks", ui.Box { gap: 8.0 }) { mut v => for i in 0..first { asked_one(m, p, of, asks[i], mut v) } }
+        if first < asks.len() { v.row("lands", ui.Box { gap: 8.0 }) { mut v => for i in first..asks.len() { asked_one(m, p, of, asks[i], mut v) } } }
     }
 }
 
@@ -87,26 +126,32 @@ fn list_ask(key: str, label: str, options: Vec<(str, str)>, now: str, make: |mov
     ListAsk { key: key.clone(), label: label.clone(), said: if on < options.len() { options[on].1.clone() } else { "" }, items }
 }
 
-/// What is asked of the branches of a repository that was picked.
+/// What is asked of the branches of a repository that was picked. The last two are how its work lands, and where.
 fn Model.branch_asks(m: Model, of: Layer, at: u64) -> Vec<ListAsk> {
     let one = m.repositories_in(of)[at].clone()
     let kinds: Vec<(str, str)> = [("change", "New branch")]
     if one.location == "original" { kinds.push(("current", "Current branch")) }
     kinds.push(("existing", "Existing branch"))
-    let usual = m.usual_branch(of, one.path)
-    let names: Vec<(str, str)> = []
-    if m.branches(of, one.path) is .Some(known) { for name in known.branches { names.push((name.clone(), name.clone())) } }
+    let known = m.branches(of, one.path)
+    let is_local = is_local(one, known)
+    let list = known.clone() ?? corvi_api.BranchList { branches: [] }
+    let usual = if !is_local || known.is_none() { m.usual_branch(of, one.path) } else if one.target.is_empty() { own_usual(list) } else { one.target.clone() }
     let out: Vec<ListAsk> = [list_ask("$at kind", "Branch", kinds, one.branch.kind, { move kind => Msg.Branching(.Kind { at, kind }) })]
-    if one.branch.kind == "existing" { out.push(list_ask("$at name", "Which one", with_name(names, one.branch.name), one.branch.name, { move name => Msg.Branching(.Name { at, name }) })) }
+    if one.branch.kind == "existing" { out.push(list_ask("$at name", "Which one", with_name(named(start_branches(list, is_local)), one.branch.name), one.branch.name, { move name => Msg.Branching(.Name { at, name }) })) }
     if one.branch.kind == "change" {
         let from = if one.base.is_empty() { usual } else { one.base.clone() }
-        out.push(list_ask("$at base", "Starts from", with_name(names, from), from, { move name => Msg.Branching(.Base { at, name }) }))
+        out.push(list_ask("$at base", "Starts from", with_name(named(start_branches(list, is_local)), from), from, { move name => Msg.Branching(.Base { at, name }) }))
     }
+    let ways: Vec<(str, str)> = [(LOCAL, "Local merge")]
+    if list.has_remote { ways = [("", "Pull request"), (LOCAL, "Local merge")] }
+    out.push(list_ask("$at merge", "Lands by", ways, if is_local { LOCAL } else { "" }, { move merge => Msg.Branching(.Merge { at, merge }) }))
     let targets: Vec<(str, str)> = [("", "Its usual branch")]
-    for name in with_name(names, one.target) { targets.push(name.clone()) }
+    for name in with_name(named(landing_branches(list, is_local)), one.target) { targets.push(name.clone()) }
     out.push(list_ask("$at target", "Merges into", targets, one.target, { move name => Msg.Branching(.Target { at, name }) }))
     out
 }
+
+priv fn named(names: Vec<str>) -> Vec<(str, str)> { names.map { it => (it.clone(), it.clone()) } }
 
 /// What a click on its button does, which is at the end of `place`.
 fn ListAsk.opens(a: ListAsk, button: ui.Id) -> Msg { .Hang(Hung { key: "branch ${a.key}", from: .Control(button), items: a.items.clone() }) }
