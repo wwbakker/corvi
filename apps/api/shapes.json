@@ -377,7 +377,14 @@
       "title?": "string",
       "subagentHarnessProfile?": { "|": ["string", "null"] },
       "userHarnessProfile?": { "|": ["string", "null"] },
-      "project?": { "|": ["string", "null"] }
+      "project?": { "|": ["string", "null"] },
+      "score?": "number"
+    },
+    "ChangeTrial": {
+      "benchmark": "string",
+      "task": "string",
+      "approach": "string",
+      "score?": "number"
     },
     "ChangeQuestions": { "questions": ["Question"], "unread": "number" },
     "ChangeState": {
@@ -405,6 +412,7 @@
       "createdAt": "string",
       "completedAt?": "string",
       "startedAt?": "string",
+      "trial?": "ChangeTrial",
       "revision?": "number",
       "userHarnessProfile?": "string",
       "subagentHarnessProfile?": "string",
@@ -535,7 +543,8 @@
       "plan?": "string",
       "workflow?": "string",
       "startAgent?": "boolean",
-      "session?": "string"
+      "session?": "string",
+      "trial?": "ChangeTrial"
     },
     "Deletion": {
       "file": "string",
@@ -950,9 +959,16 @@
       "title": "string",
       "counted?": "boolean",
       "completedAt?": "string",
+      "trial?": "InsightTrial",
       "model?": "string",
       "harness?": "string",
       "workflow?": "string"
+    },
+    "InsightTrial": {
+      "benchmark": "string",
+      "task": "string",
+      "approach": "string",
+      "counted?": "boolean"
     },
     "InsightCosts": {
       "days": "number",
@@ -963,7 +979,7 @@
     "InsightDay": { "day": "string", "runs": "number", "median": "number", "slowest": "number" },
     "InsightFact": {
       "measure": {
-        "=": ["time", "waiting", "ci-time", "tokens", "review-rounds", "commits", "lines"]
+        "=": ["time", "waiting", "ci-time", "tokens", "review-rounds", "commits", "lines", "score"]
       },
       "at?": "string",
       "value": "number",

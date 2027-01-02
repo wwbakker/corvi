@@ -51,6 +51,37 @@ test("change create makes an idea, and says what comes next", async () => {
   expect(await corvi.file("changes", "CLI-2", "PLAN.md")).toContain("# Do it");
 });
 
+test("a trial starts at an older commit with its own profiles, and is scored", async () => {
+  const source = await repository(corvi.root(), "tried");
+  const start = await git(source, "rev-parse", "HEAD");
+  await writeFile(join(source, "later.txt"), "the real solution\n");
+  await git(source, "add", ".");
+  await git(source, "commit", "--quiet", "-m", "later");
+  const create = (id: string, ...args: string[]): ReturnType<typeof run> =>
+    run(["change", "create", id, "--title", id, ...args]);
+  const names = ["--benchmark", "efforts", "--task", "login", "--approach", "high"];
+  const profiles = ["--profile", "workspace:one", "--subagent-profile", "workspace:two"];
+  const made = await create("CLI-TRIAL", "--repositories", source, "--base", start, ...profiles, ...names);
+  expect([made.code, made.err]).toEqual([EXIT.ok, ""]);
+  const record = await corvi.json("changes", "CLI-TRIAL", "change.json");
+  expect(record).toMatchObject({
+    userHarnessProfile: "workspace:one",
+    subagentHarnessProfile: "workspace:two",
+    trial: { benchmark: "efforts", task: "login", approach: "high" },
+    checkouts: [{ base: start }],
+  });
+  expect(await git(join(corvi.root(), "changes", "CLI-TRIAL", "tried"), "rev-parse", "HEAD")).toBe(start);
+
+  expect((await run(["change", "show", "--change", "CLI-TRIAL"])).out).toContain("no score yet");
+  expect((await run(["change", "score", "8", "--change", "CLI-TRIAL"])).out).toContain("8 of 10");
+  expect((await run(["change", "show", "--change", "CLI-TRIAL"])).out).toContain("score 8 of 10");
+  expect((await run(["change", "score", "11", "--change", "CLI-TRIAL"])).code).toBe(EXIT.usage);
+  expect((await run(["change", "score", "8", "--change", "CLI-1"])).code).toBe(EXIT.refused);
+
+  expect((await create("CLI-HALF", "--benchmark", "efforts")).code).toBe(EXIT.usage);
+  expect((await create("CLI-NOWHERE", "--base", start)).code).toBe(EXIT.usage);
+});
+
 test("a change is named by --change, else by the pane, else by the folder one stands in", async () => {
   const shown = async (args: string[], options: object = {}): Promise<string> => {
     const { code, out, err } = await run([...args, "change", "show", "--json"], options);

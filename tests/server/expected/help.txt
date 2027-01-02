@@ -5,11 +5,12 @@ usage: corvi [--json] [--change <id>] [--server <url>] <group> <command> [args]
 
   change list [--all] [--state Open|Completed|Cancelled] [--project <project>] [--workspace <workspace>] [--limit <limit>]
                                       the changes that are not completed or cancelled, newest first
-  change create <id> --title <title> [--branch <branch>] [--workspace <workspace>] [--project <project>] [--workflow <workflow>] [--plan <plan>] [--repositories <repositories>]… [--start-agent]
+  change create <id> --title <title> [--branch <branch>] [--workspace <workspace>] [--project <project>] [--workflow <workflow>] [--plan <plan>] [--repositories <repositories>]… [--base <base>] [--profile <profile>] [--subagent-profile <subagent-profile>] [--benchmark <benchmark>] [--task <task>] [--approach <approach>] [--start-agent]
                                       make a new change, then print the next steps
   change show                         this change's record
   change complete [--force]           merge and close it
   change cancel [--force]             abandon it, keeping what others can see
+  change score <score>                say how good the result of a trial is, before it is cancelled
   change start                        say that its work begins, which moves its ticket along, once; a workflow step that runs the action start-ticket does this too
   change review-threads               the review threads of the change's pull requests that are not resolved and wait for an answer, with what reviewers wrote
   change repository list              the change's repositories, with the names remove takes
@@ -56,7 +57,7 @@ usage: corvi [--json] [--change <id>] [--server <url>] <group> <command> [args]
                                       wait until the checks of the change's pull requests have ended, or one of them went wrong: which jobs failed or never started, and where they are; a timeout lists what still runs
 
   harness list                        the harnesses (the programs a pane runs), the key each is chosen by, and which can run here
-  harness profile list                the harness profiles this change can use (their keys)
+  harness profile list                the harness profiles that this change, or this project in its own pane, can use (their keys)
   harness profile show <key>          one harness profile's resolved view: chain, sections, warnings
 
   workflow show                       the whole workflow, read once: its instructions, every step and its ways out, where it stands
@@ -158,11 +159,12 @@ usage: corvi change <command> [args]
 
   list [--all] [--state Open|Completed|Cancelled] [--project <project>] [--workspace <workspace>] [--limit <limit>]
                                       the changes that are not completed or cancelled, newest first
-  create <id> --title <title> [--branch <branch>] [--workspace <workspace>] [--project <project>] [--workflow <workflow>] [--plan <plan>] [--repositories <repositories>]… [--start-agent]
+  create <id> --title <title> [--branch <branch>] [--workspace <workspace>] [--project <project>] [--workflow <workflow>] [--plan <plan>] [--repositories <repositories>]… [--base <base>] [--profile <profile>] [--subagent-profile <subagent-profile>] [--benchmark <benchmark>] [--task <task>] [--approach <approach>] [--start-agent]
                                       make a new change, then print the next steps
   show                                this change's record
   complete [--force]                  merge and close it
   cancel [--force]                    abandon it, keeping what others can see
+  score <score>                       say how good the result of a trial is, before it is cancelled
   start                               say that its work begins, which moves its ticket along, once; a workflow step that runs the action start-ticket does this too
   review-threads                      the review threads of the change's pull requests that are not resolved and wait for an answer, with what reviewers wrote
   repository list                     the change's repositories, with the names remove takes
@@ -342,7 +344,7 @@ corvi harness — the programs a pane can run, and the profiles that configure t
 usage: corvi harness <command> [args]
 
   list                                the harnesses (the programs a pane runs), the key each is chosen by, and which can run here
-  profile list                        the harness profiles this change can use (their keys)
+  profile list                        the harness profiles that this change, or this project in its own pane, can use (their keys)
   profile show <key>                  one harness profile's resolved view: chain, sections, warnings
 
 A harness is the program a pane runs; 'harness list' names the ones this server has, the key each

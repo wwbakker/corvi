@@ -432,6 +432,21 @@ acknowledgement: they remain recoverable on the retained branch. Branch retentio
 from the actual removal result, not assumed before checking. Checkouts used in place are left
 exactly as they are, uncommitted work included.
 
+## Trials
+
+A **trial** is a change that does a task again to compare ways of working, and is never merged. It names its benchmark, its task and its approach.
+The prompt [**Compare approaches with a benchmark**](configuration.md#scripts-and-prompts) makes them, and so can you:
+
+```sh
+corvi change create login-high --title "Login, high effort" --repositories ~/code/shop --base 1f0c2ab \
+  --profile workspace:high --benchmark efforts --task login --approach "high effort"
+corvi --change login-high change score 8
+```
+
+`--base` is the commit to start from, and `--profile` and `--subagent-profile` are the [harness profiles](configuration.md#harnesses-and-harness-profiles) of its agent and its subagents.
+The score is from 0 to 10, and can be given until the trial ends. Cancel a trial when it is done: completing it is refused, also with force.
+[Insights](interface.md#insights) then compares it with the others of its benchmark.
+
 ## Reopening a change
 
 A cancelled change shows **Reopen** beside its badge. Reopening moves its directory back from the

@@ -535,6 +535,7 @@ period that you pick at its top, from a day to a year. Up to 3 days it goes by t
 **What the work takes** is one card for many questions, such as how many tokens a change takes with each model:
 
 - **Show** is what you want to know: the time, how long it waited for you, the time of the CI, tokens, review rounds, commits or lines changed.
+  Where there are [trials](changes.md#trials) it can be their score too.
 - **Count** it in all, per change or per 100 lines changed. The last two are of the changes that were completed in the period, with all that
   they took, also before it. They are medians, so that one enormous change does not decide them.
 - **By** the day, the change, the model, the harness, the repository, the workflow, or what there is for this measure, such as the step or
@@ -544,6 +545,10 @@ period that you pick at its top, from a day to a year. Up to 3 days it goes by t
 Click on a row to see only that: first its changes, and then one change from day to day. What you picked is after **Only**. A click there
 takes it away again, and it stays when you show something else. **Open** goes to the change. Under it is what the numbers are made of,
 and how many changes were left out because something is not known of them.
+
+[Trials](changes.md#trials) of a benchmark are in what was spent in all, and never in the numbers per change of ordinary work. Count in all, by **Benchmark**, and click
+on one: that compares its approaches by what the median trial took. **Score** then shows how good their results were. Each number says how many trials it is
+from, and a few say little. A trial counts once it was cancelled.
 
 Only tokens are known for each model. All the rest of a change is of the model and the harness that wrote the most in it. Time is that
 of the steps of a workflow, without what is known to have [waited for you](#what-is-measured). Lines and commits are those of pull
